@@ -30,20 +30,54 @@ repos:
           - id: trailing-whitespace
             exclude: ^(third_party/)
     - repo: https://github.com/astral-sh/ruff-pre-commit
-      rev: v0.16.10
+      rev: v0.17.4
       hooks:
           - id: ruff-check
             files: ^scripts/.*\.py$
           - id: ruff-format
             files: ^scripts/.*\.py$
+    # the type checkers and their versions agree with artistools. A dependency of a script goes into the environment of
+    # both hooks, so that the checkers can resolve its imports. The hooks share this environment
+    - repo: local
+      hooks:
+          - id: pyrefly
+            name: pyrefly
+            entry: pyrefly check --config scripts/pyrefly.toml
+            language: python
+            language_version: python3.14
+            additional_dependencies: [pyrefly==1.4.0, ty==0.0.89]
+            pass_filenames: false
+            require_serial: true
+            files: ^scripts/(.*\.py|pyrefly\.toml)$
+          - id: ty
+            name: ty
+            entry: ty check --config-file scripts/ty.toml scripts
+            language: python
+            language_version: python3.14
+            additional_dependencies: [pyrefly==1.4.0, ty==0.0.89]
+            pass_filenames: false
+            require_serial: true
+            files: ^scripts/(.*\.py|ty\.toml)$
     - repo: https://github.com/pre-commit/mirrors-clang-format
-      rev: v23.1.2
+      rev: v23.1.5
       hooks:
           - id: clang-format
             files: '\.(c|cc|cpp|h|hpp|cxx|hh|inc)$'
             exclude: ^(third_party/)
     - repo: local
       hooks:
+          - id: options-docs
+            name: options docs
+            entry: scripts/make_options_docs.py
+            language: system
+            pass_filenames: false
+            files: '^(artisoptions_.*\.h|artisoptions_doc\.md|docs/options\.md|docs/presets\.md|scripts/make_options_docs\.py)$'
+          - id: docs-check
+            name: docs check
+            entry: scripts/check_docs.py
+            language: system
+            pass_filenames: false
+            files: '^(Makefile|.*\.(cc|h)|docs/(makeoptions|troubleshooting|inputfiles)\.md|scripts/check_docs\.py)$'
           - id: make
             name: make
             entry: make -j OPTIMIZE=OFF
@@ -53,4 +87,5 @@ repos:
             # pre-commit skips a hook when no file matches, also with pass_filenames: false
             files: '(\.(c|cc|cpp|h|hpp|cxx|hh|inc)$|^Makefile$)'
 ci:
-    skip: [make]
+    # pre-commit.ci has no Python 3.14 for the type checkers. The workflow ci-checks.yml runs them
+    skip: [make, pyrefly, ty]

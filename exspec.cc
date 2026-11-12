@@ -28,12 +28,12 @@
 #include "packet.h"
 #include "sn3d.h"
 #include "spectrum_lightcurve.h"
-#include "version.h"
 
 auto main(int argc, char* argv[]) -> int {
   const auto sys_time_start = std::chrono::steady_clock::now();
 
   MPI_Init(&argc, &argv);
+  set_terminate_handler_to_fatal_error();
 
   globals::setup_mpi_vars();
 
@@ -44,11 +44,7 @@ auto main(int argc, char* argv[]) -> int {
     set_log_file("exspec.txt");
   }
 
-  printlnlog("git branch: {}", GIT_BRANCH);
-
-  printlnlog("git version: {}", GIT_VERSION);
-
-  printlnlog("git status: {}", GIT_STATUS);
+  log_git_metadata_and_artisoptions();
 
   printlnlog("exspec compiled at {} on {}", __TIME__, __DATE__);
 

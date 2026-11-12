@@ -2,8 +2,8 @@
 // packets are launched toward predefined observer directions and their optical-depth-weighted
 // energies are accumulated into viewing-angle-dependent (and optionally polarised) spectra.
 //
-// The virtual-packet scheme and the polarised radiative transfer it feeds are described by
-// Bulla, Sim & Kromer (2015), MNRAS, 450, 967-981, doi:10.1093/mnras/stv657.
+// Bulla, Sim & Kromer (2015), MNRAS, 450, 967-981, doi:10.1093/mnras/stv657, describe the virtual-packet scheme
+// and the polarised radiative transfer it feeds.
 
 #include "vpkt.h"
 
@@ -45,7 +45,12 @@ namespace {
 static_assert(!VPKT_ON || POL_ON,
               "POL_ON must be true if VPKT_ON is true because vpkt needs stokes parameters to be tracked");
 
+static_assert(!VPKT_ON || DIPOLE,
+              "DIPOLE must be true if VPKT_ON is true, because a virtual packet uses the dipole phase function");
+
 static_assert(!VPKT_WRITE_CONTRIBS || VPKT_ON, "VPKT_WRITE_CONTRIBS does nothing without VPKT_ON");
+
+static_assert(!VPKT_USE_BINNED_OPACITIES || VPKT_ON, "VPKT_USE_BINNED_OPACITIES does nothing without VPKT_ON");
 
 #ifdef GPU_ON
 // the vpkt code keeps thread-local buffers and writes files from the packet loop
@@ -167,9 +172,8 @@ void add_to_vspecpol(const double nu_rf, const double e_rf, const double prob, c
 
 // Add an escaping virtual packet to the optional velocity-space map, binned by the emitting material's
 // velocity projected onto the plane perpendicular to the observer direction
-void add_to_vpkt_grid(const double nu_rf, const double e_rf, const double prob, const double stokes_q,
-                      const double stokes_u, const Vec3d& vel, const int wlbin, const int obsdirindex,
-                      const Vec3d& obsdir) {
+void add_to_vpkt_grid(const double e_rf, const double prob, const double stokes_q, const double stokes_u,
+                      const Vec3d& vel, const int wlbin, const int obsdirindex, const Vec3d& obsdir) {
   double vref1{NAN};
   double vref2{NAN};
 
@@ -202,22 +206,20 @@ void add_to_vpkt_grid(const double nu_rf, const double e_rf, const double prob, 
   // Bin size
 
   // vgrid cell (can be different to propagation cell size)
-  const int ny = static_cast<int>((globals::vmax - vref1) / (2 * globals::vmax / VGRID_NY));
-  const int nz = static_cast<int>((globals::vmax - vref2) / (2 * globals::vmax / VGRID_NZ));
+  // the division can round up to the bin count for a velocity within rounding of -vmax
+  const int ny = std::min(static_cast<int>((globals::vmax - vref1) / (2 * globals::vmax / VGRID_NY)), VGRID_NY - 1);
+  const int nz = std::min(static_cast<int>((globals::vmax - vref2) / (2 * globals::vmax / VGRID_NZ)), VGRID_NZ - 1);
 
   // Add contribution
-  if (nu_rf > nu_grid_min[wlbin] && nu_rf < nu_grid_max[wlbin]) {
-    atomicadd(vgrid[ny][nz].flux[wlbin][obsdirindex].I, prob * e_rf);
-    atomicadd(vgrid[ny][nz].flux[wlbin][obsdirindex].Q, prob * stokes_q * e_rf);
-    atomicadd(vgrid[ny][nz].flux[wlbin][obsdirindex].U, prob * stokes_u * e_rf);
-  }
+  atomicadd(vgrid[ny][nz].flux[wlbin][obsdirindex].I, prob * e_rf);
+  atomicadd(vgrid[ny][nz].flux[wlbin][obsdirindex].Q, prob * stokes_q * e_rf);
+  atomicadd(vgrid[ny][nz].flux[wlbin][obsdirindex].U, prob * stokes_u * e_rf);
 }
 
 auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const double nu_rf, const double e_rf,
                           const double rpkt_doppler, const int obsdirindex, const enum packet_type type_before_rpkt,
                           std::string& vpkt_contrib_row) -> bool {
   const auto& obsdir = obsdirs[obsdirindex];
-  int mgi = 0;
 
   auto cellindex = rpkt.cellindex;
   // The vpkt leaves from the real packet's position with the same comoving-frame frequency (nu_cmf does not
@@ -232,7 +234,7 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
   const double t_start = rpkt.prop_time;
   double t_future = t_start;
 
-  // The cell's material state (level populations, rho, and the binned expansion opacities) was calculated
+  // The cell's material state (level populations, rho, and the binned opacities) was calculated
   // for the middle of the current timestep, so t_gridstate is the reference time when scaling those
   // quantities to the packet's own time as it propagates outwards through the expanding ejecta.
   const double t_gridstate = globals::timesteps[globals::timestep].mid;
@@ -275,16 +277,15 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
 
   // compute the optical depth to boundary
 
-  mgi = grid::get_propcell_modelgridindex(cellindex);
+  int nonemptymgi = grid::get_propcell_nonemptymgi(cellindex);
   THREADLOCALONHOST auto chi_vpkt_cont = ContinuumOpacity{false};
 
   while (!end_packet) {
     // distance to the next cell
     const auto [boundarydist, next_cellindex] = grid::boundary_distance(obsdir, vpktpos, t_future, cellindex);
-    if (mgi < 0) {
+    if (nonemptymgi < 0) {
       next_trans = -1;
     } else if (boundarydist > 0) {
-      const auto nonemptymgi = grid::get_nonemptymgi_of_mgi(mgi);
       const auto doppler = calculate_doppler_nucmf_on_nurf(vpktpos, obsdir, t_future);
       calculate_chi_rpkt_cont<false>(nu_cmf, chi_vpkt_cont, nonemptymgi);
 
@@ -398,13 +399,13 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
 
         return true;
       };
-      if constexpr (VPKT_USE_EXPANSION_OPACITIES) {
-        // -1 means below the wavelength grid, in which case there is continuum opacity but no expansion opacity
+      if constexpr (VPKT_USE_BINNED_OPACITIES) {
+        // -1 means below the wavelength grid, in which case there is continuum opacity but no binned opacity
         const auto binindex_start =
             std::max(get_linearbinindex(1e8 * CLIGHT / nu_cmf, expopac_lambdamin, expopac_deltalambda), -1Z);
 
         if (nu_cmf_decreases && binindex_start < expopac_nbins) {
-          // trace line-by-line from nu_cmf to the next bin edge, because the expansion opacity bin at nu_cmf includes
+          // trace line-by-line from nu_cmf to the next bin edge, because the binned opacity at nu_cmf includes
           // lines with nu > nu_cmf
           const auto first_bin_edge_nu =
               (binindex_start < 0) ? get_expopac_bin_nu_upper(0) : get_expopac_bin_nu_lower(binindex_start);
@@ -418,7 +419,7 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
           double dist = line_by_line_limit;
 
           if (dist < boundarydist) {
-            // continue with expansion opacities for subsequent full bins
+            // continue with the binned opacities for the next full bins
             for (auto binindex = binindex_start + 1; binindex < expopac_nbins; binindex++) {
               const auto next_bin_edge_nu = get_expopac_bin_nu_lower(binindex);
               const auto binedgedist = get_linedistance(t_future, nu_cmf, next_bin_edge_nu, dnu_on_dl);
@@ -429,7 +430,7 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
 
               const auto kappa = expansionopacities[(nonemptymgi * expopac_nbins) + binindex];
               // kappa_exp * rho = (1 / (c t)) * sum_lines (lambda_line / delta_lambda) * weight(tau_sobolev),
-              // tabulated at t_gridstate (see EXPANSION_OPACITY_METHOD). With tau_sobolev ∝ t^-2, kappa_exp * rho
+              // tabulated at t_gridstate (see BINNED_OPACITY_LINE_WEIGHT). With tau_sobolev ∝ t^-2, kappa_exp * rho
               // ∝ t^-3. The vpkt reaches the line resonances of the bin at times between t_bin_entry and the end of
               // the path. With the LINEBINNED weight, the t^-3 factor at t_bin_path_mid gives the sum of the
               // line-by-line tau_sobolev with an error of second order in delta_lambda / lambda. For the other
@@ -443,9 +444,6 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
               dist = bin_path_end_dist;
 
               for (int opacchoiceindex = 0; opacchoiceindex < nspectraperobsdir; opacchoiceindex++) {
-                assert_testmodeonly(opacityexclusions[opacchoiceindex] <=
-                                    0);  // expansion opacities include all elements, so cannot
-                                         // be used with custom lists that exclude some elements
                 if (opacityexclusions[opacchoiceindex] != -1) {
                   tau_vpkt[opacchoiceindex] += tau_bin;
                 }
@@ -484,14 +482,10 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
         grid::snap_pos_to_cell(vpktpos, t_future, next_cellindex);
       }
       cellindex = next_cellindex;
-      mgi = grid::get_propcell_modelgridindex(cellindex);
-      if (mgi >= 0) {
-        const auto nonemptymgi = grid::get_nonemptymgi_of_mgi(mgi);
-
-        // kill vpkt with pass through a thick cell
-        if (grid::thick_allcells[nonemptymgi] != grid::CellThickness::THIN) {
-          return false;
-        }
+      nonemptymgi = grid::get_propcell_nonemptymgi(cellindex);
+      // kill vpkt with pass through a thick cell
+      if (nonemptymgi >= 0 && grid::thick_allcells[nonemptymgi] != grid::CellThickness::THIN) {
+        return false;
       }
     } else {
       end_packet = true;
@@ -542,7 +536,7 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
       if ((nu_rf > nu_grid_min[wlbin] && nu_rf < nu_grid_max[wlbin]) &&
           (t_arrive > tmin_grid && t_arrive < tmax_grid))  // Frequency selection
       {  // Time selection
-        add_to_vpkt_grid(nu_rf, e_rf, prob, q_rf, u_rf, vel_vec, wlbin, obsdirindex, obsdir);
+        add_to_vpkt_grid(e_rf, prob, q_rf, u_rf, vel_vec, wlbin, obsdirindex, obsdir);
       }
     }
   }
@@ -638,11 +632,16 @@ void read_vspecpol(const int my_rank, const int nts) {
   std::string line;
 
   for (int ind_comb = 0; ind_comb < (nobsdirections * nspectraperobsdir); ind_comb++) {
-    get_noncommentline(vspecpol_file, line);  // first line is the header of times
+    // first line is the header of times
+    if (!get_noncommentline(vspecpol_file, line)) {
+      fatal_crash("{} ends before the header of spectrum {}", filename, ind_comb);
+    }
 
     // Initialise I,Q,U fluxes from temporary files
     for (int j = 0; j < VSPEC_NUBINS; j++) {
-      get_noncommentline(vspecpol_file, line);
+      if (!get_noncommentline(vspecpol_file, line)) {
+        fatal_crash("{} ends before frequency bin {} of spectrum {}", filename, j, ind_comb);
+      }
       auto ssline = std::stringstream(line);
 
       float c{};
@@ -751,7 +750,7 @@ void remove_temp_vpkt_file(const int nts, const int my_rank) {
 }
 
 // read the virtual packet configuration from vpkt.txt: the observer directions, wavelength
-// ranges, emission-time window, and the optical-depth and cell-selection limits
+// ranges, arrival-time window, and the optical-depth and cell-selection limits
 void read_vpktparameterfile() {
   auto input_file = istream_required("vpkt.txt");
 
@@ -799,8 +798,6 @@ void read_vpktparameterfile() {
   if (nspectra_customlist_flag != 1) {
     nspectraperobsdir = 1;
     opacityexclusions.resize(nspectraperobsdir, 0);
-
-    opacityexclusions[0] = 0;
   } else {
     assert_always(static_cast<bool>(input_file >> nspectraperobsdir));
     if (nspectraperobsdir < 1) {
@@ -818,26 +815,33 @@ void read_vpktparameterfile() {
       // The first number should be equal to zero!
       assert_always(opacityexclusions[0] == 0);  // The first spectrum should allow for all opacities (exclude[i]=0)
       assert_always(opacityexclusions[opacchoiceindex] <= 0 ||
-                    !VPKT_USE_EXPANSION_OPACITIES);  // expansion opacities include all elements, so cannot be used
-                                                     // with custom lists that exclude some elements
+                    !VPKT_USE_BINNED_OPACITIES);  // the binned opacities include all elements, so a spectrum
+                                                  // cannot exclude elements
     }
   }
 
   printlnlog("vpkt.txt: Nspectra {} per observer", nspectraperobsdir);
 
-  if constexpr (VPKT_USE_EXPANSION_OPACITIES && EXPANSION_OPACITY_METHOD != ExpansionOpacityMethod::LINEBINNED) {
-    printlnlog("[warning] VPKT_USE_EXPANSION_OPACITIES uses an EXPANSION_OPACITY_METHOD other than LINEBINNED.");
+  if constexpr (VPKT_USE_BINNED_OPACITIES && BINNED_OPACITY_LINE_WEIGHT != BinnedOpacityLineWeight::LINEBINNED) {
+    printlnlog("[warning] VPKT_USE_BINNED_OPACITIES uses a BINNED_OPACITY_LINE_WEIGHT other than LINEBINNED.");
     printlnlog(
         "[warning]   A vpkt that crosses a line with the Sobolev optical depth tau has the transmission exp(-tau).");
     printlnlog(
         "[warning]   The LINEBINNED weight is tau. The optical depth of a bin that the vpkt fully crosses is then the "
         "sum of the tau of its lines, nearly the same as with the line-by-line opacities.");
-    printlnlog(
-        "[warning]   The EXPANSION weight 1 - exp(-tau) and the LINEBINNEDCAPPED weight min(1, tau) add a maximum "
-        "of 1 to the optical depth for each line.");
-    printlnlog(
-        "[warning]   The vpkt spectra then have too little absorption in the lines with tau > 1, e.g. in the P Cygni "
-        "absorption troughs.");
+    if constexpr (BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION) {
+      printlnlog(
+          "[warning]   The EXPANSION weight 1 - exp(-tau) is smaller than tau for each line, with a maximum of 1.");
+      printlnlog(
+          "[warning]   The vpkt spectra then have too little absorption in all lines, and most in the lines with "
+          "tau > 1, e.g. in the P Cygni absorption troughs.");
+    } else {
+      printlnlog("[warning]   The LINEBINNEDCAPPED weight min(LINE_BINNED_CAPPED_TAU_MAX, tau) has a maximum of {}.",
+                 LINE_BINNED_CAPPED_TAU_MAX);
+      printlnlog(
+          "[warning]   The vpkt spectra then have too little absorption in the lines with a tau above that maximum, "
+          "e.g. in the P Cygni absorption troughs.");
+    }
     if constexpr (expopac_linebinned_weights_permitted) {
       printlnlog("[warning]   Use LINEBINNED for vpkts.");
     } else {
@@ -847,7 +851,7 @@ void read_vpktparameterfile() {
     }
   }
 
-  // Emission time window: a leading 1 restricts vpkts to the [tmin, tmax] (in days) that follow on the same
+  // Arrival time window: a leading 1 restricts vpkts to the [tmin, tmax] (in days) that follow on the same
   // line, otherwise the compile-time VSPEC_TIMEMIN/VSPEC_TIMEMAX are used and the two values are ignored.
   int override_tminmax = 0;
   double vspec_tmin_in_days = 0.;
@@ -870,14 +874,21 @@ void read_vpktparameterfile() {
         vspec_timemin_input / DAY, vspec_timemax_input / DAY);
   }
 
+  const std::string_view vspec_time_window_source =
+      (override_tminmax == 1) ? "vpkt.txt" : "VSPEC_TIMEMIN and VSPEC_TIMEMAX";
   if (!(vspec_timemin_input < vspec_timemax_input)) {
-    fatal_crash("vpkt.txt emission time window [{:g}, {:g}] [d] is empty", vspec_timemin_input / DAY,
-                vspec_timemax_input / DAY);
+    fatal_crash("the arrival time window [{:g}, {:g}] [d] of {} is empty", vspec_timemin_input / DAY,
+                vspec_timemax_input / DAY, vspec_time_window_source);
   }
-  assert_always(vspec_timemin_input >= VSPEC_TIMEMIN);
-  assert_always(vspec_timemax_input <= VSPEC_TIMEMAX);
-  assert_always(vspec_timemin_input >= globals::tmin);
-  assert_always(vspec_timemax_input <= globals::tmax);
+  const double vspec_timemin_allowed = std::max(VSPEC_TIMEMIN, globals::tmin);
+  const double vspec_timemax_allowed = std::min(VSPEC_TIMEMAX, globals::tmax);
+  if (vspec_timemin_input < vspec_timemin_allowed || vspec_timemax_input > vspec_timemax_allowed) {
+    fatal_crash(
+        "the arrival time window [{:g}, {:g}] [d] of {} must be inside [max(VSPEC_TIMEMIN, tmin), min(VSPEC_TIMEMAX, "
+        "tmax)] = [{:g}, {:g}] [d]",
+        vspec_timemin_input / DAY, vspec_timemax_input / DAY, vspec_time_window_source, vspec_timemin_allowed / DAY,
+        vspec_timemax_allowed / DAY);
+  }
 
   // Wavelength windows: a leading 1 selects custom ranges, followed by the number of ranges and then that
   // many (lambda_min, lambda_max) pairs in Angstroms. Otherwise a single range spanning the compile-time
@@ -1084,7 +1095,8 @@ void init(const int nts, const bool continued_from_saved) {
     const auto filename = std::format("vpackets_{:04d}_ts{}.tmp", globals::my_rank, nts + 1);
 
     if (continued_from_saved) {
-      const auto filename_prev = std::format("vpackets_{:04d}_ts{}.tmp", globals::my_rank, nts);
+      const auto filename_prev =
+          std::format("{}vpackets_{:04d}_ts{}.tmp", globals::path_to_modelfolder, globals::my_rank, nts);
       printlnlog("Copying {} to {}", filename_prev, filename);
       std::filesystem::copy_file(filename_prev, filename, std::filesystem::copy_options::overwrite_existing);
     } else {

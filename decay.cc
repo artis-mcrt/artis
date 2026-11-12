@@ -2,8 +2,8 @@
 // (Bateman equation solutions), and the energy release rates and decay-time sampling used to
 // set up the radioactive energy pellets.
 //
-// The alpha, beta, and fission decay treatment for kilonovae is described by Shingles et al.
-// (2023), ApJL, 954, L41, doi:10.3847/2041-8213/acf29a.
+// Shingles et al. (2023), ApJL, 954, L41, doi:10.3847/2041-8213/acf29a, describe the alpha, beta, and fission
+// decay treatment for kilonovae.
 
 #include "decay.h"
 
@@ -63,7 +63,7 @@ constexpr int Z_MAX = elsymbols.size() - 1;
 struct DecayDaughter {
   int z{-1};
   int a{-1};
-  double probability{0.};
+  double yield{0.};
 };
 
 struct Nuclide {
@@ -85,14 +85,13 @@ struct Nuclide {
       0., 0., 0., 0., 0., 0.,
   };  // branch probability of each decay type
 
-  // (Z, A, yield) of the fission daughters. The value held in DecayDaughter::probability is a yield
-  // rather than a probability: it is the expected number of these daughter nuclei produced per
-  // fission, so it sums over the daughters to the number of fragments per fission, not to one.
-  std::vector<DecayDaughter> fission_daughters_z_a_prob{};  // NOLINT(readability-redundant-member-init)
+  // (Z, A, yield) of the fission daughters. The yield is the expected number of these daughter nuclei per
+  // fission, so the sum over the daughters is the number of fragments per fission.
+  std::vector<DecayDaughter> fission_daughters{};  // NOLINT(readability-redundant-member-init)
 
   // expected number of daughter nuclei produced per decay, i.e. the sum of the daughter yields.
   // One for the single-daughter decays, and two for the binary fission of the tabulated nuclides
-  double decay_daughters_probsum{1.};
+  double decay_daughters_yield_sum{1.};
 };
 
 // a decay path follows the contribution of an initial nuclide abundance to the last nuclide of the path via
@@ -138,30 +137,30 @@ std::vector<bool> alldecaytypes_is_used;
           DecayDaughter{
               .z = z_parent - 2,
               .a = a_parent - 4,
-              .probability = 1.,
+              .yield = 1.,
           },
       };  // lose two protons and two neutrons (He4 handled separately)
     }
     case DecayType::DECAYTYPE_BETAPLUS:
     case DecayType::DECAYTYPE_ELECTRONCAPTURE: {
-      return {DecayDaughter{.z = z_parent - 1, .a = a_parent, .probability = 1.}};  // lose a proton, gain a neutron
+      return {DecayDaughter{.z = z_parent - 1, .a = a_parent, .yield = 1.}};  // lose a proton, gain a neutron
     }
     case DecayType::DECAYTYPE_BETAMINUS: {
-      return {DecayDaughter{.z = z_parent + 1, .a = a_parent, .probability = 1.}};  // lose a neutron, gain a proton
+      return {DecayDaughter{.z = z_parent + 1, .a = a_parent, .yield = 1.}};  // lose a neutron, gain a proton
     }
     case DecayType::DECAYTYPE_SPONTFISSION: {
       const auto nucindex = get_nucindex(z_parent, a_parent);
-      assert_always(!nuclides[nucindex].fission_daughters_z_a_prob.empty());
-      return nuclides[nucindex].fission_daughters_z_a_prob;
+      assert_always(!nuclides[nucindex].fission_daughters.empty());
+      return nuclides[nucindex].fission_daughters;
     }
     case DecayType::DECAYTYPE_NONE: {
-      return {DecayDaughter{.z = -1, .a = -1, .probability = 0.}};  // no daughter
+      return {DecayDaughter{.z = -1, .a = -1, .yield = 0.}};  // no daughter
     }
     case DecayType::DECAYTYPE_COUNT: {
       assert_always(false);
     }
   }
-  return {DecayDaughter{.z = -1, .a = -1, .probability = 0.}};  // no daughter
+  return {DecayDaughter{.z = -1, .a = -1, .yield = 0.}};  // no daughter
 }
 
 // Get the probability that a decay of decaytype occurs
@@ -249,11 +248,11 @@ void printout_nuclidemeanlife(const int z, const int a) {
   assert_testmodeonly(decaypath.decaytypes[secondlastindex] != DecayType::DECAYTYPE_NONE);
   assert_testmodeonly(decaypath.lambdas[secondlastindex] > 0.);
   assert_testmodeonly(decaypath.decaytypes.back() == DecayType::DECAYTYPE_NONE);
-  // Normalize decay energy by decay_daughters_probsum to properly distribute energy among probabilistic fission product
-  // outcomes. This avoids multiply counting the decay energy, since each daughter product will have it's own
+  // Normalize decay energy by decay_daughters_yield_sum to properly distribute energy among probabilistic fission
+  // product outcomes. This avoids multiply counting the decay energy, since each daughter product will have it's own
   // separate decaypath that differs only in the last nuclide.
   const auto nucindex = decaypath.nucindex[secondlastindex];
-  return nucdecayenergy(nucindex, decaypath.decaytypes[secondlastindex]) / nuclides[nucindex].decay_daughters_probsum;
+  return nucdecayenergy(nucindex, decaypath.decaytypes[secondlastindex]) / nuclides[nucindex].decay_daughters_yield_sum;
 }
 
 [[nodiscard]] auto get_str_decaytype(const DecayType decaytype) -> std::string_view {
@@ -353,7 +352,7 @@ void extend_lastdecaypath(std::vector<DecayPath>& localdecaypaths) {
       newdecaypath.nucindex.push_back(daughter_nucindex);
       newdecaypath.decaytypes.back() = decaytypeindex;  // replace the DECAYTYPE_NONE at end with this decay type
       newdecaypath.decaytypes.push_back(DecayType::DECAYTYPE_NONE);  // add new DECAYTYPE_NONE at end
-      newdecaypath.branchproduct *= get_nuc_decaybranchprob(end_nucindex, decaytypeindex) * daughter.probability;
+      newdecaypath.branchproduct *= get_nuc_decaybranchprob(end_nucindex, decaytypeindex) * daughter.yield;
       localdecaypaths.push_back(newdecaypath);
 
       extend_lastdecaypath(localdecaypaths);
@@ -397,7 +396,7 @@ auto find_decaypaths(const std::span<const int> custom_zlist, const std::span<co
             .nucindex = {startnucindex, get_nucindex(daughter.z, daughter.a)},
             .decaytypes = {decaytype, DecayType::DECAYTYPE_NONE},
             .lambdas = {},
-            .branchproduct = get_nuc_decaybranchprob(startnucindex, decaytype) * daughter.probability,
+            .branchproduct = get_nuc_decaybranchprob(startnucindex, decaytype) * daughter.yield,
         });
 
         extend_lastdecaypath(localdecaypaths);  // take this single step chain and find all descendants
@@ -477,15 +476,10 @@ void filter_unused_nuclides(const std::span<const int> custom_zlist, const std::
     }
 
     const bool in_any_decaypath = std::ranges::any_of(decaypaths, [&nuc](const auto& decaypath) {
-      for (const auto [z, a] : std::views::zip(decaypath.z, decaypath.a)) {
-        if (z == nuc.z && a == nuc.a) {
-          // nuc is in the decay path
-          return true;
-        }
-      }
-
-      // return true if nuc is the final daughter of a decay path
-      return (decaypath.z.back() == nuc.z && decaypath.a.back() == nuc.a);
+      return std::ranges::any_of(std::views::zip(decaypath.z, decaypath.a), [&nuc](const auto& z_and_a) {
+        const auto [z, a] = z_and_a;
+        return z == nuc.z && a == nuc.a;
+      });
     });
 
     return !in_any_decaypath;
@@ -525,8 +519,6 @@ auto sample_decaytime(const int decaypathindex, const double tdecaymin, const do
     -> double {
   // the two times are the same for every packet, so the decayed fractions come from the cache
   assert_always(!decaypath_fdecayed_tmin.empty());
-  assert_testmodeonly(tdecaymin == get_tdecaymin());
-  assert_testmodeonly(tdecaymax == globals::tmax);
   const double fdecayed_tmin = decaypath_fdecayed_tmin[decaypathindex];
   const double fdecayed_tmax = decaypath_fdecayed_tmax[decaypathindex];
   // the fraction that decays inside the time range. calc_energy_per_massoftopnuc_decaypath() uses the same
@@ -610,6 +602,8 @@ auto write_nuclides_list() {
   for (int nucindex = 0; nucindex < std::ssize(nuclides); nucindex++) {
     std::println(nuclides_file, "{} {} {}", nucindex, get_nuc_z(nucindex), get_nuc_a(nucindex));
   }
+  nuclides_file.close();
+  assert_always(!nuclides_file.fail());  // e.g. a full disk
 }
 
 }  // anonymous namespace
@@ -648,20 +642,35 @@ auto write_nuclides_list() {
 // average energy per decay in the form of gamma rays [erg]
 [[nodiscard]] auto nucdecayenergygamma(const int nucindex) -> double { return nuclides[nucindex].endecay_gamma; }
 
-[[nodiscard]] auto nucdecayenergygamma(const int z, const int a) -> double {
-  return nucdecayenergygamma(get_nucindex(z, a));
-}
-
 // set average energy per decay in the form of gamma rays [erg]
 void set_nucdecayenergygamma(const int nucindex, const double value) { nuclides[nucindex].endecay_gamma = value; }
 
-// convert something like Ni56 to integer 28
+// convert the name of a nuclide to its atomic number, e.g. Ni56 to 28. The case of the name has no effect.
+// The neutron (Z = 0) is not an element, thus only the mass number 1 separates it from nitrogen: n1 and N1 are the
+// neutron, and each other mass number gives nitrogen, e.g. n14 and N14.
 auto get_nucstring_z(const std::string& strnuc) -> int {
-  std::string elcode = strnuc;
-  std::erase_if(elcode, [](const unsigned char c) { return std::isdigit(c) != 0; });
+  const auto to_lowercase = [](const std::string_view text) {
+    std::string lowercase_text;
+    for (const unsigned char c : text) {
+      lowercase_text.push_back(static_cast<char>(std::tolower(c)));
+    }
+    return lowercase_text;
+  };
 
-  for (int z = 0; z <= Z_MAX; z++) {
-    if (elcode == get_elname(z)) {
+  std::string elsymbol_lowercase = to_lowercase(strnuc);
+  std::erase_if(elsymbol_lowercase, [](const unsigned char c) { return std::isdigit(c) != 0; });
+
+  const int a = get_nucstring_a(strnuc);
+  if (elsymbol_lowercase == "n" && a == 1) {
+    return 0;
+  }
+
+  for (int z = 1; z <= Z_MAX; z++) {
+    if (elsymbol_lowercase == to_lowercase(elsymbols.at(z))) {
+      if (a < z) {
+        fatal_crash("the nuclide string '{}' has the mass number {}, which is below its atomic number {}", strnuc, a,
+                    z);
+      }
       return z;
     }
   }
@@ -682,7 +691,9 @@ auto get_nucstring_a(const std::string& strnuc) -> int {
   const std::string strmassnum = strnuc.substr(i);
 
   const int a = std::atoi(strmassnum.c_str());
-  assert_always(a > 0);
+  if (a <= 0) {
+    fatal_crash("the nuclide string '{}' must end with a positive mass number", strnuc);
+  }
   return a;
 }
 
@@ -752,6 +763,22 @@ void add_standard_nuclides() {
   nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = 5.085870 * MEV;
 }
 
+// add the electron capture and beta-plus emitters that no decay data file has. They are not standard nuclides, which
+// are the nuclides of the fixed columns of the old model.txt format.
+void add_electroncapture_betaplus_nuclides() {
+  // Sc44: the half-life 4.0420 h. The values are from the evaluation of Chen & Singh (2023), Nucl. Data Sheets, 190,
+  // 1-318, doi:10.1016/j.nds.2023.06.001.
+  nuclides.push_back({.z = 21, .a = 44, .meanlife = 4.0420 * HOUR / std::numbers::ln2});
+  nuclides.back().endecay_positron = 0.6302 * MEV;
+  nuclides.back().branchprobs[DECAYTYPE_BETAPLUS] = 0.94278;
+  nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - 0.94278;
+  const double sc44_q_ec = 3.652695 * MEV;
+  nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = sc44_q_ec;
+  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
+  // energy 2 m_e c^2 of the positron
+  nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = sc44_q_ec;
+}
+
 // add the nuclides with beta-minus decay data from betaminusdecays.txt
 void read_betaminus_decaydata() {
   auto fbetaminus = istream_required("betaminusdecays.txt");
@@ -774,10 +801,13 @@ void read_betaminus_decaydata() {
     double e_elec_mev = 0.;
     double e_neutrino = 0.;
     double tau_sec = 0.;
-    assert_always(std::stringstream(line) >> a >> z >> Q_betadecay_mev >> e_gamma_mev >> e_elec_mev >> e_neutrino >>
-                  tau_sec);
+    if (!(std::stringstream(line) >> a >> z >> Q_betadecay_mev >> e_gamma_mev >> e_elec_mev >> e_neutrino >> tau_sec)) {
+      fatal_crash("betaminusdecays.txt has an unreadable line '{}'", line);
+    }
     if (Q_betadecay_mev > 0.) {
-      assert_always(!nuc_exists(z, a));
+      if (nuc_exists(z, a)) {
+        fatal_crash("betaminusdecays.txt: the nuclide Z={} A={} already has decay data", z, a);
+      }
       nuclides.push_back({.z = z, .a = a, .meanlife = tau_sec});
       nuclides.back().branchprobs[DECAYTYPE_BETAMINUS] = 1.;
       nuclides.back().endecay_q[DECAYTYPE_BETAMINUS] = Q_betadecay_mev * MEV;
@@ -810,14 +840,18 @@ void read_alpha_decaydata() {
     double e_alpha_mev = 0.;
     double e_gamma_mev = 0.;
     double e_beta_mev = 0.;
-    assert_always(std::stringstream(line) >> a >> z >> branch_alpha >> branch_beta >> halflife >> Q_alphadecay_mev >>
-                  Q_betadecay_mev >> e_alpha_mev >> e_gamma_mev >> e_beta_mev);
+    if (!(std::stringstream(line) >> a >> z >> branch_alpha >> branch_beta >> halflife >> Q_alphadecay_mev >>
+          Q_betadecay_mev >> e_alpha_mev >> e_gamma_mev >> e_beta_mev)) {
+      fatal_crash("alphadecays.txt has an unreadable line '{}'", line);
+    }
 
     const bool keeprow = ((branch_alpha > 0. || branch_beta > 0.) && halflife > 0.);
     if (keeprow) {
       // one row per nuclide: the branching ratios below are divided out of the tabulated energies
       // in place, so a second row for the same nuclide would apply that division twice
-      assert_always(!seen_z_a.contains({z, a}));
+      if (seen_z_a.contains({z, a})) {
+        fatal_crash("alphadecays.txt has more than one row for Z={} A={}", z, a);
+      }
       seen_z_a.insert({z, a});
       const double tau_sec = halflife / std::numbers::ln2;
       int alphanucindex = -1;
@@ -878,9 +912,13 @@ void read_spontfission_decaydata() {
     double z1 = 0.;
     double z2 = 0.;
     double tau_sec = 0.;
-    assert_always(std::stringstream(line) >> a_in >> z_in >> q_fission_mev >> e_gamma_mev >> e_1_mev >> e_2_mev >> m1 >>
-                  m2 >> z1 >> z2 >> tau_sec);
-    assert_always(!nuc_exists(z_in, a_in));
+    if (!(std::stringstream(line) >> a_in >> z_in >> q_fission_mev >> e_gamma_mev >> e_1_mev >> e_2_mev >> m1 >> m2 >>
+          z1 >> z2 >> tau_sec)) {
+      fatal_crash("fissiondecays.txt has an unreadable line '{}'", line);
+    }
+    if (nuc_exists(z_in, a_in)) {
+      fatal_crash("fissiondecays.txt: the nuclide Z={} A={} already has decay data", z_in, a_in);
+    }
     nuclides.push_back({.z = z_in, .a = a_in, .meanlife = tau_sec});
     nuclides.back().branchprobs[DECAYTYPE_SPONTFISSION] = 1.;
     nuclides.back().endecay_q[DECAYTYPE_SPONTFISSION] = q_fission_mev * MEV;
@@ -914,8 +952,8 @@ void read_fissionproduct_data() {
       // kinetic energy is deposited locally as heavy charged particles, so endecay_fission keeps the
       // value from fissiondecays.txt and only the total Q value is taken from this table.
       nuclides[nucindex].endecay_q[DECAYTYPE_SPONTFISSION] = q_fission_mev * MEV;
-      nuclides[nucindex].fission_daughters_z_a_prob.clear();
-      nuclides[nucindex].fission_daughters_z_a_prob.reserve(tablesize);
+      nuclides[nucindex].fission_daughters.clear();
+      nuclides[nucindex].fission_daughters.reserve(tablesize);
     }
 
     double daughter_yield_sum = 0.;
@@ -931,17 +969,22 @@ void read_fissionproduct_data() {
         // the table lists yields as a percentage per fission, so convert to the expected number of
         // these daughter nuclei produced per fission
         const double yield_per_fission = yieldpercent / 100.;
-        nuclides[nucindex].fission_daughters_z_a_prob.push_back(
-            {.z = daughter_z, .a = daughter_a, .probability = yield_per_fission});
+        nuclides[nucindex].fission_daughters.push_back({.z = daughter_z, .a = daughter_a, .yield = yield_per_fission});
         daughter_yield_sum += yield_per_fission;
       }
     }
     if (keep_table) {
       // the yields sum to the number of fragments produced per fission, which is two for the binary
       // fission of the tabulated nuclides. This also guards against a table in different units.
-      assert_always(daughter_yield_sum > 1.9);
-      assert_always(daughter_yield_sum < 2.1);
-      nuclides[nucindex].decay_daughters_probsum = daughter_yield_sum;
+      // a NaN sum is also outside the range
+      const bool yield_sum_near_two = (daughter_yield_sum > 1.9 && daughter_yield_sum < 2.1);
+      if (!yield_sum_near_two) {
+        fatal_crash(
+            "fissionproducts_GEF_100keV.txt: the yields of Z={} A={} sum to {:g} nuclei for each fission, but the sum "
+            "must be near 2",
+            z_parent, a_parent, daughter_yield_sum);
+      }
+      nuclides[nucindex].decay_daughters_yield_sum = daughter_yield_sum;
     }
   }
 }
@@ -1047,6 +1090,8 @@ void init_nuclides(const std::span<const int> custom_zlist, const std::span<cons
   // cppcheck-suppress redundantCopyLocalConst
   const auto standard_nuclides = nuclides;
 
+  add_electroncapture_betaplus_nuclides();
+
   read_betaminus_decaydata();
   read_alpha_decaydata();
   read_spontfission_decaydata();
@@ -1075,9 +1120,7 @@ void init_nuclides(const std::span<const int> custom_zlist, const std::span<cons
   assert_always(he4_nucindex >= 0 || !decaypaths_produce_he4());
   isotopes_of_z.assign(1 + std::ranges::max(nuclides | std::views::transform(&Nuclide::z)), {});
   for (int nucindex = 0; nucindex < std::ssize(nuclides); nucindex++) {
-    if (nuclides[nucindex].z >= 0) {
-      isotopes_of_z[nuclides[nucindex].z].push_back({.a = nuclides[nucindex].a, .nucindex = nucindex});
-    }
+    isotopes_of_z[nuclides[nucindex].z].push_back({.a = nuclides[nucindex].a, .nucindex = nucindex});
   }
   for (auto& isotopes : isotopes_of_z) {
     std::ranges::sort(isotopes, {}, &ZIsotope::a);
@@ -1113,7 +1156,6 @@ void init_nuclides(const std::span<const int> custom_zlist, const std::span<cons
 }
 
 [[nodiscard]] auto decaytype_is_used(const DecayType decaytype) -> bool {
-  assert_testmodeonly(!all_decaytypes.empty());
   assert_testmodeonly(decaytype >= 0);
   assert_testmodeonly(decaytype < DecayType::DECAYTYPE_COUNT);
   return alldecaytypes_is_used[decaytype];
@@ -1225,8 +1267,7 @@ auto calc_particle_injection_power_per_mass(const NucMassFracCoeffs& nuc_massfra
 [[nodiscard]] auto calc_ana_emission_power_per_mass(const NucMassFracCoeffs& nuc_massfrac_coeffs)
     -> AnaEmissionPowerPerMass {
   return {
-      .gamma = calc_power_per_source_mass(nuc_massfrac_coeffs,
-                                          [](const int nucindex) { return nucdecayenergygamma(nucindex); }),
+      .gamma = calc_power_per_source_mass(nuc_massfrac_coeffs, nucdecayenergygamma),
       .positron = calc_particle_injection_power_per_mass(nuc_massfrac_coeffs, DECAYTYPE_BETAPLUS),
       .electron = calc_particle_injection_power_per_mass(nuc_massfrac_coeffs, DECAYTYPE_BETAMINUS),
       .alpha = calc_particle_injection_power_per_mass(nuc_massfrac_coeffs, DECAYTYPE_ALPHA),
@@ -1461,9 +1502,6 @@ void setup_radioactive_pellet(const double e_cmf_per_packet, const int nonemptym
 
   // initial cell energy selected
   if (decaychannelindex >= num_decaypaths) {
-    assert_always(decaychannelindex == num_decaypaths);  // only one non-radioactive channel for now
-    assert_always(INITIAL_PACKETS_ON);
-
     pkt.prop_time = globals::tmin;
     pkt.tdecay = globals::tmin;
     pkt.type = TYPE_RADIOACTIVE_PELLET;

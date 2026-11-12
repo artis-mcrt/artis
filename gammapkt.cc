@@ -55,8 +55,18 @@ struct ElementPhotoionData {
   double sigma_xcom;  // cross section in barns/atom
 };
 
+// the analytic thermalisation schemes do not transport the gamma rays, so they use neither option
+static_assert(
+    GAMMA_THERMALISATION_SCHEME == GammaThermalisationScheme::FREQUENCYDEPENDENT ||
+        (!GAMMA_USE_KAPPA_GREY.has_value() && !GAMMA_USE_XCOM_PHOTOION),
+    "GAMMA_USE_KAPPA_GREY and GAMMA_USE_XCOM_PHOTOION need the FREQUENCYDEPENDENT GAMMA_THERMALISATION_SCHEME");
+
+// the grey opacity replaces the photoelectric opacity of the XCOM table
+static_assert(!GAMMA_USE_XCOM_PHOTOION || !GAMMA_USE_KAPPA_GREY.has_value(),
+              "GAMMA_USE_XCOM_PHOTOION does nothing with a value of GAMMA_USE_KAPPA_GREY");
+
 // the XCOM table covers Z = 1..xcom_max_atomic_number (indexed by Z - 1)
-constexpr int xcom_max_atomic_number = USE_XCOM_GAMMAPHOTOION ? 100 : 0;
+constexpr int xcom_max_atomic_number = GAMMA_USE_XCOM_PHOTOION ? 100 : 0;
 
 std::array<std::vector<ElementPhotoionData>, xcom_max_atomic_number> photoion_data;
 
@@ -94,6 +104,9 @@ void read_gamma_spectrum(const int nucindex, const std::string& filename) {
     gamma_spectra[nucindex].push_back({.energy = en_mev * MEV, .probability = prob});
     E_gamma_avg += en_mev * MEV * prob;
   }
+  if (get_noncommentline(gammafile, line)) {
+    fatal_crash("{} holds more gamma-ray lines than its count of {}", filename, nlines);
+  }
 
   decay::set_nucdecayenergygamma(nucindex, E_gamma_avg);
 }
@@ -114,7 +127,8 @@ auto get_datafolder_filenames() -> std::array<std::unordered_set<std::string>, d
   for (size_t folderindex = 0; folderindex < datafolders.size(); folderindex++) {
     // an absent folder gives no entry and no error, which is correct here
     std::error_code direrror;
-    for (const auto& entry : std::filesystem::directory_iterator(datafolders[folderindex], direrror)) {
+    const auto folderpath = std::format("{}{}", globals::path_to_modelfolder, datafolders[folderindex]);
+    for (const auto& entry : std::filesystem::directory_iterator(folderpath, direrror)) {
       auto filename = entry.path().filename().string();
       // istream_required() opens the compressed file under the plain name
       if (filename.ends_with(".zst")) {
@@ -134,17 +148,19 @@ void read_gamma_tables() {
     gamma_spectra[nucindex].clear();
     const int z = decay::get_nuc_z(nucindex);
     const int a = decay::get_nuc_a(nucindex);
-    if (z < 1) {
-      continue;
-    }
 
     auto strelname = decay::get_elname(z);
     std::ranges::transform(strelname, strelname.begin(), [](unsigned char c) { return std::tolower(c); });
 
     const auto striso = std::format("{}{}", strelname, a);
 
-    // search the folders of datafolders in order
-    const std::array filenames = {std::format("gamma_{}.txt", striso), std::format("{}_lines.txt", striso)};
+    // search the folders of datafolders in order. The third name is the old name of the Ni56 and Co56 tables, which
+    // the input check cannot rename.
+    const std::array filenames = {
+        std::format("gamma_{}.txt", striso),
+        std::format("{}_lines.txt", striso),
+        (a == 56 && (z == 27 || z == 28)) ? std::format("{}_lines.txt", strelname) : std::string{},
+    };
 
     // keep the order of the search: the folder decides first, then the name of the file
     bool tablefound = false;
@@ -170,6 +186,7 @@ void read_gamma_tables() {
       assert_always(z != 24 || a != 48);  // Cr-48 must have a gamma spectrum
       assert_always(z != 28 || a != 57);  // Ni-57 must have a gamma spectrum if present in list of nuclides
       assert_always(z != 27 || a != 57);  // Co-57 must have a gamma spectrum if present in list of nuclides
+      assert_always(z != 21 || a != 44);  // Sc-44 must have a gamma spectrum if present in list of nuclides
       if (decay::nucdecayenergygamma(nucindex) > 0.) {
         set_trivial_gamma_spectrum(nucindex);
         nuclides_without_table++;
@@ -305,6 +322,8 @@ void init_gamma_linelist() {
                    decay::get_nuc_a(allnuc_gamma_line_list[i].nucindex), allnuc_gamma_line_list[i].nucgammaindex,
                    gamma_spectra[nucindex][index].energy / MEV, gamma_spectra[nucindex][index].probability);
     }
+    gammalinelist.close();
+    assert_always(!gammalinelist.fail());  // e.g. a full disk
     printlnlog("Wrote combined gamma-ray line list to gammalinelist.out");
   }
 }
@@ -493,7 +512,7 @@ void compton_scatter(Packet& pkt) {
     return GAMMA_USE_KAPPA_GREY.value() * rho;
   }
 
-  if constexpr (!USE_XCOM_GAMMAPHOTOION) {
+  if constexpr (!GAMMA_USE_XCOM_PHOTOION) {
     // Cross sections from equation 2 of Ambwani & Sutherland (1988), ApJ, 325, 820-827, doi:10.1086/166052, after
     // Veigele (1973), Atomic Data and Nuclear Data Tables, 5, 51-111, doi:10.1016/S0092-640X(73)80015-4
 
@@ -548,10 +567,7 @@ void compton_scatter(Packet& pkt) {
       chi_cmf += photoion_data[Z - 1][numb_energies - 1].sigma_xcom * n_i;
       continue;
     }
-    assert_always(idx_above > 0);
-    assert_always(idx_above < numb_energies);
     const int idx_below = idx_above - 1;
-    assert_always(idx_below >= 0);
     const double log10_E = log10_hnu_over_1MeV;
     const double log10_E_above = log10(photoion_data[Z - 1][idx_above].energy);
     const double log10_E_below = log10(photoion_data[Z - 1][idx_below].energy);
@@ -741,7 +757,7 @@ void transport_gamma(Packet& pkt, const double t2) {
   // The opacity functions give comoving-frame coefficients. Multiply by the Doppler factor to get rest-frame
   // coefficients.
   const int mgi = grid::get_propcell_modelgridindex(pkt.cellindex);
-  const auto nonemptymgi = (mgi >= 0) ? grid::get_nonemptymgi_of_mgi(mgi) : -1;
+  const auto nonemptymgi = grid::get_propcell_nonemptymgi(pkt.cellindex);
 
   const auto doppler = calculate_doppler_nucmf_on_nurf(pkt.pos, pkt.dir, pkt.prop_time);
   const double ffegrp = (mgi >= 0) ? grid::get_ffegrp(mgi) : 0.;
@@ -848,8 +864,8 @@ void absorb_or_escape_gamma(Packet& pkt, const double f_gamma) {
 
 // Barnes treatment: packet is either getting absorbed immediately and locally
 // creating a k-packet or it escapes. The absorption probability matches the
-// Barnes thermalization efficiency, for expressions see the original paper:
-// https://ui.adsabs.harvard.edu/abs/2016ApJ...829..110B
+// Barnes thermalization efficiency of Barnes J., Kasen D., Wu M.-R., Martinez-Pinedo G., 2016, ApJ, 829, 110,
+// doi:10.3847/0004-637X/829/2/110
 void barnes_thermalisation(Packet& pkt) {
   // compute thermalization efficiency (= absorption probability) using a mean gamma-ray opacity
   // of 0.1, an average value chosen to fit the analytic approximations from the paper.
@@ -920,7 +936,7 @@ void guttman_thermalisation(Packet& pkt) {
 
 void init_gamma_data() {
   init_gamma_linelist();
-  if constexpr (USE_XCOM_GAMMAPHOTOION) {
+  if constexpr (GAMMA_USE_XCOM_PHOTOION) {
     init_xcom_photoion_data();
   }
 }
@@ -978,9 +994,8 @@ DEVICE_FUNC void do_gamma(Packet& pkt, const int nts, const double t2) {
 
     if constexpr (GAMMA_THERMALISATION_SCHEME != GammaThermalisationScheme::FREQUENCYDEPENDENT) {
       // no transport, so the path-based gamma deposition estimator won't get updated unless we do it here
-      const int mgi = grid::get_propcell_modelgridindex(pkt.cellindex);
-      if (mgi >= 0) {  // empty cells have no deposition estimator
-        const int nonemptymgi = grid::get_nonemptymgi_of_mgi(mgi);
+      const int nonemptymgi = grid::get_propcell_nonemptymgi(pkt.cellindex);
+      if (nonemptymgi >= 0) {  // empty cells have no deposition estimator
         atomicadd(globals::dep_estimator_gamma[nonemptymgi], pkt.e_cmf);
       }
     }

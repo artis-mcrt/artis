@@ -13,6 +13,7 @@
 #include <format>
 #include <functional>
 #include <numeric>
+#include <optional>
 #include <print>
 #include <span>
 
@@ -39,7 +40,7 @@ namespace {
 // save to the macroatom_*.out file
 constexpr bool LOG_MACROATOM = false;
 
-OutputFileStream macroatom_file;
+JobFolderOutputFile macroatom_file;
 [[maybe_unused]] PaddedMutex macroatom_file_mutex;  // used on the host only
 
 [[nodiscard]] auto get_sum_internal_down_same_exceptlast(const std::span<double> allmacroatomictransitions,
@@ -438,11 +439,11 @@ DEVICE_FUNC void do_macroatom(Packet& pkt, const MacroAtomState& pktmastate) {
 
         if constexpr (LOG_MACROATOM) {
           // the lock and the stream exist on the host only
-          MY_IF_HOST([[maybe_unused]] const ScopedMutex lock{macroatom_file_mutex};
-                     std::println(macroatom_file, "{:d} {:d} {:d} {:d} {:d} {:d} {:d} {:d} {:.5e} {:.5e} {:.5e} {:.5e}",
-                                  globals::timestep, grid::get_mgi_of_nonemptymgi(nonemptymgi),
-                                  get_atomicnumber(element), get_ionstage(element, ion_in), get_ionstage(element, ion),
-                                  level_in, level, activatingline, nu_cmf_in, pkt.nu_cmf, nu_rf_in, pkt.nu_rf););
+          MY_IF_HOST([[maybe_unused]] const ScopedMutex lock{macroatom_file_mutex}; std::println(
+                         macroatom_file.stream(), "{:d} {:d} {:d} {:d} {:d} {:d} {:d} {:d} {:.5e} {:.5e} {:.5e} {:.5e}",
+                         globals::timestep, grid::get_mgi_of_nonemptymgi(nonemptymgi), get_atomicnumber(element),
+                         get_ionstage(element, ion_in), get_ionstage(element, ion), level_in, level, activatingline,
+                         nu_cmf_in, pkt.nu_cmf, nu_rf_in, pkt.nu_rf););
         }
 
         end_packet = true;
@@ -454,7 +455,7 @@ DEVICE_FUNC void do_macroatom(Packet& pkt, const MacroAtomState& pktmastate) {
         stats::increment(stats::Counter::MA_STAT_DEACTIVATION_COLLDEEXC);
         pkt.type = TYPE_KPKT;
         end_packet = true;
-        if constexpr (!COL_HEAT_FROM_LEVELPOPS) {
+        if constexpr (!COLLISIONAL_HEATING_FROM_LEVELPOPS) {
           atomicadd(globals::colheatingestimator[nonemptymgi], pkt.e_cmf);
         }
         break;
@@ -488,7 +489,7 @@ DEVICE_FUNC void do_macroatom(Packet& pkt, const MacroAtomState& pktmastate) {
         stats::increment(stats::Counter::MA_STAT_DEACTIVATION_COLLRECOMB);
         pkt.type = TYPE_KPKT;
         end_packet = true;
-        if constexpr (!COL_HEAT_FROM_LEVELPOPS) {
+        if constexpr (!COLLISIONAL_HEATING_FROM_LEVELPOPS) {
           atomicadd(globals::colheatingestimator[nonemptymgi], pkt.e_cmf);
         }
         break;
@@ -588,6 +589,8 @@ DEVICE_FUNC void do_macroatom(Packet& pkt, const MacroAtomState& pktmastate) {
     // collisional deactivation to a k-packet: no photon was emitted, so there is no thermal emission
     // to record. The k-packet's eventual radiative emission will set the true emission fields.
     pkt.trueemissiontype = EMTYPE_NOTSET;
+    pkt.trueem_pos = {NAN, NAN, NAN};
+    pkt.trueem_time = -1.;
   }
 }
 
@@ -596,12 +599,12 @@ void macroatom_open_file() {
     return;
   }
 
-  macroatom_file = open_rank_outfile("macroatom");
-
-  std::println(macroatom_file,
-               "timestep modelgridindex Z ionstage_in ionstage_out level_in level_out activline"
-               " nu_cmf_in nu_cmf_out nu_rf_in nu_rf_out");
+  macroatom_file.open("macroatom", true,
+                      "timestep modelgridindex Z ionstage_in ionstage_out level_in level_out activline"
+                      " nu_cmf_in nu_cmf_out nu_rf_in nu_rf_out\n");
 }
+
+void macroatom_write_timestep_text() { macroatom_file.write_timestep_text(); }
 
 // The rate coefficients that follow are documented on their declarations in macroatom.h.
 [[gnu::pure]] [[nodiscard]] auto rad_excitation_ratecoeff(const int nonemptymgi, const double upper_statweight,
@@ -625,7 +628,10 @@ void macroatom_open_file() {
       // check for a detailed line flux estimator to replace the binned/blackbody radiation field estimate
       const int jblueindex = radfield::get_Jblueindex(globals::alltrans.lineindex[alltransindex]);
       if (jblueindex >= 0) {
-        return R_over_J_nu * radfield::get_Jb_lu(nonemptymgi, jblueindex);
+        // a cell that was thick has no estimator, so its lines use the radiation field model below
+        if (const auto Jb_lu = radfield::get_Jb_lu(nonemptymgi, jblueindex); Jb_lu.has_value()) {
+          return R_over_J_nu * *Jb_lu;
+        }
       }
     }
 
@@ -710,8 +716,6 @@ void macroatom_open_file() {
     if (!globals::alltrans.forbidden[alltransindex]) {
       // permitted E1 electric dipole transitions
       // collisional deexcitation: formula valid only for atoms!
-      // (an alternative expression is Rutten script eq. 3.33, p.50:
-      //  C = n_u * 2.16 * pow(eoverkt, -1.68) * pow(T_e, -1.5) * (g_lower / g_upper) * nne * f)
       const double trans_osc_strength = globals::alltrans.osc_strength[alltransindex];
 
       const double eoverkt = epsilon_trans / (KB * T_e);
@@ -730,10 +734,10 @@ void macroatom_open_file() {
              eoverkt * g_ratio * gauntfac;
     }
 
-    // forbidden transitions: magnetic dipole, electric quadrupole... Axelrod's approximation (thesis 1980),
-    // i.e. the effective-collision-strength form below with an assumed Omega = 0.01 * lowerstatweight *
-    // upperstatweight, so that Omega / g_upper leaves the 0.01 * lowerstatweight below.
-    // This is the detailed-balance reverse of the branch in col_excitation_ratecoeff().
+    // forbidden transitions: magnetic dipole, electric quadrupole... The approximation of Axelrod (1980), PhD
+    // thesis, University of California, Santa Cruz, i.e. the effective-collision-strength form below with an assumed
+    // Omega = 0.01 * lowerstatweight * upperstatweight, so that Omega / g_upper leaves the 0.01 * lowerstatweight
+    // below. This is the detailed-balance reverse of the branch in col_excitation_ratecoeff().
     return clumpednne * 8.629e-6 * 0.01 * lowerstatweight / std::sqrt(T_e);
   }
 
@@ -757,23 +761,21 @@ void macroatom_open_file() {
       const double trans_osc_strength = globals::alltrans.osc_strength[alltransindex];
       // permitted E1 electric dipole transitions
       // collisional excitation: formula valid only for atoms!
-      // (an alternative expression is Rutten script eq. 3.32, p.50:
-      //  C = n_l * 2.16 * pow(eoverkt, -1.68) * pow(T_e, -1.5) * exp(-eoverkt) * nne * f)
 
       // Van-Regemorter formula, Mihalas (1978), Stellar Atmospheres, 2nd ed., W. H. Freeman, eq. 5-75, p. 133
       constexpr double g_bar = 0.2;  // this should be read in from transitions data: it is 0.2 for transitions nl ->
                                      // n'l' and 0.7 for transitions nl -> nl'
-      // Gamma = max(g_bar, 0.276 * exp(eoverkt) * E1(eoverkt)), a crude approximation to the already
+      // gauntfac = max(g_bar, 0.276 * exp(eoverkt) * E1(eoverkt)), a crude approximation to the already
       // crude Van-Regemorter formula, with the exponential integral E1 replaced by its small-argument
       // expansion E1(x) ~ -EULERGAMMA - log(x)
       const double exp_eoverkt = std::exp(eoverkt);
 
-      const double Gamma = std::max(g_bar, 0.276 * exp_eoverkt * (-EULERGAMMA - std::log(eoverkt)));
+      const double gauntfac = std::max(g_bar, 0.276 * exp_eoverkt * (-EULERGAMMA - std::log(eoverkt)));
       return C_0 * clumpednne * std::sqrt(T_e) * 14.51039491 * trans_osc_strength * pow2(H_ionpot / epsilon_trans) *
-             eoverkt / exp_eoverkt * Gamma;
+             eoverkt / exp_eoverkt * gauntfac;
     }
 
-    // forbidden transitions: magnetic dipole, electric quadrupole... Axelrod's approximation (thesis 1980),
+    // forbidden transitions: magnetic dipole, electric quadrupole... The approximation of Axelrod (1980),
     // i.e. the effective-collision-strength form below with an assumed Omega = 0.01 * lowerstatweight *
     // upperstatweight, so that Omega / g_lower leaves the 0.01 * upperstatweight below. The same Omega is
     // assumed by the matching branch of col_deexcitation_ratecoeff(), which is what makes the pair satisfy

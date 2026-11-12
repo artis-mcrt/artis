@@ -6,12 +6,21 @@
 #include <cstdarg>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
+#include <format>
 #include <iostream>
 #include <print>
+#include <sstream>
+#include <string>
 #include <string_view>
+
+#pragma clang unsafe_buffer_usage begin
+#include <mpi.h>
+#pragma clang unsafe_buffer_usage end
 
 #include "constants.h"
 #include "outputfilestream.h"
+#include "version.h"
 
 namespace {
 
@@ -28,6 +37,23 @@ bool outputstartofline = true;
 
 OutputFileStream output_file;
 
+// End the run of every rank. MPI_Abort() stops the other ranks, which otherwise wait in their next collective call
+// until the wall time ends. MPI_Init() gives no thread support, so only the main thread can call MPI_Abort().
+[[noreturn]] void abort_run() noexcept {
+  int mpi_initialized = 0;
+  MPI_Initialized(&mpi_initialized);
+  int mpi_finalized = 0;
+  MPI_Finalized(&mpi_finalized);
+  if (mpi_initialized != 0 && mpi_finalized == 0) {
+    int is_main_thread = 0;
+    MPI_Is_thread_main(&is_main_thread);
+    if (is_main_thread != 0) {
+      MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
+    }
+  }
+  std::abort();
+}
+
 // Prepend an ISO-8601 timestamp when starting a new output line.
 void print_line_start() noexcept {
   if (outputstartofline) {
@@ -38,6 +64,18 @@ void print_line_start() noexcept {
 
 // the logs stay plain, so tail -f and the job scripts read them. exspec-after.sh compresses them later.
 void set_log_file(const std::string_view filename) noexcept { output_file = open_uncompressed_output_file(filename); }
+
+void log_git_metadata_and_artisoptions() {
+  printlnlog("git branch: {}", GIT_BRANCH);
+  printlnlog("git version: {}", GIT_VERSION);
+  printlnlog("git status: {}", GIT_STATUS);
+  std::istringstream option_lines{std::string{ARTISOPTIONS_LINES}};
+  for (std::string option_line; std::getline(option_lines, option_line);) {
+    if (!option_line.empty()) {
+      printlnlog("artisoptions.h: {}", option_line);
+    }
+  }
+}
 
 void log_write(const std::string_view message, const bool add_newline) noexcept {
   print_line_start();
@@ -61,7 +99,8 @@ DEVICE_FUNC void report_assert_failure(const char* file, const int line, const c
                  expr, func);
     output_file.flush();
   } std::println(std::cerr, "\n[rank {}] {}:{}: failed assertion `{}` in function {}", globals::my_rank, file, line,
-                 expr, func););
+                 expr, func);
+             abort_run(););
 }
 
 void report_fatal_error_and_abort(const char* file, const int line, const char* func, const char* message) noexcept {
@@ -70,5 +109,23 @@ void report_fatal_error_and_abort(const char* file, const int line, const char* 
     output_file.flush();
   }
   std::println(std::cerr, "\n[rank {}] [error] {}:{} in {}: {}", globals::my_rank, file, line, func, message);
-  std::abort();
+  abort_run();
+}
+
+void set_terminate_handler_to_fatal_error() noexcept {
+  std::set_terminate([] {
+    // a failure inside this handler must end the run and not call the handler again
+    std::set_terminate(abort_run);
+    std::string message = "std::terminate() stopped the run";
+    try {
+      if (const auto exception = std::current_exception()) {
+        std::rethrow_exception(exception);
+      }
+    } catch (const std::exception& error) {
+      message += std::format(" after an uncaught exception: {}", error.what());
+    } catch (...) {
+      message += " after an uncaught exception that is not a std::exception";
+    }
+    report_fatal_error_and_abort(__FILE__, __LINE__, "the terminate handler", message.c_str());
+  });
 }

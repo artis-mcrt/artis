@@ -65,16 +65,13 @@
 #include "stats.h"
 #include "update_grid.h"
 #include "update_packets.h"
-#include "version.h"
 #include "vpkt.h"
 
 namespace {
 
 std::chrono::steady_clock::time_point real_time_start;
 std::chrono::steady_clock::time_point packet_propagation_start_time;
-OutputFileStream estimators_file;
-// the estimator file of all ranks in the job folder, with WRITE_ESTIMATORS_COMBINE_ALLRANKS
-AllRanksOutputFile estimators_allranks_file;
+JobFolderOutputFile estimators_file;
 
 struct CellCacheBacking {
   MPI_shared_array<double> cooling_contrib;
@@ -187,72 +184,59 @@ void setup_cellcache() {
              mem_usage_cellcache / 1024. / 1024.);
 }
 
-void initialise_linestat_file() {
+void initialise_linelist_file() {
   if (globals::simulation_continued_from_saved) {
-    // only write linestat.out on the first run
+    // only write linelist.out on the first run
     return;
   }
 
   const auto time_start = std::chrono::steady_clock::now();
-  // the file has tens of millions of values in each row, so zstd gets worker threads
-  auto linestat_file = open_output_file("linestat.out", ZSTD_LEVEL_DEFAULT, 4);
+  // the file has tens of millions of rows, so zstd gets worker threads
+  auto linelist_file = open_output_file("linelist.out", ZSTD_LEVEL_DEFAULT, 4);
 
   // with tens of millions of lines, per-value std::print calls to the stream are slow (each one re-checks whether
   // the stream is a terminal), so format each value with std::to_chars into a buffer and write large chunks
-  std::string buffer;
+  std::string buffer = "#lambda_angstroms atomic_number ion_stage upperlevelindex lowerlevelindex\n";
   constexpr auto flushsize = 1UZ << 22U;
-  buffer.reserve(flushsize + 64);
-  const auto append_value = [&linestat_file, &buffer](const auto value) {
+  buffer.reserve(flushsize + 128);
+  const auto append_value = [&buffer](const auto value, const char separator) {
     std::array<char, 32> text{};
     const auto [textend, ec] = [&]() {
       if constexpr (std::is_floating_point_v<decltype(value)>) {
-        return std::to_chars(text.data(), std::to_address(text.end()), value, std::chars_format::general, 6);
+        // 9 significant digits are the full precision of a float32, which artistools uses for the wavelengths.
+        // With 6 digits, the error is up to 0.05 Angstroms at 10000 Angstroms. That can change a wavelength label
+        // that artistools rounds to the nearest Angstrom.
+        return std::to_chars(text.data(), std::to_address(text.end()), value, std::chars_format::general, 9);
       } else {
         return std::to_chars(text.data(), std::to_address(text.end()), value);
       }
     }();
     assert_always(ec == std::errc{});
     buffer.append(text.data(), textend);
-    buffer += ' ';
-    if (buffer.size() >= flushsize) {
-      linestat_file.write(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-      buffer.clear();
-    }
+    buffer += separator;
   };
 
+  // one row for each line, in lineindex order. The level indices start at 0 in each ion, as the level argument of
+  // the functions in atomic.h
   for (int i = 0; i < globals::nlines; i++) {
-    append_value(CLIGHT / globals::linelist.nu[i]);  // wavelength in cm
+    const int element = globals::linelist.elementindex[i];
+    const int ion = globals::linelist.ionindex[i];
+    const auto ionuniquelevelindexstart = get_ionuniquelevelindexstart(element, ion);
+    append_value(1e8 * CLIGHT / globals::linelist.nu[i], ' ');  // vacuum wavelength [Angstroms]
+    append_value(get_atomicnumber(element), ' ');
+    append_value(get_ionstage(element, ion), ' ');
+    append_value(globals::linelist.uniquelevelindex_upper[i] - ionuniquelevelindexstart, ' ');
+    append_value(globals::linelist.uniquelevelindex_lower[i] - ionuniquelevelindexstart, '\n');
+    if (buffer.size() >= flushsize) {
+      linelist_file.write(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+      buffer.clear();
+    }
   }
-  buffer += '\n';
 
-  for (int i = 0; i < globals::nlines; i++) {
-    append_value(get_atomicnumber(globals::linelist.elementindex[i]));
-  }
-  buffer += '\n';
-
-  for (int i = 0; i < globals::nlines; i++) {
-    append_value(get_ionstage(globals::linelist.elementindex[i], globals::linelist.ionindex[i]));
-  }
-  buffer += '\n';
-
-  for (int i = 0; i < globals::nlines; i++) {
-    const auto ionuniquelevelindexstart =
-        get_ionuniquelevelindexstart(globals::linelist.elementindex[i], globals::linelist.ionindex[i]);
-    append_value(globals::linelist.uniquelevelindex_upper[i] - ionuniquelevelindexstart + 1);
-  }
-  buffer += '\n';
-
-  for (int i = 0; i < globals::nlines; i++) {
-    const auto ionuniquelevelindexstart =
-        get_ionuniquelevelindexstart(globals::linelist.elementindex[i], globals::linelist.ionindex[i]);
-    append_value(globals::linelist.uniquelevelindex_lower[i] - ionuniquelevelindexstart + 1);
-  }
-  buffer += '\n';
-
-  linestat_file.write(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-  linestat_file.close();
-  assert_always(!linestat_file.fail());  // e.g. a full disk
-  printlnlog("wrote linestat.out with {} lines (took {:.1f} seconds)", globals::nlines,
+  linelist_file.write(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+  linelist_file.close();
+  assert_always(!linelist_file.fail());  // e.g. a full disk
+  printlnlog("wrote linelist.out with {} lines (took {:.1f} seconds)", globals::nlines,
              std::chrono::duration<double>(std::chrono::steady_clock::now() - time_start).count());
 }
 
@@ -612,7 +596,7 @@ void mpi_reduce_estimators(const int nts) {
   const int nonempty_npts_model = grid::get_nonempty_npts_model();
   radfield::reduce_estimators();
   MPI_Allreduce_safe(globals::ffheatingestimator, MPI_SUM, MPI_COMM_WORLD);
-  if constexpr (!COL_HEAT_FROM_LEVELPOPS) {
+  if constexpr (!COLLISIONAL_HEATING_FROM_LEVELPOPS) {
     MPI_Allreduce_safe(globals::colheatingestimator, MPI_SUM, MPI_COMM_WORLD);
   }
 
@@ -626,41 +610,30 @@ void mpi_reduce_estimators(const int nts) {
     }
   }
 
-  assert_always(std::ssize(globals::dep_estimator_gamma) == nonempty_npts_model);
-  MPI_Allreduce_safe(globals::dep_estimator_gamma, MPI_SUM, MPI_COMM_WORLD);
-  assert_always(std::ssize(globals::dep_estimator_positron) == nonempty_npts_model);
-  MPI_Allreduce_safe(globals::dep_estimator_positron, MPI_SUM, MPI_COMM_WORLD);
-  assert_always(std::ssize(globals::dep_estimator_electron) == nonempty_npts_model);
-  MPI_Allreduce_safe(globals::dep_estimator_electron, MPI_SUM, MPI_COMM_WORLD);
-  assert_always(std::ssize(globals::dep_estimator_alpha) == nonempty_npts_model);
-  MPI_Allreduce_safe(globals::dep_estimator_alpha, MPI_SUM, MPI_COMM_WORLD);
+  for (auto* const dep_estimator : {
+           &globals::dep_estimator_gamma,
+           &globals::dep_estimator_positron,
+           &globals::dep_estimator_electron,
+           &globals::dep_estimator_alpha,
+       }) {
+    assert_always(std::ssize(*dep_estimator) == nonempty_npts_model);
+    MPI_Allreduce_safe(*dep_estimator, MPI_SUM, MPI_COMM_WORLD);
+  }
 
-  MPI_Allreduce_safe(globals::timesteps[nts].gamma_dep_discrete, MPI_SUM, MPI_COMM_WORLD);
-  globals::timesteps[nts].gamma_dep_discrete /= globals::nprocs;
-
-  MPI_Allreduce_safe(globals::timesteps[nts].positron_dep_discrete, MPI_SUM, MPI_COMM_WORLD);
-  globals::timesteps[nts].positron_dep_discrete /= globals::nprocs;
-
-  MPI_Allreduce_safe(globals::timesteps[nts].positron_emission, MPI_SUM, MPI_COMM_WORLD);
-  globals::timesteps[nts].positron_emission /= globals::nprocs;
-
-  MPI_Allreduce_safe(globals::timesteps[nts].electron_dep_discrete, MPI_SUM, MPI_COMM_WORLD);
-  globals::timesteps[nts].electron_dep_discrete /= globals::nprocs;
-
-  MPI_Allreduce_safe(globals::timesteps[nts].electron_emission, MPI_SUM, MPI_COMM_WORLD);
-  globals::timesteps[nts].electron_emission /= globals::nprocs;
-
-  MPI_Allreduce_safe(globals::timesteps[nts].alpha_dep_discrete, MPI_SUM, MPI_COMM_WORLD);
-  globals::timesteps[nts].alpha_dep_discrete /= globals::nprocs;
-
-  MPI_Allreduce_safe(globals::timesteps[nts].alpha_emission, MPI_SUM, MPI_COMM_WORLD);
-  globals::timesteps[nts].alpha_emission /= globals::nprocs;
-
-  MPI_Allreduce_safe(globals::timesteps[nts].spfission_dep_discrete, MPI_SUM, MPI_COMM_WORLD);
-  globals::timesteps[nts].spfission_dep_discrete /= globals::nprocs;
-
-  MPI_Allreduce_safe(globals::timesteps[nts].gamma_emission, MPI_SUM, MPI_COMM_WORLD);
-  globals::timesteps[nts].gamma_emission /= globals::nprocs;
+  for (const auto timestep_sum : {
+           &globals::TimeStep::gamma_dep_discrete,
+           &globals::TimeStep::positron_dep_discrete,
+           &globals::TimeStep::positron_emission,
+           &globals::TimeStep::electron_dep_discrete,
+           &globals::TimeStep::electron_emission,
+           &globals::TimeStep::alpha_dep_discrete,
+           &globals::TimeStep::alpha_emission,
+           &globals::TimeStep::spfission_dep_discrete,
+           &globals::TimeStep::gamma_emission,
+       }) {
+    MPI_Allreduce_safe(globals::timesteps[nts].*timestep_sum, MPI_SUM, MPI_COMM_WORLD);
+    globals::timesteps[nts].*timestep_sum /= globals::nprocs;
+  }
 
   // The estimators have been summed across all processes and distributed.
   // They will now be normalised independently on all processes.
@@ -677,7 +650,7 @@ auto walltime_sufficient_for_timestep(const int nts, const int nts_prev, const i
              walltime_propagation_and_grid_update_seconds, nts_prev, nts);
 
   bool enough_walltime_for_timestep = true;
-  if (walltime_limit_seconds > 0 && nts < globals::timestep_finish) {
+  if (walltime_limit_seconds > 0) {
     const auto walltime_used_seconds =
         std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - real_time_start).count();
     const auto walltime_remaining_seconds = walltime_limit_seconds - walltime_used_seconds;
@@ -796,18 +769,7 @@ auto do_timestep(const int nts, std::vector<Packet>& packets, const int walltime
 
   // Update the matter quantities in the grid for the new timestep.
 
-  if constexpr (WRITE_ESTIMATORS_COMBINE_ALLRANKS) {
-    update_grid(estimators_allranks_file.rank_text(), nts, nts_prev, real_time_start);
-    const auto time_write_estimators_start = std::chrono::steady_clock::now();
-    estimators_allranks_file.write_all_ranks();
-    // the other ranks return after their own send, before rank 0 writes the file
-    printlnlog(
-        "timestep {}: time after {} (took {:.1f} seconds)", nts,
-        globals::my_rank == 0 ? "rank 0 wrote the estimators of all ranks" : "this rank sent its estimators to rank 0",
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - time_write_estimators_start).count());
-  } else {
-    update_grid(estimators_file, nts, nts_prev, real_time_start);
-  }
+  update_grid(estimators_file, nts, nts_prev, real_time_start);
 
   const auto sys_time_start_communicate_grid = std::chrono::steady_clock::now();
 
@@ -832,10 +794,11 @@ auto do_timestep(const int nts, std::vector<Packet>& packets, const int walltime
   // update_grid() reads the estimators of the previous timestep.
   zero_estimators();
 
-  if ((nts < globals::timestep_finish) && enough_walltime_for_timestep) {
+  if (enough_walltime_for_timestep) {
     // Now process the packets.
 
     update_packets(nts, packets);
+    macroatom_write_timestep_text();
 
     // All the processes have their own versions of the estimators for this timestep now.
     // Since these are going to be needed in the next timestep, we will gather all the
@@ -895,7 +858,7 @@ void remove_previous_simulation_files() {
       R"((gridsave|packets|vspecpol|vpackets|vpkt_grid).*\.tmp|input(-newrun)?\.txt\.tmp|.*\.out(\..*)?|)"
       R"(output_[0-9]+-[0-9]+\.txt(\.zst|\.gz|\.xz)?|)"
       R"(exspec.*\.txt.*|.*\.slurm|job_from_ts[0-9]+|packets|vspecpol|vpackets|vpkt_grid|speclc_angle_res|)"
-      R"(bflist\.dat|ratecoeff\.dat|line_list\.txt|logfiles\.tar.*|out\.txt(\.zst)?)"};
+      R"(bflist\.dat|ratecoeff\.dat|line_list\.txt|logfiles\.tar.*|out\.txt(\.zst)?|inputcheck)"};
   std::vector<std::filesystem::path> paths_to_remove;
   std::error_code ec;
   for (const auto& entry : std::filesystem::directory_iterator(".", ec)) {
@@ -904,8 +867,15 @@ void remove_previous_simulation_files() {
       paths_to_remove.push_back(entry.path());
     }
   }
+  if (ec) {
+    fatal_crash("could not list the model folder: {}", ec.message());
+  }
   for (const auto& path : paths_to_remove) {
     std::filesystem::remove_all(path, ec);
+    // a file of the previous simulation that stays, e.g. an open file on NFS, would mix with the new output
+    if (ec) {
+      fatal_crash("could not remove '{}' of the previous simulation: {}", path.string(), ec.message());
+    }
   }
 }
 
@@ -940,13 +910,13 @@ void setup_jobfolder() {
 
     // clear out per-rank output files (and any leftover log symlink) from a previous run of this folder, so
     // that e.g. a rerun with fewer ranks does not leave a mixture of new estimator files and stale ones from
-    // ranks that no longer exist. The loop also removes the estimator file of all ranks and the parquet caches that
-    // artistools makes from the estimator files, so that no stale copy stays beside the new estimator files. The loop
-    // removes only exact matches of these filenames.
+    // ranks that no longer exist. The loop also removes the combined files, e.g. estimators_allranks.out, and the
+    // parquet caches that artistools makes from the estimator files, so that no stale copy stays beside the new
+    // files. The loop removes only exact matches of these filenames.
     for (const auto& entry : std::filesystem::directory_iterator(globals::jobfolder, ec)) {
       const auto filename = entry.path().filename().string();
       // a stale file that stays would mix with the new output, thus a failed removal stops the run
-      if ((is_rank_outfile_name(filename) || is_estimator_allranks_or_cache_name(filename)) &&
+      if ((is_rank_outfile_name(filename) || is_allranks_outfile_or_cache_name(filename)) &&
           !std::filesystem::remove(entry.path(), ec) && ec) {
         fatal_crash("could not remove '{}' from the job folder: {}", entry.path().string(), ec.message());
       }
@@ -957,6 +927,7 @@ void setup_jobfolder() {
     std::filesystem::remove(linkname, ec);
     std::filesystem::create_symlink(linktarget, linkname, ec);
     if (ec) {
+      // the log files are not open yet, so the warning goes to the standard error stream
       std::println(stderr, "[warning] could not create symlink '{}' to '{}': {}", linkname, linktarget, ec.message());
     }
   }
@@ -964,33 +935,46 @@ void setup_jobfolder() {
   MPI_Barrier_allranks();
 }
 
+// An input check works in the folder inputcheck of the model folder, so that it changes no other file there.
+void enter_inputcheck_folder() {
+  const auto* const foldername = "inputcheck";
+  std::error_code ec;
+  if (globals::my_rank == 0) {
+    std::filesystem::remove_all(foldername, ec);
+    if (!ec) {
+      std::filesystem::create_directory(foldername, ec);
+    }
+    if (ec) {
+      fatal_crash("could not make an empty folder '{}': {}", foldername, ec.message());
+    }
+    std::println("input check: sn3d writes into the folder '{}' and changes no other file of the model folder",
+                 foldername);
+  }
+  MPI_Barrier_allranks();
+  std::filesystem::current_path(foldername, ec);
+  if (ec) {
+    fatal_crash("could not change to the folder '{}': {}", foldername, ec.message());
+  }
+  globals::path_to_modelfolder = "../";
+}
+
 void print_options_help(std::FILE* stream, const char* progname) {
-  std::println(stream, "Usage: {} [-w WALLTIMELIMITHOURS] [-h]", progname);
+  std::println(stream, "Usage: {} [-c] [-w WALLTIMELIMITHOURS] [-h]", progname);
+  std::println(stream, "  -c                     check the input files in the folder inputcheck, and run no timestep");
   std::println(stream, "  -w WALLTIMELIMITHOURS  finish cleanly (writing restart files) before this much wall time");
   std::println(stream, "  -h                     print this help and exit");
 }
 
-}  // anonymous namespace
-
-auto main(int argc, char* argv[]) -> int {
-  real_time_start = std::chrono::steady_clock::now();
-
-  if constexpr (VPKT_ON) {
-    vpkt::nvpkt_created = 0;
-    vpkt::nvpkt_esc_from_rpkt = 0;
-    vpkt::nvpkt_esc_from_kpkt = 0;
-    vpkt::nvpkt_esc_from_macroatom = 0;
-  }
-
-  MPI_Init(&argc, &argv);
-
-  globals::setup_mpi_vars();
-
-  int walltime_limit_seconds = -1;
-
+struct CommandLineOptions {
+  bool check_inputs_only{false};
+  int walltime_limit_seconds{-1};
   std::string walltime_limit_hours_str;
+};
+
+auto parse_command_line(const int argc, char* const* argv) -> CommandLineOptions {
+  CommandLineOptions options;
   int opt = 0;
-  while ((opt = getopt(argc, argv, "hw:")) != -1) {  // NOLINT(concurrency-mt-unsafe,misc-include-cleaner)
+  while ((opt = getopt(argc, argv, "chw:")) != -1) {  // NOLINT(concurrency-mt-unsafe,misc-include-cleaner)
     if (opt == 'h') {
       if (globals::my_rank == 0) {
         print_options_help(stdout, argv[0]);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
@@ -998,7 +982,9 @@ auto main(int argc, char* argv[]) -> int {
       MPI_Finalize();
       std::exit(EXIT_SUCCESS);  // NOLINT(concurrency-mt-unsafe)
     }
-    if (opt == 'w') {
+    if (opt == 'c') {
+      options.check_inputs_only = true;
+    } else if (opt == 'w') {
       char* parse_end = nullptr;
       const float walltime_limit_hours = strtof(optarg, &parse_end);  // NOLINT(misc-include-cleaner)
       if (parse_end == optarg || *parse_end != '\0' || !std::isfinite(walltime_limit_hours) ||
@@ -1012,24 +998,17 @@ auto main(int argc, char* argv[]) -> int {
         fatal_crash("wall time limit of {} hours is outside the range of 1 second to {} seconds", optarg,
                     std::numeric_limits<int>::max());
       }
-      walltime_limit_seconds = static_cast<int>(walltime_limit_seconds_exact);
-      walltime_limit_hours_str = optarg;
+      options.walltime_limit_seconds = static_cast<int>(walltime_limit_seconds_exact);
+      options.walltime_limit_hours_str = optarg;
     } else {
       print_options_help(stderr, argv[0]);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
       fatal_crash("unknown command line option");
     }
   }
+  return options;
+}
 
-  check_already_running();
-
-  setup_jobfolder();
-
-  if (globals::my_rank == 0) {
-    // the standard output goes to the log of the Slurm job, which then names the job folder
-    std::println("job folder: {}", globals::jobfolder);
-    std::fflush(stdout);
-  }
-
+void open_log_files_and_log_job_configuration(const CommandLineOptions& options) {
 #if defined(_OPENMP) && !defined(GPU_ON)
   // Explicitly turn off dynamic threads. The per-thread log file handles in mpi_logging.cc are threadprivate,
   // and OpenMP only guarantees that threadprivate data persists between parallel regions while the team size
@@ -1068,21 +1047,17 @@ auto main(int argc, char* argv[]) -> int {
 #ifdef USE_SIMPSON_INTEGRATOR
   printlnlog("Simpson rule");
 #else
-  printlnlog("Boost Gauss-Kronrod quadrature");
+  printlnlog("Gauss-Kronrod quadrature");
 #endif
 
-  if (!walltime_limit_hours_str.empty()) {
+  if (!options.walltime_limit_hours_str.empty()) {
     printlnlog("command line argument specifies wall time hours '{}', so setting walltime_limit_seconds = {}",
-               walltime_limit_hours_str, walltime_limit_seconds);
+               options.walltime_limit_hours_str, options.walltime_limit_seconds);
   }
 
   printlnlog("The per-rank output files go into the job folder '{}'", globals::jobfolder);
 
-  printlnlog("git branch: {}", GIT_BRANCH);
-
-  printlnlog("git version: {}", GIT_VERSION);
-
-  printlnlog("git status: {}", GIT_STATUS);
+  log_git_metadata_and_artisoptions();
 
   printlnlog("sn3d compiled at {} on {}", __TIME__, __DATE__);
 
@@ -1101,27 +1076,17 @@ auto main(int argc, char* argv[]) -> int {
       "present",
       MAX_NODE_SIZE);
 #endif
+}
 
-  // every rank needs a packet
-  assert_always(NUM_PACKETS >= globals::nprocs);
-  // the ranks share NUM_PACKETS equally, and the first ranks get one packet each of the remainder
-  const auto [firstpktindex_thisrank, npkts_thisrank] = get_range_chunk(NUM_PACKETS, globals::nprocs, globals::my_rank);
-  // packet_init() and Packet::number hold the packet index of a rank in an int
-  assert_always(npkts_thisrank <= std::numeric_limits<int>::max());
-
-  printlnlog("Simulation propagates {} packets on this rank (total {:g} with nprocs {})", npkts_thisrank,
-             static_cast<double>(NUM_PACKETS), globals::nprocs);
-
-  printlnlog("[info] mem_usage: packets occupy {:.3f} MB", npkts_thisrank * sizeof(Packet) / 1024. / 1024.);
-
-  std::vector<Packet> packets;
-  reserve_resize(packets, npkts_thisrank);
-
+void read_input_and_initialise_simulation(std::span<Packet> packets) {
   // Read in parameters from input.txt
   read_parameterfile(packets);
 
   if (globals::simulation_continued_from_saved) {
-    assert_always(globals::nprocs_exspec == globals::nprocs);
+    if (globals::nprocs_exspec != globals::nprocs) {
+      fatal_crash("the restart files have {} ranks (nprocs_exspec in input.txt), but this simulation has {} ranks",
+                  globals::nprocs_exspec, globals::nprocs);
+    }
   } else {
     // sn3d writes one packet file for each rank
     globals::nprocs_exspec = globals::nprocs;
@@ -1142,7 +1107,7 @@ auto main(int argc, char* argv[]) -> int {
   grid::read_ejecta_model();
 
   if (globals::my_rank == 0) {
-    initialise_linestat_file();
+    initialise_linelist_file();
   }
 
   printlnlog("timesteps {}", globals::ntimesteps);
@@ -1163,8 +1128,6 @@ auto main(int argc, char* argv[]) -> int {
     syn_file.close();
   }
 
-  bool terminate_early = false;
-
   setup_timesteps();
 
   if (globals::my_rank == 0) {
@@ -1175,7 +1138,6 @@ auto main(int argc, char* argv[]) -> int {
 
   if (!globals::simulation_continued_from_saved) {
     packet_init(packets);
-    zero_estimators();
   }
 
   // log the range of model cells that setup_nstart_ndo() in grid.cc assigned to this rank for update_grid()
@@ -1196,34 +1158,18 @@ auto main(int argc, char* argv[]) -> int {
   globals::timestep = globals::timestep_initial;
 
   macroatom_open_file();
-  if constexpr (WRITE_ESTIMATORS_COMBINE_ALLRANKS) {
-    estimators_allranks_file.open(get_jobfolder_filepath(ESTIMATORS_ALLRANKS_FILENAME));
-  }
-  if (ndo > 0) {
-    if constexpr (!WRITE_ESTIMATORS_COMBINE_ALLRANKS) {
-      assert_always(estimators_file.rdbuf() == nullptr);
-      estimators_file = open_rank_outfile("estimators");
-    }
-
-    if (globals::total_nlte_levels > 0 && ndo_nonempty > 0) {
-      nltepop_open_file();
-    }
+  estimators_file.open("estimators", ndo > 0, "");
+  if (globals::total_nlte_levels > 0) {
+    nltepop_open_file();
   }
 
   // initialise or read in virtual packet spectra
   vpkt::init(globals::timestep, globals::simulation_continued_from_saved);
 
   setup_cellcache();
+}
 
-  while (globals::timestep < globals::timestep_finish && !terminate_early) {
-    MPI_Barrier_allranks();
-
-    terminate_early = do_timestep(globals::timestep, packets, walltime_limit_seconds);
-    terminate_early = terminate_early || globals::timestep == 40;
-
-    globals::timestep++;
-  }
-
+void log_job_end(const bool terminate_early) {
   // The main calculation is now over. The packets now have all stored the time, place and direction
   // at which they left the grid. Also their rest frame energies and frequencies.
   // sn3d has written the spectra and light curves. exspec can make them again from the packet files.
@@ -1252,6 +1198,96 @@ auto main(int argc, char* argv[]) -> int {
       "threads = {:.3f} core hours)",
       globals::timestep_initial, globals::timestep - 1, wallclock_hours, globals::nprocs, get_max_threads(),
       wallclock_hours * globals::nprocs * get_max_threads());
+}
+
+}  // anonymous namespace
+
+auto main(int argc, char* argv[]) -> int {
+  real_time_start = std::chrono::steady_clock::now();
+
+  MPI_Init(&argc, &argv);
+  set_terminate_handler_to_fatal_error();
+
+  globals::setup_mpi_vars();
+
+  const auto options = parse_command_line(argc, argv);
+
+  if (options.check_inputs_only) {
+    enter_inputcheck_folder();
+  }
+
+  check_already_running();
+
+  setup_jobfolder();
+
+  if (globals::my_rank == 0) {
+    // the standard output goes to the log of the Slurm job, which then names the job folder
+    std::println("job folder: {}", globals::jobfolder);
+    std::fflush(stdout);
+  }
+
+  open_log_files_and_log_job_configuration(options);
+
+  if (NUM_PACKETS < globals::nprocs) {
+    fatal_crash("NUM_PACKETS = {} is less than the {} ranks, but every rank needs a packet", NUM_PACKETS,
+                globals::nprocs);
+  }
+  // the ranks share NUM_PACKETS equally, and the first ranks get one packet each of the remainder
+  const auto [firstpktindex_thisrank, npkts_thisrank] = get_range_chunk(NUM_PACKETS, globals::nprocs, globals::my_rank);
+  // packet_init() and Packet::number hold the packet index of a rank in an int
+  assert_always(npkts_thisrank <= std::numeric_limits<int>::max());
+
+  printlnlog("Simulation propagates {} packets on this rank (total {:g} with nprocs {})", npkts_thisrank,
+             static_cast<double>(NUM_PACKETS), globals::nprocs);
+
+  printlnlog("[info] mem_usage: packets occupy {:.3f} MB", npkts_thisrank * sizeof(Packet) / 1024. / 1024.);
+
+  std::vector<Packet> packets;
+  // an input check of a new simulation places one pellet, so that a low rank count needs little memory
+  reserve_resize(packets, options.check_inputs_only ? 1 : npkts_thisrank);
+
+  read_input_and_initialise_simulation(packets);
+
+  if (options.check_inputs_only) {
+    if (globals::simulation_continued_from_saved) {
+      reserve_resize(packets, npkts_thisrank);
+      read_packet_restart_file(globals::timestep, packets);
+    } else {
+      printlnlog("The input check placed only one pellet for each rank.");
+    }
+    MPI_Barrier_allranks();
+    printlnlog("The input check is complete. sn3d stops before timestep {}.", globals::timestep);
+    if (globals::my_rank == 0) {
+      std::println("input check: complete");
+    }
+    MPI_Finalize();
+    std::filesystem::remove("artis.pid");
+    return 0;
+  }
+
+  bool terminate_early = false;
+  while (globals::timestep < globals::timestep_finish && !terminate_early) {
+    MPI_Barrier_allranks();
+
+    const auto timestep_start_time = std::chrono::steady_clock::now();
+    terminate_early = do_timestep(globals::timestep, packets, options.walltime_limit_seconds);
+    terminate_early = terminate_early || globals::timestep == 40;
+
+    if (!terminate_early) {
+      const int requested_timesteps_remaining = globals::timestep_finish - globals::timestep - 1;
+      const double timestep_hours =
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - timestep_start_time).count() / HOUR;
+      printlnlog(
+          "timestep {} is complete ({} of {} timesteps of the model) after {:.2f} hours. If each timestep takes this "
+          "time, the remaining {} requested timesteps take {:.2f} hours.",
+          globals::timestep, globals::timestep + 1, globals::ntimesteps, timestep_hours, requested_timesteps_remaining,
+          timestep_hours * requested_timesteps_remaining);
+    }
+
+    globals::timestep++;
+  }
+
+  log_job_end(terminate_early);
 
   MPI_Finalize();
 

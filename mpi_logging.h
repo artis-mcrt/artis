@@ -57,6 +57,10 @@ inline int node_id{-1};
 // the job folder of sn3d, which receives the per-rank output files; empty means the current directory
 inline std::string jobfolder;
 
+// The path from the working folder to the model folder, with a final slash. It is empty unless sn3d does an input
+// check, which works in a subfolder of the model folder.
+inline std::string path_to_modelfolder;
+
 inline void setup_mpi_vars() {
   MPI_Comm_rank(MPI_COMM_WORLD, &globals::my_rank);
   MPI_Comm_size(MPI_COMM_WORLD, &globals::nprocs);
@@ -103,6 +107,9 @@ inline void MPI_Barrier_node() { MPI_Barrier(globals::mpi_comm_node); }
 
 void set_log_file(std::string_view filename) noexcept;
 
+// Write the git branch, version, and status of the build and the lines of artisoptions.h to the log file.
+void log_git_metadata_and_artisoptions();
+
 // Write an already-formatted message to the log file, prepending a timestamp at the start of each line. When
 // add_newline is set, a trailing newline is appended and the next write starts a new line.
 void log_write(std::string_view message, bool add_newline) noexcept;
@@ -116,6 +123,9 @@ void log_write(std::string_view message, bool add_newline) noexcept;
 // the run. Host only. Call it through the macro fatal_crash(fmt, args...), which also has a device path.
 [[noreturn]] [[gnu::cold]] void report_fatal_error_and_abort(const char* file, int line, const char* func,
                                                              const char* message) noexcept;
+
+// Make std::terminate(), e.g. for an uncaught exception, write a fatal error and stop the run of every rank
+void set_terminate_handler_to_fatal_error() noexcept;
 
 #define __artis_assert(e)                                                 \
   {                                                                       \
@@ -635,6 +645,11 @@ inline void MPI_Reduce_safe(R&& data, MPI_Op op, const int root, MPI_Comm comm) 
   return globals::jobfolder.empty() ? std::string(filename) : std::format("{}/{}", globals::jobfolder, filename);
 }
 
+// the basenames of the output files of the ranks in the job folder, e.g. estimators_0000.out and
+// estimators_allranks.out
+constexpr std::array<std::string_view, 4> JOBFOLDER_OUTFILE_BASENAMES{"estimators", "nlte", "radfield", "macroatom"};
+constexpr std::string_view ALLRANKS_OUTFILE_SUFFIX = "_allranks.out";
+
 // exactly match the generated per-rank output filenames: output_<rank>-<thread>.txt and the
 // estimators/nlte/radfield/macroatom _<rank>.out files, with or without a compression extension. sn3d
 // writes the .out files as .zst, and exspec-after.sh compresses the logs.
@@ -658,9 +673,9 @@ inline void MPI_Reduce_safe(R&& data, MPI_Op op, const int root, MPI_Comm comm) 
   }
 
   if (filename.ends_with(".out")) {
-    for (const std::string_view prefix : {"estimators_", "nlte_", "radfield_", "macroatom_"}) {
-      if (filename.starts_with(prefix)) {
-        return alldigits(filename.substr(prefix.size(), filename.size() - prefix.size() - 4));
+    for (const auto basename : JOBFOLDER_OUTFILE_BASENAMES) {
+      if (filename.starts_with(basename) && filename.substr(basename.size()).starts_with('_')) {
+        return alldigits(filename.substr(basename.size() + 1, filename.size() - basename.size() - 5));
       }
     }
   }
@@ -668,20 +683,20 @@ inline void MPI_Reduce_safe(R&& data, MPI_Op op, const int root, MPI_Comm comm) 
   return false;
 }
 
-// the estimator file of all ranks in the job folder, with the option WRITE_ESTIMATORS_COMBINE_ALLRANKS
-constexpr std::string_view ESTIMATORS_ALLRANKS_FILENAME = "estimators_allranks.out";
-
-// Exactly match the estimator file of all ranks, with or without a compression extension. Also match the parquet
-// caches that artistools makes from the estimator files. The caches are estimators_allranks.out.parquet and the batch
-// caches of an earlier artistools version, e.g. estimbatch00_0000_0099.out.parquet.tmp.
-[[nodiscard]] inline auto is_estimator_allranks_or_cache_name(const std::string_view filename) -> bool {
+// Exactly match a combined output file, e.g. estimators_allranks.out, with or without a compression extension.
+// Also match the parquet caches that artistools makes from the estimator files. The caches are
+// estimators_allranks.out.parquet and the batch caches of an earlier artistools version, e.g.
+// estimbatch00_0000_0099.out.parquet.tmp.
+[[nodiscard]] inline auto is_allranks_outfile_or_cache_name(const std::string_view filename) -> bool {
   const auto alldigits = [](const std::string_view str) {
     return !str.empty() && std::ranges::all_of(str, [](const char c) { return c >= '0' && c <= '9'; });
   };
 
-  if (filename.starts_with(ESTIMATORS_ALLRANKS_FILENAME)) {
-    const auto extension = filename.substr(ESTIMATORS_ALLRANKS_FILENAME.size());
-    return std::ranges::contains(std::array<std::string_view, 5>{"", ".zst", ".gz", ".xz", ".parquet"}, extension);
+  for (const auto basename : JOBFOLDER_OUTFILE_BASENAMES) {
+    if (filename.starts_with(basename) && filename.substr(basename.size()).starts_with(ALLRANKS_OUTFILE_SUFFIX)) {
+      const auto extension = filename.substr(basename.size() + ALLRANKS_OUTFILE_SUFFIX.size());
+      return std::ranges::contains(std::array<std::string_view, 5>{"", ".zst", ".gz", ".xz", ".parquet"}, extension);
+    }
   }
 
   constexpr std::string_view batchprefix = "estimbatch";
@@ -711,7 +726,7 @@ constexpr std::string_view ESTIMATORS_ALLRANKS_FILENAME = "estimators_allranks.o
   if (mode[0] == 'r') {
     // search data folders in order to find file to read
     for (const auto& datadir : datafolders) {
-      const auto datafolderfilename = std::format("{}{}", datadir, filename);
+      const auto datafolderfilename = std::format("{}{}{}", globals::path_to_modelfolder, datadir, filename);
       auto* file = std::fopen(datafolderfilename.c_str(), mode.data());
       if (file != nullptr) {
         return file;

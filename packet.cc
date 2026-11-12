@@ -159,7 +159,7 @@ void packet_init(std::span<Packet> packets) {
     const int mgi = grid::get_propcell_modelgridindex(propcellindex);
     // some propagation cells are empty
     if (mgi >= 0) {
-      const auto nonemptymgi = grid::get_nonemptymgi_of_mgi(mgi);
+      const auto nonemptymgi = grid::get_propcell_nonemptymgi(propcellindex);
       const auto initial_en_per_mass = INITIAL_PACKETS_ON ? grid::get_initenergyq(mgi) : 0.;
 
       etot_simtime += grid::get_propcell_volume_tmin(propcellindex) * grid::get_rho_tmin(mgi) *
@@ -184,20 +184,19 @@ void packet_init(std::span<Packet> packets) {
     place_pellet(e_cmf_per_packet, en_cumulative, n, packets[n], energy_per_massoftopnuc_decaypath);
   });
 
-  double e_cmf_total =
+  const double e_cmf_total =
       std::ranges::fold_left(packets, 0., [](const double sum, const Packet& p) { return sum + p.e_cmf; });
   const double e_ratio = etot_simtime / e_cmf_total;
   printlnlog("packet energy sum {:g} [erg] should be {:g} [erg], so normalisation factor is {:g}", e_cmf_total,
              etot_simtime, e_ratio);
   assert_always(std::isfinite(e_cmf_total));
-  e_cmf_total *= e_ratio;
   for (auto& pkt : packets) {
     pkt.e_cmf *= e_ratio;
     pkt.e_rf *= e_ratio;
   }
   // With INITIAL_PACKETS_ON, update_pellet() later multiplies the energy of a pellet that decays before tmin by
   // tdecay / tmin, so the energy that the simulation frees is smaller than this sum.
-  printlnlog("total energy of the pellets at their decay times: {:g} [erg]", e_cmf_total);
+  printlnlog("total energy of the pellets at their decay times: {:g} [erg]", etot_simtime);
 }
 
 // read packets*.out text format file
@@ -336,7 +335,10 @@ void read_packet_restart_file(const int timestep, std::vector<Packet>& packets) 
   std::int64_t packet_count_in_file = 0;
   read_restart_values(packets_file.get(), packet_count_in_file);
   assert_always(packet_count_in_file >= 0);
-  assert_always(packet_count_in_file <= std::ssize(packets));
+  if (packet_count_in_file > std::ssize(packets)) {
+    fatal_crash("{} holds {} packets, but the share of this rank of NUM_PACKETS = {} is only {} packets", filename,
+                packet_count_in_file, NUM_PACKETS, std::ssize(packets));
+  }
   reserve_resize(packets, packet_count_in_file);
   read_restart_array(packets_file.get(), packets);
 #ifndef GPU_ON

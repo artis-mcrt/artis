@@ -12,10 +12,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <istream>
 #include <limits>
+#include <optional>
 #include <span>
 #include <sstream>
 #include <string>
+#include <utility>
 
 #include "artisoptions.h"
 #include "atomic.h"
@@ -287,12 +290,6 @@ void read_recombrate_file() {
 
   printlnlog("Calibrating recombination rates for a temperature of {:.1f} [K]", Te_estimate);
 
-  struct RRCRow {
-    double log_Te;
-    double rrc_low_n;
-    double rrc_total;
-  };
-
   int atomicnumber = 0;
   int upperionstage = 0;
   int tablerows = 0;
@@ -300,37 +297,19 @@ void read_recombrate_file() {
   std::string line;
   while (get_noncommentline(recombrate_file, line)) {
     assert_always(std::stringstream(line) >> atomicnumber >> upperionstage >> tablerows);
-    assert_always(tablerows >= 0);
-    RRCRow T_highestbelow = {.log_Te = 0, .rrc_low_n = 0, .rrc_total = 0};
-    RRCRow T_lowestabove = {.log_Te = 0, .rrc_low_n = 0, .rrc_total = 0};
-    T_highestbelow.log_Te = -1;
-    T_lowestabove.log_Te = -1;
-    for (int i = 0; i < tablerows; i++) {
-      RRCRow row{};
-      // without these checks a truncated or malformed table would leave the previous line's values
-      // in place and silently calibrate the wrong ion
-      assert_always(get_noncommentline(recombrate_file, line));
-      assert_always(std::stringstream(line) >> row.log_Te >> row.rrc_low_n >> row.rrc_total);
-
-      if (row.log_Te < log_Te_estimate && row.log_Te > T_highestbelow.log_Te) {
-        T_highestbelow.log_Te = row.log_Te;
-        T_highestbelow.rrc_low_n = row.rrc_low_n;
-        T_highestbelow.rrc_total = row.rrc_total;
-      }
-
-      if (row.log_Te > log_Te_estimate && (row.log_Te < T_lowestabove.log_Te || T_lowestabove.log_Te < 0)) {
-        T_lowestabove.log_Te = row.log_Te;
-        T_lowestabove.rrc_low_n = row.rrc_low_n;
-        T_lowestabove.rrc_total = row.rrc_total;
-      }
-    }
+    const auto tabulated_rates = read_recombination_rate_rows(recombrate_file, tablerows, log_Te_estimate);
     const int element = get_elementindex(atomicnumber);
     if (element >= 0) {
       const int ion = upperionstage - get_ionstage(element, 0);  // the index of the upper ion
       if (ion > 0 && ion < get_nions(element)) {
         printlnlog("Z={} ionstage {}->{}", atomicnumber, upperionstage, upperionstage - 1);
-        assert_always(T_highestbelow.log_Te > 0);
-        assert_always(T_lowestabove.log_Te > 0);
+        if (!tabulated_rates.has_value()) {
+          fatal_crash(
+              "recombrates.txt needs a row at RECOMBCALIBRATION_T_ELEC = {} K, or rows on both sides of it, for Z={} "
+              "upper ionstage {}",
+              RECOMBCALIBRATION_T_ELEC, atomicnumber, upperionstage);
+        }
+        const auto [input_rrc_low_n, input_rrc_total] = *tabulated_rates;
 
         const int nlevels = get_nlevels_ionising(element, ion - 1);
 
@@ -346,10 +325,6 @@ void read_recombrate_file() {
           }
           MPI_Barrier_node();
         };
-
-        const double x = (log_Te_estimate - T_highestbelow.log_Te) / (T_lowestabove.log_Te - T_highestbelow.log_Te);
-        const double input_rrc_low_n = std::lerp(T_highestbelow.rrc_low_n, T_lowestabove.rrc_low_n, x);
-        const double input_rrc_total = std::lerp(T_highestbelow.rrc_total, T_lowestabove.rrc_total, x);
 
         const auto rrc_options = IonRecombCoeffOptions{.assume_lte = true, .norm = get_solver_ionrecombnorm(element)};
 
@@ -439,8 +414,7 @@ void precalculate_ion_alpha_sp() {
     for (int tempindex = 0; tempindex < RATECOEFF_TABLESIZE; tempindex++) {
       const auto T_e = static_cast<float>(temperature_grid[tempindex]);
       for (int element = 0; element < get_nelements(); element++) {
-        const int nions = get_nions(element) - 1;
-        for (int ion = 0; ion < nions; ion++) {
+        for (int ion = 0; ion < get_nions(element) - 1; ion++) {
           const auto uniqueionindex = get_uniqueionindex(element, ion);
           const double alpha_sp = calculate_ionrecombcoeff(-1, T_e, element, ion + 1, options);
           assert_always(std::isfinite(alpha_sp) && alpha_sp >= 0.);
@@ -459,10 +433,7 @@ auto integrand_corrphotoioncoeff_custom_radfield(const double nu_minus_nu_edge, 
                                                  const double modified_departure_ratio,
                                                  const std::span<const float> photoion_xs, const float T_e,
                                                  const int nonemptymgi) -> double {
-  double corrfactor = 1. - (modified_departure_ratio * exp(-HOVERKB * nu_minus_nu_edge / T_e));
-  if (corrfactor < 0) {
-    corrfactor = 0.;
-  }
+  const double corrfactor = std::max(0., 1. - (modified_departure_ratio * exp(-HOVERKB * nu_minus_nu_edge / T_e)));
 
   const float sigma_bf = photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_minus_nu_edge + nu_edge);
 
@@ -483,21 +454,8 @@ auto calculate_corrphotoioncoeff_integral(const int element, const int ion, cons
   const auto T_e = grid::Te_allcells[nonemptymgi];
 
   // stimulated recombination is negative photoionisation
-  const double nnlevel = use_cellcache ? get_cellcache_levelpop(nonemptymgi, loweruniquelevelindex)
-                                       : calculate_levelpop(nonemptymgi, element, ion, level);
-  const auto clumpednne = grid::get_nne(nonemptymgi) * grid::get_clumpfactor(nonemptymgi);
-
-  const int upperionlevel = get_phixsupperlevel(loweruniquelevelindex, phixstargetindex);
-  const auto upperuniquelevelindex = get_uniquelevelindex(element, ion + 1, upperionlevel);
-  const double modified_sahafact =
-      SAHACONST * stat_weight(loweruniquelevelindex) / stat_weight(upperuniquelevelindex) * std::pow(T_e, -1.5);
-  const double nnupperionlevel = use_cellcache ? get_cellcache_levelpop(nonemptymgi, upperuniquelevelindex)
-                                               : calculate_levelpop(nonemptymgi, element, ion + 1, upperionlevel);
-
-  double modified_departure_ratio = nnlevel > 0. ? nnupperionlevel / nnlevel * clumpednne * modified_sahafact : 1.;
-  if (!std::isfinite(modified_departure_ratio)) {
-    modified_departure_ratio = 0.;
-  }
+  const double modified_departure_ratio =
+      calculate_modified_departure_ratio(nonemptymgi, element, ion, level, phixstargetindex, use_cellcache);
 
   double error = 0.;
   const auto photoion_xs = get_phixs_table(loweruniquelevelindex);
@@ -516,24 +474,83 @@ auto calculate_corrphotoioncoeff_integral(const int element, const int ion, cons
 }
 
 template <typename T, typename U>
-[[nodiscard]] auto lerp_or_last(const std::span<T> table, const int uniquelevelindex, const int phixstargetindex,
-                                const U temperature) {
+[[nodiscard]] auto lerp_or_last(const std::span<T> table, const ptrdiff_t rowstart, const U temperature) -> double {
   const auto upperindex = get_temperature_gridupperindex(temperature);
   if (upperindex == 0) {
-    return table[get_bflutindex(0, uniquelevelindex, phixstargetindex)];
+    return table[rowstart];
   }
   if (upperindex < RATECOEFF_TABLESIZE) {
     const double T_lower = temperature_grid[upperindex - 1];
     const double T_upper = temperature_grid[upperindex];
 
-    const double f_lower = table[get_bflutindex(upperindex - 1, uniquelevelindex, phixstargetindex)];
-    const double f_upper = table[get_bflutindex(upperindex, uniquelevelindex, phixstargetindex)];
+    const double f_lower = table[rowstart + upperindex - 1];
+    const double f_upper = table[rowstart + upperindex];
     return (f_lower + ((f_upper - f_lower) / (T_upper - T_lower) * (temperature - T_lower)));
   }
-  return table[get_bflutindex(RATECOEFF_TABLESIZE - 1, uniquelevelindex, phixstargetindex)];
+  return table[rowstart + RATECOEFF_TABLESIZE - 1];
 }
 
 }  // anonymous namespace
+
+auto read_recombination_rate_rows(std::istream& recombrate_file, const int tablerows, const double log_Te_estimate)
+    -> std::optional<std::pair<double, double>> {
+  assert_always(tablerows >= 0);
+  struct RRCRow {
+    double log_Te;
+    double rrc_low_n;
+    double rrc_total;
+  };
+
+  // A row within a few ulps of log_Te_estimate is at the calibration temperature.
+  const double log_Te_tolerance = 4. * std::numeric_limits<double>::epsilon() * std::max(1., std::abs(log_Te_estimate));
+  std::string line;
+  std::optional<RRCRow> row_at_or_below_Te;
+  std::optional<RRCRow> row_above_Te;
+  for (int i = 0; i < tablerows; i++) {
+    RRCRow row{};
+    // Each declared row must supply a temperature and both rates.
+    assert_always(get_noncommentline(recombrate_file, line));
+    assert_always(std::stringstream(line) >> row.log_Te >> row.rrc_low_n >> row.rrc_total);
+
+    if (row.log_Te <= log_Te_estimate + log_Te_tolerance) {
+      if (!row_at_or_below_Te || row.log_Te > row_at_or_below_Te->log_Te) {
+        row_at_or_below_Te = row;
+      }
+    } else if (!row_above_Te || row.log_Te < row_above_Te->log_Te) {
+      row_above_Te = row;
+    }
+  }
+  if (row_at_or_below_Te && row_at_or_below_Te->log_Te >= log_Te_estimate - log_Te_tolerance) {
+    return std::pair{row_at_or_below_Te->rrc_low_n, row_at_or_below_Te->rrc_total};
+  }
+  if (!row_at_or_below_Te || !row_above_Te) {
+    return std::nullopt;
+  }
+  const double x = (log_Te_estimate - row_at_or_below_Te->log_Te) / (row_above_Te->log_Te - row_at_or_below_Te->log_Te);
+  return std::pair{std::lerp(row_at_or_below_Te->rrc_low_n, row_above_Te->rrc_low_n, x),
+                   std::lerp(row_at_or_below_Te->rrc_total, row_above_Te->rrc_total, x)};
+}
+
+// The ratio n_upper * nne * Phi(T_e) / n_lower of a photoionisation continuum, where Phi is the Saha factor without
+// its exponential. The stimulated recombination factor of the continuum is then
+// 1 - modified_departure_ratio * exp(-h (nu - nu_edge) / (k T_e)), which is 1 - exp(-h nu / (k T_e)) in LTE at T_e.
+auto calculate_modified_departure_ratio(const int nonemptymgi, const int element, const int ion, const int level,
+                                        const int phixstargetindex, const bool use_cellcache) -> double {
+  const auto loweruniquelevelindex = get_uniquelevelindex(element, ion, level);
+  const auto T_e = grid::Te_allcells[nonemptymgi];
+  const double nnlevel = use_cellcache ? get_cellcache_levelpop(nonemptymgi, loweruniquelevelindex)
+                                       : calculate_levelpop(nonemptymgi, element, ion, level);
+  const auto clumpednne = grid::get_nne(nonemptymgi) * grid::get_clumpfactor(nonemptymgi);
+
+  const int upperionlevel = get_phixsupperlevel(loweruniquelevelindex, phixstargetindex);
+  const auto upperuniquelevelindex = get_uniquelevelindex(element, ion + 1, upperionlevel);
+  const double modified_sahafact =
+      SAHACONST * stat_weight(loweruniquelevelindex) / stat_weight(upperuniquelevelindex) * std::pow(T_e, -1.5);
+  const double nnupperionlevel = use_cellcache ? get_cellcache_levelpop(nonemptymgi, upperuniquelevelindex)
+                                               : calculate_levelpop(nonemptymgi, element, ion + 1, upperionlevel);
+
+  return nnlevel > 0. ? nnupperionlevel / nnlevel * clumpednne * modified_sahafact : 1.;
+}
 
 void setup_photoion_luts() {
   assert_always(globals::nbfcontinua > 0);
@@ -637,20 +654,7 @@ DEVICE_FUNC auto select_continuum_nu(int element, const int lowerion, const int 
 // precalculate_ion_alpha_sp())
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_ion_spontrecombcoeff(const int uniqueionindex, const float T_e)
     -> double {
-  const auto upperindex = get_temperature_gridupperindex(T_e);
-  if (upperindex == 0) {
-    return ion_alpha_sp[uniqueionindex * RATECOEFF_TABLESIZE];
-  }
-  if (upperindex < RATECOEFF_TABLESIZE) {
-    const double T_lower = temperature_grid[upperindex - 1];
-    const double T_upper = temperature_grid[upperindex];
-
-    const double f_lower = ion_alpha_sp[(uniqueionindex * RATECOEFF_TABLESIZE) + upperindex - 1];
-    const double f_upper = ion_alpha_sp[(uniqueionindex * RATECOEFF_TABLESIZE) + upperindex];
-
-    return f_lower + ((f_upper - f_lower) / (T_upper - T_lower) * (T_e - T_lower));
-  }
-  return ion_alpha_sp[(uniqueionindex * RATECOEFF_TABLESIZE) + (RATECOEFF_TABLESIZE - 1)];
+  return lerp_or_last(std::span{ion_alpha_sp}, uniqueionindex * RATECOEFF_TABLESIZE, T_e);
 }
 
 // Return the spontaneous recombination rate coefficient alpha_sp [cm^3 s^-1] for one (level, target) continuum:
@@ -674,7 +678,7 @@ DEVICE_FUNC auto select_continuum_nu(int element, const int lowerion, const int 
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_spontrecombcoeff(const int uniquelevelindex,
                                                                   const int phixstargetindex, const float T_e)
     -> double {
-  return lerp_or_last(std::span{spontrecombcoeffs}, uniquelevelindex, phixstargetindex, T_e);
+  return lerp_or_last(std::span{spontrecombcoeffs}, get_bflutindex(0, uniquelevelindex, phixstargetindex), T_e);
 }
 
 // Recombination coefficient of the upper ion into all levels of the ion below [cm^3/s]: multiply by nne and by the
@@ -819,13 +823,13 @@ auto get_corrphotoioncoeff_ana(int element, const int ion, const int level, cons
     -> double {
   assert_always(USE_LUT_PHOTOION);
   const auto uniquelevelindex = get_uniquelevelindex(element, ion, level);
-  return lerp_or_last(std::span{corrphotoioncoeffs}, uniquelevelindex, phixstargetindex, T_R);
+  return lerp_or_last(std::span{corrphotoioncoeffs}, get_bflutindex(0, uniquelevelindex, phixstargetindex), T_R);
 }
 
 DEVICE_FUNC auto get_bfcoolingcoeff(const int element, const int lowerion, const int lowerionlevel,
                                     const int phixstargetindex, const float T_e) -> double {
-  return lerp_or_last(std::span{bfcooling_coeffs}, get_uniquelevelindex(element, lowerion, lowerionlevel),
-                      phixstargetindex, T_e);
+  return lerp_or_last(std::span{bfcooling_coeffs},
+                      get_bflutindex(0, get_uniquelevelindex(element, lowerion, lowerionlevel), phixstargetindex), T_e);
 }
 
 // Return the photoionisation rate coefficient (corrected for stimulated emission)
@@ -838,12 +842,13 @@ DEVICE_FUNC auto get_corrphotoioncoeff(const int element, const int ion, const i
       use_cellcache ? get_cellcache(nonemptymgi).allphixstargets_corrphotoioncoeff[allphixstargetindex] : -1;
 
   if (!use_cellcache || gammacorr < 0) {
-    if (DETAILED_BF_ESTIMATORS_ON && globals::timestep >= DETAILED_BF_ESTIMATORS_USEFROMTIMESTEP) {
+    if (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() &&
+        globals::timestep >= *DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP) {
       gammacorr = radfield::get_bfrate_estimator(element, ion, level, phixstargetindex, nonemptymgi);
       // gammacorr will be -1 if no estimators available
     }
 
-    if (!DETAILED_BF_ESTIMATORS_ON || gammacorr < 0) {
+    if (!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || gammacorr < 0) {
       if constexpr (!USE_LUT_PHOTOION) {
         gammacorr =
             calculate_corrphotoioncoeff_integral(element, ion, level, phixstargetindex, nonemptymgi, use_cellcache);
@@ -851,7 +856,8 @@ DEVICE_FUNC auto get_corrphotoioncoeff(const int element, const int ion, const i
         const double W = grid::W_allcells[nonemptymgi];
         const double T_R = grid::TR_allcells[nonemptymgi];
 
-        gammacorr = W * lerp_or_last(std::span{corrphotoioncoeffs}, uniquelevelindex, phixstargetindex, T_R);
+        gammacorr =
+            W * lerp_or_last(std::span{corrphotoioncoeffs}, get_bflutindex(0, uniquelevelindex, phixstargetindex), T_R);
         const int index_in_groundlevelcontestimator = globals::alllevels.closestgroundlevelcont[uniquelevelindex];
         if (index_in_groundlevelcontestimator >= 0) {
           gammacorr *= globals::corrphotoionrenorm[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) +
@@ -906,11 +912,9 @@ auto calculate_iongamma_per_gspop(const int nonemptymgi, const int element, cons
     const double nnlevel = calculate_levelpop(nonemptymgi, element, ion, level);
     const int nphixstargets = get_nphixstargets(element, ion, level);
     for (int phixstargetindex = 0; phixstargetindex < nphixstargets; phixstargetindex++) {
-      const int upperlevel = get_phixsupperlevel(element, ion, level, phixstargetindex);
-
       ionisation_rate_rad += nnlevel * get_corrphotoioncoeff(element, ion, level, phixstargetindex, nonemptymgi, false);
 
-      const double epsilon_trans = epsilon(element, ion + 1, upperlevel) - epsilon(element, ion, level);
+      const double epsilon_trans = get_phixs_threshold(element, ion, level, phixstargetindex);
 
       ionisation_rate_coll +=
           nnlevel * col_ionisation_ratecoeff(T_e, clumpednne, element, ion, level, phixstargetindex, epsilon_trans);
@@ -928,18 +932,13 @@ auto calculate_iongamma_per_gspop(const int nonemptymgi, const int element, cons
 
 // ionisation rate coefficient. Multiply by the lower ion population to get a rate. Only the estimators file uses it.
 auto calculate_iongamma_per_ionpop(const int nonemptymgi, const int element, const int lowerion,
-                                   const bool collisional_not_radiative, const bool force_bfintegral) -> double {
+                                   const bool force_bfintegral) -> double {
   assert_always(lowerion < get_nions(element) - 1);
-  // this option only makes sense for radiative ionisation
-  assert_always(!collisional_not_radiative || (!force_bfintegral));
 
   const auto nnlowerion = get_nnion(nonemptymgi, element, lowerion);
   if (nnlowerion <= 0.) {
     return 0.;
   }
-
-  const auto clumpednne = grid::get_clumpfactor(nonemptymgi) * grid::get_nne(nonemptymgi);
-  const auto T_e = grid::Te_allcells[nonemptymgi];
 
   double ionisation_rate = 0.;  // rate per second
   const auto nlevels_ionising = get_nlevels_ionising(element, lowerion);
@@ -947,12 +946,7 @@ auto calculate_iongamma_per_ionpop(const int nonemptymgi, const int element, con
     const auto nnlowerlevel = calculate_levelpop(nonemptymgi, element, lowerion, lower);
     const auto nphixstargets = get_nphixstargets(element, lowerion, lower);
     for (int phixstargetindex = 0; phixstargetindex < nphixstargets; phixstargetindex++) {
-      if (collisional_not_radiative) {
-        const int upper = get_phixsupperlevel(element, lowerion, lower, phixstargetindex);
-        const double epsilon_trans = epsilon(element, lowerion + 1, upper) - epsilon(element, lowerion, lower);
-        ionisation_rate += nnlowerlevel * col_ionisation_ratecoeff(T_e, clumpednne, element, lowerion, lower,
-                                                                   phixstargetindex, epsilon_trans);
-      } else if (force_bfintegral) {
+      if (force_bfintegral) {
         // don't use any detailed bound-free estimators, even if they are on and available
         ionisation_rate += nnlowerlevel * calculate_corrphotoioncoeff_integral(element, lowerion, lower,
                                                                                phixstargetindex, nonemptymgi, false);

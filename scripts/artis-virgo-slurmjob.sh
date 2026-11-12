@@ -32,7 +32,7 @@ eval `spack load --first --sh openmpi%gcc`
 #eval `spack load --first --sh gsl%gcc`
 #export LD_LIBRARY_PATH=$(gsl-config --prefix)/lib/:$LD_LIBRARY_PATH
 
-export MAKEFLAGS="--check-symlink-times --jobs=$(nproc)"
+export MAKEFLAGS="--jobs=$(nproc)"
 export OMPI_CXX="$PIXI_HOME/envs/gxx/bin/g++"
 
 # The conda linker of pixi ignores the DT_RPATH of libmpi.so. The option -rpath
@@ -50,12 +50,11 @@ cd ..
 
 echo "CPU type: $("$OMPI_CXX" -march=native -Q --help=target | grep -- '-march=  ' | cut -f3)"
 
-
 hoursleft=$(python3 ./artis/scripts/slurmjobhoursleft.py ${SLURM_JOB_ID})
 source ./artis/scripts/corehours-before.sh
 echo "$(date): before srun sn3d. hours left: $hoursleft"
 
-time srun -- ./artis/sn3d -w $hoursleft
+time srun -- ./artis/sn3d ${hoursleft:+-w "$hoursleft"}
 srun_status=$?
 
 hoursleftafter=$(python3 ./artis/scripts/slurmjobhoursleft.py ${SLURM_JOB_ID})
@@ -70,6 +69,7 @@ fi
 
 if grep -qs "RESTART_NEEDED" output_0-0.txt; then
     source ./artis/scripts/artis-virgo-submit.sh
-elif ls packets/packets00_0000.out* > /dev/null 2>&1; then
+elif grep -qs "No need for restart" output_0-0.txt; then
+    # sn3d writes this text after the last timestep of the model. The post-processing job has no effect before that.
     source ./artis/scripts/exspec-zip-virgo-submit.sh
 fi

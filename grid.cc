@@ -23,6 +23,7 @@
 #include <numbers>
 #include <optional>
 #include <print>
+#include <ranges>
 #include <set>
 #include <span>
 #include <sstream>
@@ -117,8 +118,9 @@ std::vector<int> ranks_ndo_nonempty;
 struct ModelGridCellInput {
   float rhoinit = -1.;
   float ffegrp = 0.;
-  // a float. A double sum changes the mean radial position at rounding level and thus the results.
-  float initial_radial_pos_sum = 0.;
+  // sum of the midpoint radius per propagation cell. A double, because the sum runs over up to millions of
+  // propagation cells.
+  double initial_radial_pos_sum = 0.;
   // sum of the volume averaged r^2 per propagation cell, for the kinetic energy of the BARNES
   // thermalisation scheme. A double, because the sum runs over up to millions of propagation cells
   // with radii of ~1e15 cm.
@@ -128,8 +130,6 @@ struct ModelGridCellInput {
   float initenergyq = 0.;
 };
 MPI_shared_array<ModelGridCellInput> modelgrid_input{};
-
-enum class BoundaryType : std::uint8_t { LOWER, UPPER };
 
 // Get number of dimensions
 constexpr auto get_ndim(const GridType gridtype) -> int {
@@ -181,10 +181,9 @@ void read_possible_yefile() {
     int nlines_in = 0;
     assert_always(static_cast<bool>(filein >> nlines_in));
 
-    const int last_input_cellid = get_npts_model() - 1 + first_input_cellid;
+    const int last_mgi = get_npts_model() - 1;
     int cells_set = 0;
-    int minid = std::numeric_limits<int>::max();
-    int maxid = std::numeric_limits<int>::min();
+    bool has_first_or_last_cell = false;
     for (int n = 0; n < nlines_in; n++) {
       int cellnumberin = -1;
       float initelecfrac = 0.;
@@ -192,25 +191,24 @@ void read_possible_yefile() {
       // Ye.txt uses the same cell ids as model.txt. read_ejecta_model() detects the id of the first
       // cell (0 or 1) and stores it in first_input_cellid before this function runs.
       const int mgi = cellnumberin - first_input_cellid;
-      if (mgi < 0 || mgi >= get_npts_model()) {
+      if (mgi < 0 || mgi > last_mgi) {
         // An out-of-range id is a sign of a cell id mismatch with model.txt. A silently shifted
         // electron fraction would give wrong grey opacities in every cell.
-        fatal_crash("Ye.txt: cell id {} is outside the model.txt id range [{}..{}]", cellnumberin, first_input_cellid,
-                    last_input_cellid);
+        fatal_crash("Ye.txt: cell {} is outside the model cell range [0..{}]. The cell ids of model.txt start at {}",
+                    mgi, last_mgi, first_input_cellid);
       }
-      minid = std::min(minid, cellnumberin);
-      maxid = std::max(maxid, cellnumberin);
+      has_first_or_last_cell = has_first_or_last_cell || mgi == 0 || mgi == last_mgi;
       set_initelectronfrac(mgi, initelecfrac);
       cells_set++;
     }
-    if (cells_set > 0 && minid != first_input_cellid && maxid != last_input_cellid) {
+    if (cells_set > 0 && !has_first_or_last_cell) {
       // A file with either boundary id would hit the out-of-range stop above under the other id
       // convention. A sparse file with neither boundary id gives no such confirmation, e.g. a
       // 1-based file for a 0-based model would read with a one-cell shift.
       printlnlog(
-          "[warning] Ye.txt holds neither the first cell id {} nor the last cell id {}, so the file cannot confirm "
+          "[warning] Ye.txt holds neither the first cell 0 nor the last cell {}, so the file cannot confirm "
           "that its ids follow model.txt",
-          first_input_cellid, last_input_cellid);
+          last_mgi);
     }
     printlnlog("Ye.txt: set the initial electron fraction for {} of {} model cells (ids follow model.txt, first id {})",
                cells_set, get_npts_model(), first_input_cellid);
@@ -319,9 +317,8 @@ void report_negative_input_massfracs() {
 void set_ffegrp(const int modelgridindex, float x) {
   if (!(x >= 0.)) {
     if (!(x > -1e-6)) {
-      printlnlog("[error] Fe-group mass fraction {:g} is negative in cell {}", x, modelgridindex);
+      fatal_crash("Fe-group mass fraction {:g} is negative in cell {}", x, modelgridindex);
     }
-    assert_always(x > -1e-6);
     count_negative_input_massfrac(modelgridindex, -1, -1, x);
     x = 0.;
   }
@@ -345,10 +342,9 @@ void set_modelinitnucmassfrac(const int modelgridindex, const int nucindex, floa
   assert_always(nucindex >= 0);
   if (!(abund >= 0.)) {
     if (!(abund > -1e-6)) {
-      printlnlog("[error] mass fraction {:g} for Z={} A={} is negative in cell {}", abund, decay::get_nuc_z(nucindex),
-                 decay::get_nuc_a(nucindex), modelgridindex);
+      fatal_crash("mass fraction {:g} for Z={} A={} is negative in cell {}", abund, decay::get_nuc_z(nucindex),
+                  decay::get_nuc_a(nucindex), modelgridindex);
     }
-    assert_always(abund > -1e-6);
     count_negative_input_massfrac(modelgridindex, decay::get_nuc_z(nucindex), decay::get_nuc_a(nucindex), abund);
     abund = 0.;
   }
@@ -370,11 +366,8 @@ void set_initenergyq(const int modelgridindex, const float initenergyq) {
   std::array<double, max_atomic_number + 1> massfrac_sum_by_atomic_number{};
   for (int nucindex = 0; nucindex < decay::get_num_nuclides(); nucindex++) {
     const int atomic_number = decay::get_nuc_z(nucindex);
-    // a negative atomic number marks a model.txt column that is not an isotope of an element
-    if (atomic_number >= 0) {
-      assert_always(atomic_number <= max_atomic_number);
-      massfrac_sum_by_atomic_number[atomic_number] += get_modelinitnucmassfrac(mgi, nucindex);
-    }
+    assert_always(atomic_number <= max_atomic_number);
+    massfrac_sum_by_atomic_number[atomic_number] += get_modelinitnucmassfrac(mgi, nucindex);
   }
   return massfrac_sum_by_atomic_number;
 }
@@ -419,33 +412,18 @@ void set_untrackedstable_massfracs(std::span<const float> elem_massfracs_of_mgi)
   }
 }
 
-// get the radial distance from the origin to the centre of the cell at time tmin
+// radius of the midpoint of a propagation cell at time tmin. The midpoint has the middle value of each grid
+// coordinate: r for 1D, (rcyl, z) for 2D, and (x, y, z) for 3D.
 auto get_cellradialposmid(const int cellindex) -> double {
-  const auto prop_gridtype = get_propgridtype();
-  if (prop_gridtype == GridType::SPHERICAL1D) {
-    // volume averaged mean radius is slightly complex for radial shells
-    const double r_inner = get_cellcoordmin(cellindex, 0);
-    const double r_outer = get_cellcoordmax(cellindex, 0);
-    return 3. / 4 * (pow4(r_outer) - pow4(r_inner)) / (pow3(r_outer) - pow3(r_inner));
+  double radius_squared = 0.;
+  for (int axis = 0; axis < get_ndim(get_propgridtype()); axis++) {
+    radius_squared += pow2((get_cellcoordmin(cellindex, axis) + get_cellcoordmax(cellindex, axis)) / 2);
   }
-
-  if (prop_gridtype == GridType::CYLINDRICAL2D) {
-    const double rcyl_mid = (get_cellcoordmin(cellindex, 0) + get_cellcoordmax(cellindex, 0)) / 2;
-    const double z_mid = (get_cellcoordmin(cellindex, 1) + get_cellcoordmax(cellindex, 1)) / 2;
-    return std::sqrt(pow2(rcyl_mid) + pow2(z_mid));
-  }
-
-  // cubic grid requires taking the length of the 3D position vector
-  double lensquared = 0.;
-  for (int axis = 0; axis < 3; axis++) {
-    lensquared += pow2((get_cellcoordmin(cellindex, axis) + get_cellcoordmax(cellindex, axis)) / 2);
-  }
-
-  return std::sqrt(lensquared);
+  return std::sqrt(radius_squared);
 }
 
 // volume averaged mean of the squared radius of a propagation cell. The kinetic energy sum needs the
-// mean of r^2, which is larger than the square of the mean radius that get_cellradialposmid() gives.
+// mean of r^2, which is larger than the square of the radius that get_cellradialposmid() gives.
 auto get_cellradialposmeansquared(const int cellindex) -> double {
   const auto prop_gridtype = get_propgridtype();
   if (prop_gridtype == GridType::SPHERICAL1D) {
@@ -546,8 +524,7 @@ void allocate_nonemptymodelcells() {
     if (mgi >= 0) {
       modelgrid_numpropcells[mgi] += 1;
       if (globals::rank_in_node == 0) {
-        modelgrid_input[mgi].initial_radial_pos_sum =
-            static_cast<float>(modelgrid_input[mgi].initial_radial_pos_sum + radial_pos_mid);
+        modelgrid_input[mgi].initial_radial_pos_sum += radial_pos_mid;
         modelgrid_input[mgi].initial_radial_pos_squared_sum += get_cellradialposmeansquared(cellindex);
       }
       assert_always(get_rho_tmin(mgi) > 0);
@@ -588,7 +565,6 @@ void allocate_nonemptymodelcells() {
 
   for (int mgi = 0; mgi < get_npts_model(); mgi++) {
     if (get_numpropcells(mgi) > 0) {
-      assert_always(get_rho_tmin(mgi) >= 0);
       nonemptymgi_of_mgi[mgi] = nonemptymgi;
       mgi_of_nonemptymgi[nonemptymgi] = mgi;
       nonemptymgi++;
@@ -606,10 +582,7 @@ void allocate_nonemptymodelcells() {
   }
   MPI_Barrier_allranks();
   for (int cellindex = 0; cellindex < ngrid; cellindex++) {
-    const int mgi = get_propcell_modelgridindex(cellindex);
-    if (mgi < 0) {
-      propcell_nonemptymgi[cellindex] = -1;
-    } else {
+    if (const int mgi = get_propcell_modelgridindex(cellindex); mgi >= 0) {
       propcell_nonemptymgi[cellindex] = get_nonemptymgi_of_mgi(mgi);
     }
   }
@@ -669,7 +642,7 @@ void allocate_nonemptymodelcells() {
 
   globals::ffheatingestimator.assign(nonempty_npts_model, 0.);
 
-  globals::colheatingestimator.assign(COL_HEAT_FROM_LEVELPOPS ? 0 : nonempty_npts_model, 0.);
+  globals::colheatingestimator.assign(COLLISIONAL_HEATING_FROM_LEVELPOPS ? 0 : nonempty_npts_model, 0.);
 
   MPI_Barrier_allranks();
 
@@ -763,12 +736,16 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
     constexpr int max_warnings = 10;
 
     for (int mgi = 0; mgi < get_npts_model(); mgi++) {
-      assert_always(get_noncommentline(abundance_file, line));
+      if (!get_noncommentline(abundance_file, line)) {
+        fatal_crash("abundances.txt ends before cell {} of the {} cells of model.txt", mgi, get_npts_model());
+      }
       auto remainder = std::string_view{line};
 
       int cellnumberinput = -1;
-      assert_always(parse_next_token(remainder, cellnumberinput));
-      assert_always(cellnumberinput == mgi + first_input_cellid);
+      if (!parse_next_token(remainder, cellnumberinput) || cellnumberinput != mgi + first_input_cellid) {
+        fatal_crash("abundances.txt cell {} must start with the cell id {} as in model.txt, but the line is '{}'", mgi,
+                    mgi + first_input_cellid, line);
+      }
 
       // the abundances.txt file specifies the elemental mass fractions for each model cell.
       // A 1D or 2D file may hold values proportional to the mass fractions, e.g. element densities,
@@ -784,7 +761,7 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
           break;
         }
 
-        if (abund_in < 0. || abund_in < std::numeric_limits<float>::min()) {
+        if (abund_in < std::numeric_limits<float>::min()) {
           assert_always(abund_in > -1e-6);
           abund_in = 0.;
         }
@@ -795,9 +772,9 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
       // parse_next_token() gives false at the end of the row and also for a token that is not a
       // number, e.g. "nan". The loop above stops on both, so a bad token would silently zero every
       // later element. Only whitespace may remain here.
-      remainder.remove_prefix(std::min(remainder.find_first_not_of(" \t\r"), remainder.size()));
+      remainder.remove_prefix(std::min(remainder.find_first_not_of(token_whitespace), remainder.size()));
       if (!remainder.empty()) {
-        fatal_crash("read_elem_abundances: cell {} has an unreadable token at '{}'", cellnumberinput, remainder);
+        fatal_crash("read_elem_abundances: cell {} has an unreadable token at '{}'", mgi, remainder);
       }
 
       if (get_rho_tmin(mgi) > 0.) {
@@ -809,7 +786,7 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
             printlnlog(
                 "[warning] read_elem_abundances: 3D cell {} has element mass fractions that sum to {:g}. The values "
                 "are used without normalisation.",
-                cellnumberinput, normfactor);
+                mgi, normfactor);
           }
         }
         if (normfactor <= 0. || threedimensional) {
@@ -858,8 +835,7 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
             printlnlog(
                 "[warning] read_elem_abundances: cell {} has density {:g} [g/cm3] at tmin and no mass in the "
                 "elements of compositiondata.txt. The cell becomes empty. Elements with mass and no atomic data:{}",
-                cellnumberinput, get_rho_tmin(mgi),
-                elements_without_atomic_data.empty() ? " none" : elements_without_atomic_data);
+                mgi, get_rho_tmin(mgi), elements_without_atomic_data.empty() ? " none" : elements_without_atomic_data);
           }
           set_rho_tmin(mgi, 0.);
         }
@@ -899,43 +875,52 @@ void parse_model_headerline(const std::string& line, std::vector<int>& zlist, st
 
   int columnindex = -1;
 
-  while (std::getline(iss, token, ' ')) {
-    if (std::ranges::all_of(token, isspace)) {  // skip whitespace tokens
-      continue;
-    }
-
+  while (iss >> token) {
     columnindex++;
 
+    // -1 for a column that this model type cannot have
+    int required_columnindex = columnindex;
     if (token == "#inputcellid") {
-      assert_always(columnindex == 0);
-    } else if (token == "velocity_outer") {
-      assert_always(columnindex == 1);
-    } else if (token == "vel_r_max_kmps") {
-      assert_always(columnindex == 1);
+      required_columnindex = 0;
+    } else if (token == "velocity_outer" || token == "vel_r_max_kmps") {
+      required_columnindex = 1;
     } else if (token.starts_with("pos_")) {
       continue;
     } else if (token == "logrho") {
       // 1D models have log10(rho [g/cm3])
-      assert_always(columnindex == 2);
-      assert_always(get_modelgridtype() == GridType::SPHERICAL1D);
+      required_columnindex = (get_modelgridtype() == GridType::SPHERICAL1D) ? 2 : -1;
     } else if (token == "rho") {
-      // 2D and 3D models have rho [g/cm3]
-      assert_always(get_modelgridtype() != GridType::SPHERICAL1D);
-      assert_always((columnindex == 4 && get_modelgridtype() == GridType::CARTESIAN3D) ||
-                    (columnindex == 3 && get_modelgridtype() == GridType::CYLINDRICAL2D));
-      continue;
+      // 2D and 3D models have rho [g/cm3] after the cell id and the position columns
+      required_columnindex = (get_modelgridtype() == GridType::SPHERICAL1D) ? -1 : get_ndim(get_modelgridtype()) + 1;
     } else if (token.starts_with("X_") && token != "X_Fegroup") {
-      colnames.push_back(token);
       const int z = decay::get_nucstring_z(token.substr(2));  // + 2 skips the 'X_'
       const int a = decay::get_nucstring_a(token.substr(2));
-      assert_always(z >= 0);
-      assert_always(a >= 0);
+      // two names can give one nuclide, e.g. X_Ni56 and X_ni56, and a second column then replaces the mass fraction
+      for (auto i = 0Z; i < std::ssize(colnames); i++) {
+        if (zlist[i] == z && alist[i] == a) {
+          fatal_crash("the model.txt header line has the columns {} and {}, which are the same nuclide (Z={} A={})",
+                      colnames[i], token, z, a);
+        }
+      }
+      colnames.push_back(token);
       zlist.push_back(z);
       alist.push_back(a);
     } else {
+      if (std::ranges::find(colnames, token) != colnames.end()) {
+        fatal_crash("the model.txt header line has the column {} two times", token);
+      }
       colnames.push_back(token);
       zlist.push_back(-1);
       alist.push_back(-1);
+    }
+
+    if (required_columnindex < 0) {
+      fatal_crash("the model.txt header line has the column {}, but a {}D model cannot have this column", token,
+                  get_ndim(get_modelgridtype()));
+    }
+    if (columnindex != required_columnindex) {
+      fatal_crash("the model.txt header line has the column {} at index {}, but the required index is {}", token,
+                  columnindex, required_columnindex);
     }
   }
 }
@@ -944,10 +929,8 @@ auto get_token_count(std::string const& line) -> int {
   std::string token;
   int abundcolcount = 0;
   auto ssline = std::istringstream{line};
-  while (std::getline(ssline, token, ' ')) {
-    if (!std::ranges::all_of(token, isspace)) {  // skip whitespace tokens
-      abundcolcount++;
-    }
+  while (ssline >> token) {
+    abundcolcount++;
   }
   return abundcolcount;
 }
@@ -958,7 +941,7 @@ struct ModelFileReader {
   InputFileStream file;
   std::deque<std::string> lines_read_ahead;
 
-  auto getline(std::string& line) -> bool {
+  [[nodiscard]] auto getline(std::string& line) -> bool {
     if (!lines_read_ahead.empty()) {
       line = std::move(lines_read_ahead.front());
       lines_read_ahead.pop_front();
@@ -973,7 +956,9 @@ void read_model_radioabundances(ModelFileReader& fmodel, std::string_view& remai
                                 const std::vector<int>& nucindexlist, const bool one_line_per_cell) {
   if (!one_line_per_cell) {
     static std::string line;
-    assert_always(fmodel.getline(line));
+    if (!fmodel.getline(line)) {
+      fatal_crash("model.txt ends before the second line of cell {}", mgi);
+    }
     remainder = std::string_view{line};
   }
 
@@ -982,8 +967,10 @@ void read_model_radioabundances(ModelFileReader& fmodel, std::string_view& remai
   }
 
   for (auto i = 0Z; i < std::ssize(colnames); i++) {
-    double valuein = 0.;
-    assert_always(parse_next_token(remainder, valuein));  // a mass fraction or another column value, e.g. Ye or q
+    double valuein = 0.;  // a mass fraction or another column value, e.g. Ye or q
+    if (!parse_next_token(remainder, valuein)) {
+      fatal_crash("model.txt cell {} has no readable value for the column {}", mgi, colnames[i]);
+    }
 
     if (nucindexlist[i] >= 0) {
       assert_testmodeonly(valuein <= 1.);
@@ -1005,7 +992,9 @@ void read_model_radioabundances(ModelFileReader& fmodel, std::string_view& remai
     }
   }
   double valuein = 0.;
-  assert_always(!parse_next_token(remainder, valuein));  // should be no tokens left!
+  if (parse_next_token(remainder, valuein)) {
+    fatal_crash("model.txt cell {} has more values than the header has columns", mgi);
+  }
 }
 
 auto read_model_columns(ModelFileReader& fmodel) -> std::tuple<std::vector<std::string>, std::vector<int>, bool> {
@@ -1014,7 +1003,9 @@ auto read_model_columns(ModelFileReader& fmodel) -> std::tuple<std::vector<std::
   std::vector<std::string> colnames;
 
   std::string line;
-  fmodel.getline(line);
+  if (!fmodel.getline(line)) {
+    fatal_crash("model.txt ends before the column header or the first cell");
+  }
 
   std::string headerline;
 
@@ -1023,7 +1014,9 @@ auto read_model_columns(ModelFileReader& fmodel) -> std::tuple<std::vector<std::
   if (header_specified) {
     // line is the header
     headerline = line;
-    fmodel.getline(line);
+    if (!fmodel.getline(line)) {
+      fatal_crash("model.txt ends after the column header, before the first cell");
+    }
   } else {
     // line is not a comment, so it must be the first line of data
     // add a default header for unlabelled columns
@@ -1048,7 +1041,9 @@ auto read_model_columns(ModelFileReader& fmodel) -> std::tuple<std::vector<std::
 
   std::string secondline;
   if (!one_line_per_cell) {  // add columns from the second line
-    fmodel.getline(secondline);
+    if (!fmodel.getline(secondline)) {
+      fatal_crash("model.txt ends before the second line of the first cell");
+    }
     colcount += get_token_count(secondline);
   }
 
@@ -1062,7 +1057,11 @@ auto read_model_columns(ModelFileReader& fmodel) -> std::tuple<std::vector<std::
     headerline += " X_Ni57 X_Co57";
   }
 
-  assert_always(colcount == get_token_count(headerline));
+  if (colcount != get_token_count(headerline)) {
+    fatal_crash("model.txt cell 0 has {} values, but the {} '{}' has {} columns", colcount,
+                header_specified ? "header line" : "default header for a file without a header line", headerline,
+                get_token_count(headerline));
+  }
 
   if (header_specified) {
     printlnlog("model.txt has a header line.");
@@ -1072,7 +1071,16 @@ auto read_model_columns(ModelFileReader& fmodel) -> std::tuple<std::vector<std::
 
   parse_model_headerline(headerline, zlist, alist, colnames);
 
-  decay::init_nuclides(zlist, alist);
+  // a column that is not a nuclide has Z = -1, and the decay network does not hold the neutron (Z = 0)
+  std::vector<int> nuclide_columns_z;
+  std::vector<int> nuclide_columns_a;
+  for (const auto [z, a] : std::views::zip(zlist, alist)) {
+    if (z > 0) {
+      nuclide_columns_z.push_back(z);
+      nuclide_columns_a.push_back(a);
+    }
+  }
+  decay::init_nuclides(nuclide_columns_z, nuclide_columns_a);
 
   std::vector<int> nucindexlist(zlist.size());
   for (auto i = 0Z; i < std::ssize(zlist); i++) {
@@ -1083,7 +1091,7 @@ auto read_model_columns(ModelFileReader& fmodel) -> std::tuple<std::vector<std::
 
   const ptrdiff_t num_nuclides = decay::get_num_nuclides();
 
-  initnucmassfrac_allcells = MPI_shared_array<float>((npts_model + 1) * num_nuclides, 0.);
+  initnucmassfrac_allcells = MPI_shared_array<float>(npts_model * num_nuclides, 0.);
   printlnlog(
       "[info] mem_usage: input abundance data for {} nuclides for {} cells occupies {:.3f} MB (node shared memory)",
       num_nuclides, npts_model, (initnucmassfrac_allcells.size() * sizeof(float)) / 1024. / 1024.);
@@ -1151,14 +1159,18 @@ void read_grid_restart_data(const int timestep) {
   int nbfcontinua_ground_in = -1;
   read_restart_values(gridsave_file, ntimesteps_in, nprocs_in, tmin_in, tmax_in, timestep_in, nonempty_npts_model_in,
                       nelements_in, includedions_in, nbfcontinua_ground_in);
-  assert_always(ntimesteps_in == globals::ntimesteps);
-  assert_always(nprocs_in == globals::nprocs);
+  if (ntimesteps_in != globals::ntimesteps || nprocs_in != globals::nprocs) {
+    fatal_crash("{} has {} timesteps and {} ranks, but this simulation has {} timesteps and {} ranks", filename,
+                ntimesteps_in, nprocs_in, globals::ntimesteps, globals::nprocs);
+  }
   // the saved per-timestep energies belong to the time grid of the run that wrote the file
   if (tmin_in != globals::tmin || tmax_in != globals::tmax) {
     fatal_crash("{} was written with tmin {:g} tmax {:g} but input.txt gives tmin {:g} tmax {:g}", filename, tmin_in,
                 tmax_in, globals::tmin, globals::tmax);
   }
-  assert_always(timestep_in == timestep);
+  if (timestep_in != timestep) {
+    fatal_crash("{} holds timestep {}, but the expected timestep is {}", filename, timestep_in, timestep);
+  }
   if (nonempty_npts_model_in != get_nonempty_npts_model() || nelements_in != get_nelements() ||
       includedions_in != get_includedions() || nbfcontinua_ground_in != globals::nbfcontinua_ground) {
     fatal_crash(
@@ -1301,16 +1313,11 @@ void setup_nstart_ndo() {
       nonempty_npts_model / nprocesses;  // integer division, minimum non-empty cells per process
   const auto n_remainder = nonempty_npts_model % nprocesses;
 
-  ranks_nstart.resize(nprocesses, -1);
-  ranks_nstart_nonempty.resize(nprocesses, -1);
-  ranks_ndo.resize(nprocesses, 0);
-  ranks_ndo_nonempty.resize(nprocesses, 0);
-
   // begin with no cell assignments
-  std::ranges::fill(ranks_nstart, 0);
-  std::ranges::fill(ranks_nstart_nonempty, 0);
-  std::ranges::fill(ranks_ndo, 0);
-  std::ranges::fill(ranks_ndo_nonempty, 0);
+  ranks_nstart.assign(nprocesses, 0);
+  ranks_nstart_nonempty.assign(nprocesses, 0);
+  ranks_ndo.assign(nprocesses, 0);
+  ranks_ndo_nonempty.assign(nprocesses, 0);
 
   if (nprocesses >= get_npts_model()) {
     // for convenience, rank == mgi when there is at least one rank per cell
@@ -1360,6 +1367,8 @@ void setup_nstart_ndo() {
       assert_always(ranks_ndo_nonempty[r] <= ranks_ndo[r]);
       fileout << r << ' ' << ranks_nstart[r] << ' ' << ranks_ndo[r] << ' ' << ranks_ndo_nonempty[r] << '\n';
     }
+    fileout.close();
+    assert_always(!fileout.fail());  // e.g. a full disk
   }
 }
 
@@ -1531,105 +1540,6 @@ auto get_poscoordpointnum(const double pos, const double time, const int axis) -
     }
   }
   fatal_crash("Unknown grid type {}", static_cast<int>(gridtype));
-}
-
-// Find the closest forward distance to the intersection of a ray with an expanding spherical shell (pos and dir are
-// 2-vectors or 3-vectors) or expanding circle (2D vectors).
-// Return -1 if there are no forward intersections (or if the intersection
-// is tangential to the shell)
-template <BoundaryType boundarytype, size_t S1>
-[[gnu::pure]] [[nodiscard]] constexpr auto expanding_shell_intersection(const std::array<double, S1>& pos,
-                                                                        const std::array<double, S1>& dir,
-                                                                        const double speed,
-                                                                        const double shellradiuststart,
-                                                                        const double tstart) -> double {
-  static_assert(S1 == 2 || S1 == 3);
-  assert_testmodeonly(shellradiuststart > 0);
-
-  // quadratic equation for intersection of ray with sphere
-  // a*d^2 + b*d + c = 0
-  const double a = dot(dir, dir) - pow2(shellradiuststart / tstart / speed);
-  const double b = 2 * (dot(dir, pos) - (pow2(shellradiuststart) / tstart / speed));
-  const double c = dot(pos, pos) - pow2(shellradiuststart);
-
-  const double discriminant = pow2(b) - (4 * a * c);
-
-  if (discriminant < 0) {
-    // no intersection
-    assert_testmodeonly(boundarytype == BoundaryType::LOWER);
-    assert_testmodeonly(shellradiuststart < vec_len(pos));
-    return -1;
-  }
-
-  if (discriminant > 0) {
-    // two intersections
-    double dist1 = (-b + sqrt(discriminant)) / 2 / a;
-    double dist2 = (-b - sqrt(discriminant)) / 2 / a;
-
-    const auto [posfinal1, posfinal2] = [&] {
-      std::array<double, S1> posf1{};
-      std::array<double, S1> posf2{};
-      for (auto d = 0ZU; d < S1; d++) {
-        posf1[d] = pos[d] + (dist1 * dir[d]);
-        posf2[d] = pos[d] + (dist2 * dir[d]);
-      }
-      return std::tuple{posf1, posf2};
-    }();
-
-    const double v_rad_shell = shellradiuststart / tstart;
-    const double v_rad_final1 = dot(dir, posfinal1) * speed / vec_len(posfinal1);
-    const double v_rad_final2 = dot(dir, posfinal2) * speed / vec_len(posfinal2);
-
-    // invalidate any solutions that require entering the boundary from the wrong radial direction
-    if constexpr (boundarytype == BoundaryType::LOWER) {
-      // if the packet's radial velocity at intersection is greater than the inner shell's radial velocity,
-      // then it is catching up from below the inner shell and should pass through it
-      if (v_rad_final1 > v_rad_shell) {
-        dist1 = -1;
-      }
-      if (v_rad_final2 > v_rad_shell) {
-        dist2 = -1;
-      }
-    } else {
-      // if the packet's radial velocity at intersection is less than the outer shell's radial velocity,
-      // then it is coming from above the outer shell and should pass through it
-      if (v_rad_final1 < v_rad_shell) {
-        dist1 = -1;
-      }
-      if (v_rad_final2 < v_rad_shell) {
-        dist2 = -1;
-      }
-    }
-
-#if (TESTMODE)
-    if (dist1 >= 0) {
-      const double shellradiusfinal1 = shellradiuststart / tstart * (tstart + (dist1 / speed));
-      assert_testmodeonly(fabs((vec_len(posfinal1) / shellradiusfinal1) - 1.) < 1e-3);
-    }
-    if (dist2 >= 0) {
-      const double shellradiusfinal2 = shellradiuststart / tstart * (tstart + (dist2 / speed));
-      assert_testmodeonly(fabs((vec_len(posfinal2) / shellradiusfinal2) - 1.) < 1e-3);
-    }
-#endif
-
-    // negative d means in the reverse direction along the ray
-    // ignore negative d values, and if two are positive then return the smaller one
-    if (dist1 < 0 && dist2 < 0) {
-      return -1;
-    }
-    if (dist2 < 0) {
-      return dist1;
-    }
-    if (dist1 < 0) {
-      return dist2;
-    }
-    return std::min(dist1, dist2);
-  }
-
-  // one intersection
-  // ignore this and don't change which cell the packet is in
-  assert_testmodeonly(shellradiuststart <= vec_len(pos));
-  return -1.;
 }
 
 // get element mean weight in grams
@@ -1901,19 +1811,20 @@ DEVICE_FUNC auto get_modelgridtype() -> GridType {
 
 // number of propagation cells associated with each modelgrid cell
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_numpropcells(const int modelgridindex) -> int {
-  assert_testmodeonly(modelgridindex <= get_npts_model());
+  assert_testmodeonly(modelgridindex < get_npts_model());
   return modelgrid_numpropcells[modelgridindex];
 }
 
 // get the index in the list of non-empty cells for a given model grid cell
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_nonemptymgi_of_mgi(const int mgi) -> int {
-  assert_testmodeonly(get_nonempty_npts_model() > 0);
-  assert_testmodeonly(mgi >= 0);
-  assert_testmodeonly(mgi < get_npts_model());
+  assert_always(get_nonempty_npts_model() > 0);
+  assert_always(mgi >= 0);
+  assert_always(mgi < get_npts_model());
 
+  // the only test for an empty model cell, so an optimised build must also stop here
   const int nonemptymgi = nonemptymgi_of_mgi[mgi];
-  assert_testmodeonly(nonemptymgi >= 0);
-  assert_testmodeonly(nonemptymgi < get_nonempty_npts_model());
+  assert_always(nonemptymgi >= 0);
+  assert_always(nonemptymgi < get_nonempty_npts_model());
 
   return nonemptymgi;
 }
@@ -2036,9 +1947,10 @@ void do_MPI_Bcast_nlte_solution_ranges(const ptrdiff_t nstart_nonempty, const pt
     }
 
     case RpktGreyType::JUST2022_TEMP_LANTHANIDEFRAC: {
-      // grey opacity used in Just+2022, https://ui.adsabs.harvard.edu/abs/2022MNRAS.510.2820J/abstract
-      // kappa is a simple analytic function of temperature and lanthanide mass fraction
-      // adapted to best fit lightcurves from Kasen+2017 in ALCAR simulations
+      // grey opacity of Just, Kullmann, Goriely, Bauswein, Janka & Collins (2022), MNRAS, 510, 2820-2840,
+      // doi:10.1093/mnras/stab3327. kappa is a simple analytic function of temperature and lanthanide mass fraction,
+      // adapted to best fit the light curves of Kasen, Metzger, Barnes, Quataert & Ramirez-Ruiz (2017), Nature, 551,
+      // 80-84, doi:10.1038/nature24453, in ALCAR simulations
       const double T_rad = TR_allcells[nonemptymgi];
       double X_lan = 0.;
       for (int element = 0; element < get_nelements(); element++) {
@@ -2077,7 +1989,7 @@ void do_MPI_Bcast_nlte_solution_ranges(const ptrdiff_t nstart_nonempty, const pt
 void read_ejecta_model() {
   auto fmodel = ModelFileReader{.file = istream_required("model.txt"), .lines_read_ahead = {}};
   std::string line;
-  std::optional<GridType> detected_dim{};
+  std::optional<GridType> detected_model_type{};
 
   // two integers on the first line of the model file
   int npts_0 = 0;  // total model points for 1D/3D, and number of points in r for 2D
@@ -2090,7 +2002,7 @@ void read_ejecta_model() {
   }
   if (ssline >> npts_1) {
     // second number on the line for 2D means the line was n_r n_z
-    detected_dim = GridType::CYLINDRICAL2D;
+    detected_model_type = GridType::CYLINDRICAL2D;
     printlnlog("Detected 2D model");
     npts_model = static_cast<ptrdiff_t>(npts_0) * npts_1;
   } else {
@@ -2109,38 +2021,36 @@ void read_ejecta_model() {
   if (t_model > globals::tmin) {
     fatal_crash("The model snapshot time {} d is after tmin {} d", t_model_days, globals::tmin / DAY);
   }
-  assert_always(globals::tmin >= t_model);
 
   // if the next line is a single float, it is the vmax (so 2D or 3D)
   // otherwise, it is the first line of the model or a header comment (so 1D)
-  fmodel.getline(line);
+  if (!fmodel.getline(line)) {
+    fatal_crash("model.txt ends after the snapshot time, before the vmax line or the first cell");
+  }
   if (!line.starts_with('#')) {
     double num_after_vmax{NAN};
     auto sslinevmax = std::istringstream{line};
     if ((sslinevmax >> globals::vmax) && !(sslinevmax >> num_after_vmax)) {
       // single value on the line is a vmax, so 2D or 3D
       // if it's not already know to be 2D (based on n_r n_z line), then it's 3D
-      if (detected_dim != GridType::CYLINDRICAL2D) {
-        assert_always(!detected_dim.has_value());
-        detected_dim = GridType::CARTESIAN3D;
+      if (detected_model_type != GridType::CYLINDRICAL2D) {
+        detected_model_type = GridType::CARTESIAN3D;
         printlnlog("Detected 3D model");
       }
     }
   }
-  if (!detected_dim.has_value()) {
-    assert_always(!detected_dim.has_value());
-    detected_dim = GridType::SPHERICAL1D;
+  if (!detected_model_type.has_value()) {
+    detected_model_type = GridType::SPHERICAL1D;
     printlnlog("Detected 1D model");
     fmodel.lines_read_ahead.push_back(line);
   }
 
-  assert_always(detected_dim.has_value());
-  model_type = detected_dim;
+  model_type = detected_model_type;
 
   assert_always(modelgrid_input.empty());
-  modelgrid_input = MPI_shared_array<ModelGridCellInput>(npts_model + 1, ModelGridCellInput{});
-  modelgrid_numpropcells.resize(npts_model + 1, 0);
-  nonemptymgi_of_mgi.resize(npts_model + 1, -1);
+  modelgrid_input = MPI_shared_array<ModelGridCellInput>(npts_model, ModelGridCellInput{});
+  modelgrid_numpropcells.resize(npts_model, 0);
+  nonemptymgi_of_mgi.resize(npts_model, -1);
 
   // geometry-specific setup of the model coordinate counts
   if (get_modelgridtype() == GridType::SPHERICAL1D) {
@@ -2156,11 +2066,12 @@ void read_ejecta_model() {
     ncoord_model[0] = static_cast<int>(round(std::cbrt(npts_model)));
     ncoord_model[1] = ncoord_model[0];
     ncoord_model[2] = ncoord_model[0];
-    assert_always(static_cast<ptrdiff_t>(ncoord_model[0]) * ncoord_model[1] * ncoord_model[2] == npts_model);
+    if (static_cast<ptrdiff_t>(ncoord_model[0]) * ncoord_model[1] * ncoord_model[2] != npts_model) {
+      fatal_crash("model.txt: a 3D model needs a cube number of cells, but it has {} cells", npts_model);
+    }
     // for a 3D input model, the propagation cells will match the input cells exactly
     ncoordgrid = ncoord_model;
     ngrid = npts_model;
-    min_den = -1.;
   }
 
   const auto [colnames, nucindexlist, one_line_per_cell] = read_model_columns(fmodel);
@@ -2196,28 +2107,44 @@ void read_ejecta_model() {
         vout_model[mgi] = vout_kmps * 1.e5;
         // the velocity grid is binary searched by int_index_lowerbound(), so it has to increase
         // outwards. Without this check a non-monotonic model.txt gives silently wrong cell lookups.
-        assert_always(mgi == 0 || vout_model[mgi] > vout_model[mgi - 1]);
+        if (mgi > 0 && !(vout_model[mgi] > vout_model[mgi - 1])) {
+          fatal_crash("model.txt cell {} has vel_r_max_kmps {:g}, but it must be larger than {:g} of the cell before",
+                      mgi, vout_kmps, vout_model[mgi - 1] / 1.e5);
+        }
         rho_tmodel = (log_rho > -90) ? pow(10., log_rho) : 0.;
       } else if (get_modelgridtype() == GridType::CYLINDRICAL2D) {
         // columns: cell number, r midpoint, z midpoint, density
         float cell_r_in{NAN};
         float cell_z_in{NAN};
-        assert_always(parse_next_token(remainder, cellnumberin) && parse_next_token(remainder, cell_r_in) &&
-                      parse_next_token(remainder, cell_z_in) && parse_next_token(remainder, rho_tmodel));
+        if (!(parse_next_token(remainder, cellnumberin) && parse_next_token(remainder, cell_r_in) &&
+              parse_next_token(remainder, cell_z_in) && parse_next_token(remainder, rho_tmodel))) {
+          fatal_crash(
+              "model.txt cell {} must start with 4 numbers (inputcellid pos_rcyl_mid pos_z_mid rho), but the line is: "
+              "{}",
+              mgi, line);
+        }
 
         const int n_rcyl = (mgi % ncoord_model[0]);
         const double pos_r_cyl_mid = (n_rcyl + 0.5) * globals::vmax * t_model / ncoord_model[0];
-        assert_always(fabs((cell_r_in / pos_r_cyl_mid) - 1) < 1e-3);
+        if (!(fabs((cell_r_in / pos_r_cyl_mid) - 1) < 1e-3)) {
+          fatal_crash("model.txt cell {} has pos_rcyl_mid {:g}, but the expected value is {:g}", mgi, cell_r_in,
+                      pos_r_cyl_mid);
+        }
         const int n_z = (mgi / ncoord_model[0]);
         if (((2 * n_z) + 1) == ncoord_model[1]) {
           // an odd number of z rows puts the middle row at the origin, where a relative comparison
           // has nothing to divide by. Compare against the cell size instead. The row is identified
           // from the integer index rather than by testing the coordinate against zero, because the
           // expression below is not required to evaluate to exactly zero under -ffast-math.
-          assert_always(fabs(cell_z_in) < (1e-3 * globals::vmax * t_model / ncoord_model[1]));
+          if (!(fabs(cell_z_in) < (1e-3 * globals::vmax * t_model / ncoord_model[1]))) {
+            fatal_crash("model.txt cell {} has pos_z_mid {:g}, but the expected value is 0", mgi, cell_z_in);
+          }
         } else {
           const double pos_z_mid = globals::vmax * t_model * (-1 + (2 * (n_z + 0.5) / ncoord_model[1]));
-          assert_always(fabs((cell_z_in / pos_z_mid) - 1) < 1e-3);
+          if (!(fabs((cell_z_in / pos_z_mid) - 1) < 1e-3)) {
+            fatal_crash("model.txt cell {} has pos_z_mid {:g}, but the expected value is {:g}", mgi, cell_z_in,
+                        pos_z_mid);
+          }
         }
       } else {
         // columns: cell number, x minimum, y minimum, z minimum, density. The position columns hold the corner
@@ -2225,9 +2152,14 @@ void read_ejecta_model() {
         // it cannot tell a file of cell midpoints from a file of cell corners.
         std::array<float, 3> cellpos_in{};
         float rho_model_in{NAN};
-        assert_always(parse_next_token(remainder, cellnumberin) && parse_next_token(remainder, cellpos_in[0]) &&
-                      parse_next_token(remainder, cellpos_in[1]) && parse_next_token(remainder, cellpos_in[2]) &&
-                      parse_next_token(remainder, rho_model_in));
+        if (!(parse_next_token(remainder, cellnumberin) && parse_next_token(remainder, cellpos_in[0]) &&
+              parse_next_token(remainder, cellpos_in[1]) && parse_next_token(remainder, cellpos_in[2]) &&
+              parse_next_token(remainder, rho_model_in))) {
+          fatal_crash(
+              "model.txt cell {} must start with 5 numbers (inputcellid pos_x_min pos_y_min pos_z_min rho), but the "
+              "line is: {}",
+              mgi, line);
+        }
         rho_tmodel = rho_model_in;
 
         // cell coordinates in the 3D model.txt file are sometimes reordered by the scaling script
@@ -2251,14 +2183,18 @@ void read_ejecta_model() {
 
       if (mgi == 0) {
         first_input_cellid = cellnumberin;
-        printlnlog("first_input_cellid {}", first_input_cellid);
-        assert_always(first_input_cellid == 0 || first_input_cellid == 1);
+        printlnlog("model.txt: autodetected cell numbering starting from {}", first_input_cellid);
+        if (first_input_cellid != 0 && first_input_cellid != 1) {
+          fatal_crash("model.txt: the first cell id is {}, but it must be 0 or 1", first_input_cellid);
+        }
       }
-      assert_always(cellnumberin == mgi + first_input_cellid);
+      if (cellnumberin != mgi + first_input_cellid) {
+        fatal_crash("model.txt cell {} has the cell id {}, but the expected id is {}", mgi, cellnumberin,
+                    mgi + first_input_cellid);
+      }
 
       if (rho_tmodel < 0) {
-        fatal_crash("model.txt cell {} (inputcellid {}) has negative density {:g} [g/cm3] at t_model", mgi,
-                    cellnumberin, rho_tmodel);
+        fatal_crash("model.txt cell {} has negative density {:g} [g/cm3] at t_model", mgi, rho_tmodel);
       }
 
       const bool keepcell = (rho_tmodel > 0);
@@ -2399,33 +2335,25 @@ void write_grid_restart_data(const int timestep) {
 
 // get lowest modelgridindex assigned to this rank (for update_grid and output files)
 auto get_nstart(const int rank) -> int {
-  if (ranks_ndo.empty()) {
-    setup_nstart_ndo();
-  }
+  assert_testmodeonly(!ranks_ndo.empty());
   return ranks_nstart[rank];
 }
 
 // get lowest nonemptymgi assigned to this rank (for update_grid and output files)
 auto get_nstart_nonempty(const int rank) -> int {
-  if (ranks_ndo.empty()) {
-    setup_nstart_ndo();
-  }
+  assert_testmodeonly(!ranks_ndo.empty());
   return ranks_nstart_nonempty[rank];
 }
 
 // get the count of modelgridindices assigned to this rank (for update_grid and output files)
 auto get_ndo(const int rank) -> int {
-  if (ranks_ndo.empty()) {
-    setup_nstart_ndo();
-  }
+  assert_testmodeonly(!ranks_ndo.empty());
   return ranks_ndo[rank];
 }
 
 // get the count of nonemptymgi assigned to this rank (for update_grid and output files)
 auto get_ndo_nonempty(const int rank) -> int {
-  if (ranks_ndo.empty()) {
-    setup_nstart_ndo();
-  }
+  assert_testmodeonly(!ranks_ndo.empty());
   return ranks_ndo_nonempty[rank];
 }
 
@@ -2486,6 +2414,8 @@ void init_grid() {
     assert_always(false);
   }
 
+  allocate_nonemptymodelcells();
+
   if (globals::my_rank == 0) {
     auto grid_file = open_output_file("grid.out");
     for (int cellindex = 0; cellindex < ngrid; cellindex++) {
@@ -2494,9 +2424,12 @@ void init_grid() {
         std::println(grid_file, "{} {}", cellindex, mgi);  // write only non-empty cells to grid file
       }
     }
+    grid_file.close();
+    assert_always(!grid_file.fail());  // e.g. a full disk
   }
 
-  allocate_nonemptymodelcells();
+  // the rank ranges need the count of the non-empty cells
+  setup_nstart_ndo();
 
   // when the model grid and the propagation grid differ, rescale the nuclide mass fractions so that the total mass
   // of each nuclide matches the input model again. Every propagation cell takes the model shell that its centre falls
@@ -2549,6 +2482,11 @@ void init_grid() {
           }
           set_modelinitnucmassfrac(mgi, nucindex, static_cast<float>(std::min(new_massfrac, 1.)));
         }
+      } else {
+        fatal_crash(
+            "init_grid: the mapping to the propagation grid gives no cell with Z={} A={}, which has mass in the "
+            "model. Use a finer grid.",
+            decay::get_nuc_z(nucindex), decay::get_nuc_a(nucindex));
       }
     }
   }
@@ -2654,18 +2592,14 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
   // dir * CLIGHT_PROP converted from xyz to grid coordinates
   const auto pktvelgridcoord = get_gridcoords_vel_from_xyz_pos_dir(pos, dir, pktposgridcoord, prop_gridtype);
 
-  const auto [cellcoordidx, cellcoordmin, cellcoordmax] = [cellindex, prop_gridtype] {
-    auto _cellcoordidx = std::array<int, 3>{};
-    auto _cellcoordmin = std::array<double, 3>{};
-    auto _cellcoordmax = std::array<double, 3>{};
-    for (int d = 0; d < get_ndim(prop_gridtype); d++) {
-      _cellcoordidx[d] = get_cellcoordindex(cellindex, d);
-
-      _cellcoordmin[d] = get_cellcoordmin(cellindex, d);
-      _cellcoordmax[d] = get_cellcoordmax(cellindex, d);
-    }
-    return std::make_tuple(_cellcoordidx, _cellcoordmin, _cellcoordmax);
-  }();
+  std::array<int, 3> cellcoordidx{};
+  std::array<double, 3> cellcoordmin{};
+  std::array<double, 3> cellcoordmax{};
+  for (int d = 0; d < get_ndim(prop_gridtype); d++) {
+    cellcoordidx[d] = get_cellcoordindex(cellindex, d);
+    cellcoordmin[d] = get_cellcoordmin(cellindex, d);
+    cellcoordmax[d] = get_cellcoordmax(cellindex, d);
+  }
 
   {
     for (int d = 0; d < get_ndim(prop_gridtype); d++) {
@@ -2677,7 +2611,7 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
 
       if constexpr (TESTMODE) {
         bool isoutside_error = false;
-        [[maybe_unused]] double delta = 0.;
+        double delta = 0.;
         if (pos_component_vel_relative_to_flow) {
           // check if packet pos is above cell max while moving in the positive direction relative to the grid flow
           const double boundaryposmax = cellcoordmax[d] / globals::tmin * tstart;
@@ -2691,16 +2625,12 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
         }
 
         if (isoutside_error) {
-          MY_IF_HOST(
-              printlnlog("[error] timestep {}: packet outside coord {} {}{} boundary of cell {} by delta {:g}. vel "
-                         "{:g} initpos "
-                         "{:g} cellcoordmin {:g} cellcoordmax {:g} dir [{:g}, {:g}, {:g}] tmin {:g} s tstart {:g} s",
-                         globals::timestep, d, pos_component_vel_relative_to_flow ? '+' : '-',
-                         get_coordlabel(prop_gridtype, d), cellindex, delta, pktvelgridcoord[d], pktposgridcoord[d],
-                         cellcoordmin[d] / globals::tmin * tstart, cellcoordmax[d] / globals::tmin * tstart, dir[0],
-                         dir[1], dir[2], globals::tmin, tstart););
-
-          assert_always(!isoutside_error);
+          fatal_crash(
+              "timestep {}: packet outside coord {} {}{} boundary of cell {} by delta {:g}. vel {:g} initpos {:g} "
+              "cellcoordmin {:g} cellcoordmax {:g} dir [{:g}, {:g}, {:g}] tmin {:g} s tstart {:g} s",
+              globals::timestep, d, pos_component_vel_relative_to_flow ? '+' : '-', get_coordlabel(prop_gridtype, d),
+              cellindex, delta, pktvelgridcoord[d], pktposgridcoord[d], cellcoordmin[d] / globals::tmin * tstart,
+              cellcoordmax[d] / globals::tmin * tstart, dir[0], dir[1], dir[2], globals::tmin, tstart);
         }
       }
     }
@@ -2708,6 +2638,39 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
 
   double distance = std::numeric_limits<double>::max();
   int next_cellindex{-1};
+
+  // A Cartesian axis d has two possible boundary crossings. For x, the packet trajectory is
+  // x = x0 + (dir.x) * c * (t - tstart)
+  // the boundaries follow
+  // x+/- = x+/-(tmin) * (t/tmin)
+  // so the crossing occurs when
+  // t - tstart = (x0 - x+/-(tmin)/tmin * tstart) / (x+/-(tmin)/tmin - (dir.x)*c)
+  // distance = c * (t - tstart)
+  const auto take_cartesian_boundary_if_nearer = [&] [[gnu::always_inline]] (const int d) {
+    if (pktvelgridcoord[d] > (cellcoordmax[d] / globals::tmin)) {
+      const double d_coordmaxboundary =
+          is_boundary_overshoot_within_tolerance<BoundaryType::UPPER>(pktposgridcoord[d], pktvelgridcoord[d],
+                                                                      cellcoordmax[d], tstart)
+              ? 0.
+              : distance_cartesian_boundary(pktposgridcoord[d], pktvelgridcoord[d], cellcoordmax[d], tstart);
+
+      if ((d_coordmaxboundary >= 0.) && (d_coordmaxboundary < distance)) {
+        distance = d_coordmaxboundary;
+        next_cellindex = (cellcoordidx[d] == (ncoordgrid[d] - 1)) ? -99 : cellindex + get_coordcellindexstride(d);
+      }
+    } else if (pktvelgridcoord[d] < (cellcoordmin[d] / globals::tmin)) {
+      const double d_coordminboundary =
+          is_boundary_overshoot_within_tolerance<BoundaryType::LOWER>(pktposgridcoord[d], pktvelgridcoord[d],
+                                                                      cellcoordmin[d], tstart)
+              ? 0.
+              : distance_cartesian_boundary(pktposgridcoord[d], pktvelgridcoord[d], cellcoordmin[d], tstart);
+
+      if ((d_coordminboundary >= 0.) && (d_coordminboundary < distance)) {
+        distance = d_coordminboundary;
+        next_cellindex = (cellcoordidx[d] == 0) ? -99 : cellindex - get_coordcellindexstride(d);
+      }
+    }
+  };
 
   if (prop_gridtype == GridType::SPHERICAL1D) {
     // the only coordinate is the radius from the origin
@@ -2811,67 +2774,11 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
       }
     }
 
-    // Z boundaries are Cartesian
-    constexpr int d = 1;
-    if (pktvelgridcoord[d] > (cellcoordmax[d] / globals::tmin)) {
-      const double d_coordmaxboundary_z =
-          is_boundary_overshoot_within_tolerance<BoundaryType::UPPER>(pktposgridcoord[d], pktvelgridcoord[d],
-                                                                      cellcoordmax[d], tstart)
-              ? 0.
-              : distance_cartesian_boundary(pktposgridcoord[1], pktvelgridcoord[d], cellcoordmax[d], tstart);
-
-      if ((d_coordmaxboundary_z >= 0.) && (d_coordmaxboundary_z < distance)) {
-        distance = d_coordmaxboundary_z;
-        next_cellindex = (cellcoordidx[d] == (ncoordgrid[d] - 1)) ? -99 : cellindex + get_coordcellindexstride(d);
-      }
-    } else if (pktvelgridcoord[d] < (cellcoordmin[d] / globals::tmin)) {
-      const double d_coordminboundary_z =
-          is_boundary_overshoot_within_tolerance<BoundaryType::LOWER>(pktposgridcoord[d], pktvelgridcoord[d],
-                                                                      cellcoordmin[d], tstart)
-              ? 0.
-              : distance_cartesian_boundary(pktposgridcoord[d], pktvelgridcoord[d], cellcoordmin[d], tstart);
-
-      if ((d_coordminboundary_z >= 0.) && (d_coordminboundary_z < distance)) {
-        distance = d_coordminboundary_z;
-        next_cellindex = (cellcoordidx[d] == 0) ? -99 : cellindex - get_coordcellindexstride(d);
-      }
-    }
-
+    // the z axis is Cartesian
+    take_cartesian_boundary_if_nearer(1);
   } else if (prop_gridtype == GridType::CARTESIAN3D) {
-    // There are six possible boundary crossings. Each of the three
-    // cartesian coordinates may be taken in turn. For x, the packet trajectory is
-    // x = x0 + (dir.x) * c * (t - tstart)
-    // the boundaries follow
-    // x+/- = x+/-(tmin) * (t/tmin)
-    // so the crossing occurs when
-    // t - tstart = (x0 - x+/-(tmin)/tmin * tstart) / (x+/-(tmin)/tmin - (dir.x)*c)
-    // distance = c * (t - tstart)
-
     for (int d = 0; d < 3; d++) {
-      if (pktvelgridcoord[d] > (cellcoordmax[d] / globals::tmin)) {
-        const double d_coordmaxboundary =
-            is_boundary_overshoot_within_tolerance<BoundaryType::UPPER>(pktposgridcoord[d], pktvelgridcoord[d],
-                                                                        cellcoordmax[d], tstart)
-                ? 0.
-                : distance_cartesian_boundary(pktposgridcoord[d], pktvelgridcoord[d], cellcoordmax[d], tstart);
-
-        if ((d_coordmaxboundary >= 0.) && (d_coordmaxboundary < distance)) {
-          distance = d_coordmaxboundary;
-          next_cellindex = (cellcoordidx[d] == (ncoordgrid[d] - 1)) ? -99 : cellindex + get_coordcellindexstride(d);
-        }
-      } else if (pktvelgridcoord[d] < (cellcoordmin[d] / globals::tmin)) {
-        const double d_coordminboundary =
-            is_boundary_overshoot_within_tolerance<BoundaryType::LOWER>(pktposgridcoord[d], pktvelgridcoord[d],
-                                                                        cellcoordmin[d], tstart)
-                ? 0.
-                : distance_cartesian_boundary(pktposgridcoord[d], pktvelgridcoord[d], cellcoordmin[d], tstart);
-
-        // lower d coordinate of the current cell
-        if ((d_coordminboundary >= 0.) && (d_coordminboundary < distance)) {
-          distance = d_coordminboundary;
-          next_cellindex = (cellcoordidx[d] == 0) ? -99 : cellindex - get_coordcellindexstride(d);
-        }
-      }
+      take_cartesian_boundary_if_nearer(d);
     }
   } else {
     assert_always(false);
@@ -2895,13 +2802,11 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
       // packets only when the cell diagonal spans from below vmax to above CLIGHT, so a finer
       // grid removes this stop.
       if (get_propcell_modelgridindex(cellindex) >= 0) {
-        MY_IF_HOST(
-            printlnlog(
-                "[error] a packet cannot reach any boundary of matter cell {}, because every boundary recedes faster "
-                "than light. The cell reaches from inside the escape surface to beyond the light speed, so the grid is "
-                "too coarse. Use more propagation cells per axis.",
-                cellindex););
-        assert_always(false);
+        fatal_crash(
+            "a packet cannot reach any boundary of matter cell {}, because every boundary recedes faster than light. "
+            "The cell reaches from inside the escape surface to beyond the light speed, so the grid is too coarse. Use "
+            "more propagation cells per axis.",
+            cellindex);
       }
 
       const double r_surface = globals::rmax * tstart / globals::tmin;

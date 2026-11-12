@@ -3,8 +3,8 @@
 // for all levels of all ions of an element and solves for the level populations. With
 // NLTE_TIME_DEPENDENT_FIRST_TIMESTEP, the ion populations get a backward Euler time term.
 //
-// The NLTE ionisation and population solver is described by Shingles et al. (2020), MNRAS, 492,
-// 2029-2043, section 2.3, doi:10.1093/mnras/stz3412.
+// Shingles et al. (2020), MNRAS, 492, 2029-2043, section 2.3, doi:10.1093/mnras/stz3412, describe the NLTE
+// ionisation and population solver.
 
 #include <algorithm>
 #include <chrono>
@@ -51,11 +51,11 @@ static_assert(STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING >= 1)
 static_assert(STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING <
               STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL);
 namespace {
-OutputFileStream nlte_file;
+JobFolderOutputFile nlte_file;
 
 // The state of the previous grid update for the time-dependent ionisation (see nltepop.h). Only nltepop.cc
 // reads and writes these two arrays.
-MPI_shared_array<float> nnion_prev_allcells;  // ion population over the sum of the ion populations
+MPI_shared_array<float> ionfrac_prev_allcells;  // ion population over the sum of the ion populations
 MPI_shared_array<double> prev_solution_time_allcells;  // t_mid of the stored previous state, or -1 for none
 
 // context so that log messages from the NLTE solver helpers can identify the cell, timestep, and
@@ -139,48 +139,27 @@ struct RateMatrices {
     assert_always(std::cmp_less_equal(used_dim_squared, summed_rates.capacity()));
     summed_rates.resize(used_dim_squared);
     assert_always(std::cmp_less_equal(used_dim_squared, rad_bb.capacity()));
-    rad_bb.resize(used_dim_squared);
+    rad_bb.assign(used_dim_squared, 0.);
     assert_always(std::cmp_less_equal(used_dim_squared, coll_bb.capacity()));
-    coll_bb.resize(used_dim_squared);
+    coll_bb.assign(used_dim_squared, 0.);
     assert_always(std::cmp_less_equal(used_dim_squared, ntcoll_bb.capacity()));
-    ntcoll_bb.resize(used_dim_squared);
+    ntcoll_bb.assign(used_dim_squared, 0.);
     assert_always(std::cmp_less_equal(used_dim_squared, rad_bf.capacity()));
-    rad_bf.resize(used_dim_squared);
+    rad_bf.assign(used_dim_squared, 0.);
     assert_always(std::cmp_less_equal(used_dim_squared, coll_bf.capacity()));
-    coll_bf.resize(used_dim_squared);
+    coll_bf.assign(used_dim_squared, 0.);
     assert_always(std::cmp_less_equal(used_dim_squared, ntcoll_bf.capacity()));
-    ntcoll_bf.resize(used_dim_squared);
+    ntcoll_bf.assign(used_dim_squared, 0.);
     assert_always(std::cmp_less_equal(used_dim_squared, autoion.capacity()));
-    autoion.resize(used_dim_squared);
+    autoion.assign(used_dim_squared, 0.);
     if constexpr (ENABLE_CHARGE_TRANSFER_REACTIONS) {
       assert_always(std::cmp_less_equal(used_dim_squared, chargetransfer.capacity()));
-      chargetransfer.resize(used_dim_squared);
-    }
-
-    std::ranges::fill(rad_bb, 0.);
-    std::ranges::fill(coll_bb, 0.);
-    std::ranges::fill(ntcoll_bb, 0.);
-    std::ranges::fill(rad_bf, 0.);
-    std::ranges::fill(coll_bf, 0.);
-    std::ranges::fill(ntcoll_bf, 0.);
-    std::ranges::fill(autoion, 0.);
-    if constexpr (ENABLE_CHARGE_TRANSFER_REACTIONS) {
-      std::ranges::fill(chargetransfer, 0.);
+      chargetransfer.assign(used_dim_squared, 0.);
     }
   }
 
   [[nodiscard]] auto get_summed_rate_matrix() -> std::span<double> {
     // sum the matrices for each transition type to get a total rate matrix
-    assert_always(summed_rates.size() == rad_bb.size());
-    assert_always(summed_rates.size() == coll_bb.size());
-    assert_always(summed_rates.size() == ntcoll_bb.size());
-    assert_always(summed_rates.size() == rad_bf.size());
-    assert_always(summed_rates.size() == coll_bf.size());
-    assert_always(summed_rates.size() == ntcoll_bf.size());
-    assert_always(summed_rates.size() == autoion.size());
-    if constexpr (ENABLE_CHARGE_TRANSFER_REACTIONS) {
-      assert_always(summed_rates.size() == chargetransfer.size());
-    }
     for (auto i = 0U; i < summed_rates.size(); i++) {
       summed_rates[i] = rad_bb[i] + coll_bb[i] + ntcoll_bb[i] + rad_bf[i] + coll_bf[i] + ntcoll_bf[i] + autoion[i];
       if constexpr (ENABLE_CHARGE_TRANSFER_REACTIONS) {
@@ -363,10 +342,9 @@ void print_level_rates_summary(const int element, const int selected_ion, const 
   }
 }
 
-void print_element_rates_summary(const int element, const int modelgridindex, const int timestep, const int nlte_iter,
+void print_element_rates_summary(const int element, const int nonemptymgi, const int timestep, const int nlte_iter,
                                  std::span<const double> popvec, const RateMatrices& rate_matrices,
                                  const int first_ion_used, const int nions_used) {
-  const auto nonemptymgi = grid::get_nonemptymgi_of_mgi(modelgridindex);
   for (int ion = first_ion_used; ion < first_ion_used + nions_used - 1; ion++) {
     const int nlevels = get_nlevels(element, ion);
     const int nlevels_nlte = get_nlevels_excited_nlte(element, ion);
@@ -380,8 +358,8 @@ void print_element_rates_summary(const int element, const int modelgridindex, co
       if (level == 0) {
         printlnlog(
             "  modelgridindex {} timestep {} NLTE iteration {} Te {:g} nne {:g}: NLTE summary for Z={} ionstage {}:",
-            modelgridindex, timestep, nlte_iter, grid::Te_allcells[nonemptymgi], grid::get_nne(nonemptymgi),
-            atomic_number, ionstage);
+            grid::get_mgi_of_nonemptymgi(nonemptymgi), timestep, nlte_iter, grid::Te_allcells[nonemptymgi],
+            grid::get_nne(nonemptymgi), atomic_number, ionstage);
         printlnlog(
             "                         pop       rates     bb_rad     bb_col   bb_ntcol     bf_rad     bf_col   "
             "bf_ntcol autoion   chargetr");
@@ -559,13 +537,13 @@ void get_element_superlevelpartfuncs(const int nonemptymgi, const int element,
   return nlte_dimension;
 }
 
-// get the maximum NLTE dimension for any of the included elements
+// get the maximum NLTE dimension of the elements that the NLTE solver handles
 [[nodiscard]] auto get_max_nlte_dimension() -> int {
   int max_nlte_dimension = 0;
   for (int element = 0; element < get_nelements(); element++) {
-    const int first_ion_used = 0;
-    const int nions_used = get_nions(element);
-    max_nlte_dimension = std::max(max_nlte_dimension, get_element_nlte_dimension(element, first_ion_used, nions_used));
+    if (elem_has_nlte_levels(element)) {
+      max_nlte_dimension = std::max(max_nlte_dimension, get_element_nlte_dimension(element, 0, get_nions(element)));
+    }
   }
   return max_nlte_dimension;
 }
@@ -767,7 +745,7 @@ void nltepop_matrix_add_nt_ionisation(const int nonemptymgi, const int element, 
 
   for (int upperion = ion + 1; upperion <= nonthermal::nt_ionisation_maxupperion(element, ion); upperion++) {
     const double Y_nt_thisupperion =
-        Y_nt * nonthermal::nt_ionisation_upperion_probability(nonemptymgi, element, ion, upperion, false);
+        Y_nt * nonthermal::nt_ionisation_upperion_probability(nonemptymgi, element, ion, upperion);
 
     if (Y_nt_thisupperion > 0.) {
       // ensure if upperion here is past the upper ion used in the NLTE matrix the rates
@@ -864,7 +842,7 @@ void nltepop_matrix_add_autoionisation(const int nonemptymgi, const int element,
       rate_matrices.autoion[(lower_index * nlte_dimension) + lower_index] -= R;
       rate_matrices.autoion[(upper_index * nlte_dimension) + lower_index] += R;
       if ((R < 0)) {
-        printlnlog("  [warning] cell {} ts {}: negative autoionisation rate from Z={} ionstage {} level {} to level {}",
+        printlnlog("  [warning] cell {} ts {}: negative capture rate to Z={} ionstage {} level {} from level {}",
                    nltelog.modelgridindex, nltelog.timestep, get_atomicnumber(element), get_ionstage(element, ion),
                    level, target_level);
       }
@@ -1347,7 +1325,8 @@ constexpr double RELATIVE_RESIDUAL_WARN_TOLERANCE = 1e-8;
 }
 
 auto can_remove_ion(const int element, const int ion, const int first_ion_used, const int nions_used,
-                    const double nnelement, std::span<const double> popvec) -> bool {
+                    const double nnelement, std::span<const double> popvec, const double max_levelpop_over_elementpop)
+    -> bool {
   if (nions_used <= 1) {
     // can't remove an ion if there is only one ion stage used in the NLTE matrix
     printlnlog(
@@ -1359,17 +1338,17 @@ auto can_remove_ion(const int element, const int ion, const int first_ion_used, 
 
   const int max_ion_used = first_ion_used + nions_used - 1;
   assert_always(ion == first_ion_used || ion == max_ion_used);
-  const std::string ionname = (ion == first_ion_used) ? "bottom" : "top";
+  const std::string ion_top_or_bottom = (ion == first_ion_used) ? "bottom" : "top";
 
   const int index_gs = get_nlte_vector_index(element, ion, 0, first_ion_used);
   const double ground_pop = popvec[index_gs];
-  if (ground_pop / nnelement > NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION) {
+  if (ground_pop / nnelement > max_levelpop_over_elementpop) {
     // ground pop relative to the element population must not exceed the limit
     printlnlog(
         "  [warning] cell {} ts {}: {} ion (Z={} ionstage {}) ground state population too large to remove ion "
         "(ground_pop / nnelement) = ({}/{}) = {} > {}",
-        nltelog.modelgridindex, nltelog.timestep, ionname, get_atomicnumber(element), get_ionstage(element, ion),
-        ground_pop, nnelement, ground_pop / nnelement, NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION);
+        nltelog.modelgridindex, nltelog.timestep, ion_top_or_bottom, get_atomicnumber(element),
+        get_ionstage(element, ion), ground_pop, nnelement, ground_pop / nnelement, max_levelpop_over_elementpop);
 
     return false;
   }
@@ -1381,12 +1360,12 @@ auto can_remove_ion(const int element, const int ion, const int first_ion_used, 
     const int index_level = get_nlte_vector_index(element, ion, level, first_ion_used);
     const double levelpop = popvec[index_level];
     nlte_excited_pop_sum += fabs(levelpop);
-    if (levelpop / nnelement > NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION) {
+    if (levelpop / nnelement > max_levelpop_over_elementpop) {
       printlnlog(
           "  [warning] cell {} ts {}: {} ion (Z={} ionstage {}) excited state (level {}) population too large to "
           "remove ion (nlte_excited_pop_{}_ion / nnelement) = ({}/{}) > ({})",
-          nltelog.modelgridindex, nltelog.timestep, ionname, get_atomicnumber(element), get_ionstage(element, ion),
-          level, ionname, levelpop, nnelement, NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION);
+          nltelog.modelgridindex, nltelog.timestep, ion_top_or_bottom, get_atomicnumber(element),
+          get_ionstage(element, ion), level, ion_top_or_bottom, levelpop, nnelement, max_levelpop_over_elementpop);
       return false;
     }
   }
@@ -1396,12 +1375,12 @@ auto can_remove_ion(const int element, const int ion, const int first_ion_used, 
     // superlevel populations relative to the total element population must not exceed the limit
     const int index_superlevel = get_nlte_vector_index(element, ion, nlevels_nlte_excited + 1, first_ion_used);
     superlevel_pop = popvec[index_superlevel];
-    if (superlevel_pop / nnelement > NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION) {
+    if (superlevel_pop / nnelement > max_levelpop_over_elementpop) {
       printlnlog(
           "  [warning] cell {} ts {}: {} ion (Z={} ionstage {}) superlevel population too large to remove ion "
           "(superlevel_pop_{}_ion / nnelement) = ({:g}/{:g}) > ({:g})",
-          nltelog.modelgridindex, nltelog.timestep, ionname, get_atomicnumber(element), get_ionstage(element, ion),
-          ionname, superlevel_pop, nnelement, NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION);
+          nltelog.modelgridindex, nltelog.timestep, ion_top_or_bottom, get_atomicnumber(element),
+          get_ionstage(element, ion), ion_top_or_bottom, superlevel_pop, nnelement, max_levelpop_over_elementpop);
       return false;
     }
   }
@@ -1409,7 +1388,7 @@ auto can_remove_ion(const int element, const int ion, const int first_ion_used, 
   printlnlog(
       "  Passed checks: removing {} ion from NLTE matrix and attempting re-solve (ionstage {}, ground pop {:g}, "
       "fabs(excited pops) sum {:g}, superlevel pop {:g}, nnelement {:g}) matrix",
-      ionname, get_ionstage(element, ion), ground_pop, nlte_excited_pop_sum, superlevel_pop, nnelement);
+      ion_top_or_bottom, get_ionstage(element, ion), ground_pop, nlte_excited_pop_sum, superlevel_pop, nnelement);
 
   return true;
 }
@@ -1429,7 +1408,7 @@ void nltepop_matrix_add_time_dependence(const int nonemptymgi, const int element
 
   double ionfrac_old_sum = 0.;
   for (int ion = first_ion_used; ion <= max_ion_used; ion++) {
-    ionfrac_old_sum += nnion_prev_allcells[get_cellionindex(nonemptymgi, element, ion)];
+    ionfrac_old_sum += ionfrac_prev_allcells[get_cellionindex(nonemptymgi, element, ion)];
   }
   if (ionfrac_old_sum <= 0.) {
     // a normal case for a decay daughter element that was absent at the previous grid update
@@ -1451,13 +1430,13 @@ void nltepop_matrix_add_time_dependence(const int nonemptymgi, const int element
       rate_matrix[(row * nlte_dimension) + col] -= 1. / dt;
     }
     const double nnion_old =
-        nnelement * nnion_prev_allcells[get_cellionindex(nonemptymgi, element, ion)] / ionfrac_old_sum;
+        nnelement * ionfrac_prev_allcells[get_cellionindex(nonemptymgi, element, ion)] / ionfrac_old_sum;
     balance_vector[row] = -nnion_old / dt;
   }
 }
 
 // Assemble and solve the NLTE rate matrix, retrying with a reduced range of ion stages when the
-// solve fails and NLTE_LIMIT_ION_STAGES_AFTER_FAILURE allows an edge ion to be removed.
+// solve fails and NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION allows an edge ion to be removed.
 // Return whether a solution was found and the range of ions included in it.
 // Both solver paths normalise the solution so that the sum over every matrix slot equals the element number
 // density: the LU path through its replaced zeroth matrix row, the GTH path by scaling its unit-sum stationary
@@ -1583,16 +1562,18 @@ auto nltepop_solve_matrix_with_ion_reduction(const int element, const int nonemp
             "successfully solved NLTE matrix when reducing ions used for element to Z={} ionstage={} to ionstage={}",
             atomic_number, get_ionstage(element, first_ion_used), get_ionstage(element, max_ion_used));
       }
-    } else if constexpr (NLTE_LIMIT_ION_STAGES_AFTER_FAILURE) {
+    } else if constexpr (NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION.has_value()) {
       printlnlog("  [warning] cell {} ts {}: NLTE matrix solution failed for element Z={} using ionstage {} to {}",
                  nltelog.modelgridindex, nltelog.timestep, atomic_number, get_ionstage(element, first_ion_used),
                  get_ionstage(element, max_ion_used));
 
-      if (can_remove_ion(element, max_ion_used, first_ion_used, nions_used, nnelement, popvec)) {
+      if (can_remove_ion(element, max_ion_used, first_ion_used, nions_used, nnelement, popvec,
+                         *NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION)) {
         // we can remove the top ion from the solution
         nions_used--;
         matrix_solve_required = true;
-      } else if (can_remove_ion(element, first_ion_used, first_ion_used, nions_used, nnelement, popvec)) {
+      } else if (can_remove_ion(element, first_ion_used, first_ion_used, nions_used, nnelement, popvec,
+                                *NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION)) {
         // we can remove the bottom ion from the solution
         first_ion_used++;
         nions_used--;
@@ -1682,7 +1663,7 @@ void nltepop_apply_solution(const int element, const int nonemptymgi, const int 
 
   // output NLTE stats every nth timestep for the first NLTE iteration only
   if ((timestep % 5 == 0) && (nlte_iter == 0)) {
-    print_element_rates_summary(element, modelgridindex, timestep, nlte_iter, popvec, rate_matrices, first_ion_used,
+    print_element_rates_summary(element, nonemptymgi, timestep, nlte_iter, popvec, rate_matrices, first_ion_used,
                                 nions_used);
   }
 
@@ -1730,11 +1711,9 @@ auto elem_has_nlte_solution(const int nonemptymgi, const int element) -> bool {
     return false;
   }
   for (int ion = 0; ion < get_nions(element); ion++) {
+    // an ion with a superlevel also has an excited NLTE level (see setup_nlte_levels())
     if (get_nlevels_excited_nlte(element, ion) > 0) {
       return get_nlte_levelpop_over_rho(nonemptymgi, element, ion, 1) >= 0.;
-    }
-    if (ion_has_superlevel(element, ion)) {
-      return get_nlte_superlevelpop_over_rho_over_slpartfunc(nonemptymgi, element, ion) >= 0.;
     }
   }
   return false;
@@ -1750,14 +1729,14 @@ auto get_nlte_solution_range(const int nonemptymgi, const int element) -> std::p
           grid::get_elements_uppermost_ion(nonemptymgi, element)};
 }
 
-// Grassmann-Taksar-Heyman (GTH) state-elimination solve for the stationary distribution of the continuous-time
-// Markov chain whose generator is stored transposed in the NLTE rate matrix layout, i.e. rate_matrix[(to * n) +
-// from] with n = vec_x.size(). The off-diagonal rates must be finite (the caller checks this) and non-negative.
-// Only sums, products, and divisions of the rates are used
-// and the diagonal is never read, so there is no subtractive cancellation and assembly rounding in the
-// column sums cannot affect the result. Small negative autoionisation off-diagonals (warned about during
-// assembly) only weaken that guarantee locally; any resulting invalid populations are policed by the caller.
-// rate_matrix is overwritten. On success, returns std::nullopt and fills vec_x with the stationary distribution
+// Grassmann-Taksar-Heyman (GTH) state-elimination solve (Grassmann, Taksar & Heyman 1985, Operations Research, 33,
+// 1107-1116, doi:10.1287/opre.33.5.1107) for the stationary distribution of the continuous-time Markov chain whose
+// generator is stored transposed in the NLTE rate matrix layout, i.e. rate_matrix[(to * n) + from] with n =
+// vec_x.size(). The off-diagonal rates must be finite (the caller checks this) and non-negative. Only sums, products,
+// and divisions of the rates are used and the diagonal is never read, so there is no subtractive cancellation and
+// assembly rounding in the column sums cannot affect the result. Small negative autoionisation off-diagonals (warned
+// about during assembly) only weaken that guarantee locally; any resulting invalid populations are policed by the
+// caller. rate_matrix is overwritten. On success, returns std::nullopt and fills vec_x with the stationary distribution
 // normalised to a sum of one. On failure, returns the index of a state whose departure rate into the remaining
 // chain is zero (a reducible matrix) or not finite, and leaves vec_x untouched. An infinite rate that reaches an
 // inflow sum in the back-substitution gives a non-finite population, which the caller's validity check rejects.
@@ -1944,7 +1923,7 @@ void solve_nlte_pops_element(const int element, const int nonemptymgi, const int
 DEVICE_FUNC auto superlevel_boltzmann(const int nonemptymgi, const int element, const int ion, const int level)
     -> double {
   // autoionising levels are also allowed here: outside the NLTE solver their populations are
-  // attached to the superlevel (see the comment in read_autoion_data())
+  // attached to the superlevel
   assert_testmodeonly(level_isinsuperlevel(element, ion, level) || level_isautoionising(element, ion, level));
   const int level_superlevel_start = get_nlevels_excited_nlte(element, ion) + 1;
   const double T_exc = LTEPOP_EXCITATION_USE_TJ ? grid::TJ_allcells[nonemptymgi] : grid::Te_allcells[nonemptymgi];
@@ -1956,8 +1935,8 @@ DEVICE_FUNC auto superlevel_boltzmann(const int nonemptymgi, const int element, 
 }
 
 void nltepop_open_file() {
-  nlte_file = open_rank_outfile("nlte");
-  std::println(nlte_file, "timestep modelgridindex Z ionstage level n_LTE n_NLTE ion_popfrac");
+  nlte_file.open("nlte", grid::get_ndo_nonempty(globals::my_rank) > 0,
+                 "timestep modelgridindex Z ionstage level n_LTE n_NLTE ion_popfrac\n");
 }
 
 void nltepop_write_to_file(const int nonemptymgi, const int timestep) {
@@ -1965,6 +1944,7 @@ void nltepop_write_to_file(const int nonemptymgi, const int timestep) {
   if (globals::lte_iteration) {
     return;
   }
+  auto& nlte_stream = nlte_file.stream();
 
   for (int element = 0; element < get_nelements(); element++) {
     // An element without an NLTE solution holds the -1 markers, not populations. That is an element with no mass
@@ -1986,10 +1966,10 @@ void nltepop_write_to_file(const int nonemptymgi, const int timestep) {
         double nnlevellte = calculate_levelpop_boltzmann(nonemptymgi, element, ion, level);
         double nnlevelnlte{NAN};
 
-        std::print(nlte_file, "{} {} {} {} ", timestep, modelgridindex, get_atomicnumber(element),
+        std::print(nlte_stream, "{} {} {} {} ", timestep, modelgridindex, get_atomicnumber(element),
                    get_ionstage(element, ion));
         if (level <= nlevels_excited_nlte) {
-          std::print(nlte_file, "{} ", level);
+          std::print(nlte_stream, "{} ", level);
 
           if (level == 0) {
             nnlevelnlte = get_groundlevelpop(nonemptymgi, element, ion);
@@ -2002,7 +1982,7 @@ void nltepop_write_to_file(const int nonemptymgi, const int timestep) {
               get_nlte_superlevelpop_over_rho_over_slpartfunc(nonemptymgi, element, ion) * grid::get_rho(nonemptymgi);
 
           nnlevellte = 0;
-          std::print(nlte_file, "-1 ");
+          std::print(nlte_stream, "-1 ");
           for (int level_sl = nlevels_excited_nlte + 1; level_sl < get_nlevels(element, ion); level_sl++) {
             if (level_isinsuperlevel(element, ion, level_sl)) {
               nnlevellte += calculate_levelpop_boltzmann(nonemptymgi, element, ion, level_sl);
@@ -2012,13 +1992,13 @@ void nltepop_write_to_file(const int nonemptymgi, const int timestep) {
           nnlevelnlte = slpopfactor * superlevel_partfuncs[ion];
         }
 
-        std::println(nlte_file, "{:.5e} {:.5e} {:.5e}", nnlevellte, nnlevelnlte, nnlevelnlte / nnion);
+        std::println(nlte_stream, "{:.5e} {:.5e} {:.5e}", nnlevellte, nnlevelnlte, nnlevelnlte / nnion);
       }
     }
   }
 }
 
-void nltepop_flush_file() { nlte_file.flush(); }
+void nltepop_write_timestep_text() { nlte_file.write_timestep_text(); }
 
 // Scale the level populations of every ion of the element, so that each ion of ion_factors takes its
 // factor and the element keeps its abundance population. Each ion keeps its internal level
@@ -2093,7 +2073,7 @@ auto nltepop_scale_ion_pops(const int nonemptymgi, const int element, const std:
 void nltepop_allocate_time_dependent_arrays() {
   // the construction of a shared array is collective over the node, so every rank calls this
   const auto nonempty_npts_model = static_cast<std::ptrdiff_t>(grid::get_nonempty_npts_model());
-  nnion_prev_allcells = MPI_shared_array<float>(nonempty_npts_model * get_includedions(), 0.);
+  ionfrac_prev_allcells = MPI_shared_array<float>(nonempty_npts_model * get_includedions(), 0.);
   Te_prev_allcells = MPI_shared_array<float>(nonempty_npts_model, 0.);
   prev_solution_time_allcells = MPI_shared_array<double>(nonempty_npts_model, -1.);
   solution_time_allcells = MPI_shared_array<double>(nonempty_npts_model, -1.);
@@ -2109,7 +2089,7 @@ void nltepop_store_previous_state(const int nonemptymgi) {
       nnelement_ionsum += get_nnion(nonemptymgi, element, ion);
     }
     for (int ion = 0; ion < nions; ion++) {
-      nnion_prev_allcells[get_cellionindex(nonemptymgi, element, ion)] =
+      ionfrac_prev_allcells[get_cellionindex(nonemptymgi, element, ion)] =
           (nnelement_ionsum > 0.) ? static_cast<float>(get_nnion(nonemptymgi, element, ion) / nnelement_ionsum) : 0.F;
     }
   }
@@ -2156,7 +2136,7 @@ auto get_nne_prev(const int nonemptymgi) -> double {
       continue;
     }
     for (int ion = 0; ion < get_nions(element); ion++) {
-      nne_prev += nnelement * nnion_prev_allcells[get_cellionindex(nonemptymgi, element, ion)] *
+      nne_prev += nnelement * ionfrac_prev_allcells[get_cellionindex(nonemptymgi, element, ion)] *
                   (get_ionstage(element, ion) - 1);
     }
   }
