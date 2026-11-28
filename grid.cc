@@ -1317,10 +1317,18 @@ void init_grid() {
     assign_initial_temperatures();
   }
 
-  // this call also fills the cached value before the packet propagation threads read it
-  const double mtot_mapped = get_ejecta_mass();
-  printlnlog("Total grid-mapped mass: {:9.3e} [Msun] ({:.1f}% of input mass)", mtot_mapped / MSUN,
-             mtot_mapped / mtot_input * 100.);
+  ejecta_mass = 0.;
+  ejecta_kinetic_energy = 0.;
+  for (int nonemptymgi = 0; nonemptymgi < get_nonempty_npts_model(); nonemptymgi++) {
+    const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
+    const double mass_of_cell = get_rho_tmin(mgi) * get_modelcell_assocvolume_tmin(mgi);
+    ejecta_mass += mass_of_cell;
+    // the volume averaged mean of r^2 gives the exact kinetic energy of a uniform-density cell.
+    // The square of the mean radius underestimates it.
+    ejecta_kinetic_energy += 0.5 * mass_of_cell * get_modelcell_mean_radial_pos_squared_tmin(mgi) / pow2(globals::tmin);
+  }
+  printlnlog("Total grid-mapped mass: {:9.3e} [Msun] ({:.1f}% of input mass)", ejecta_mass / MSUN,
+             ejecta_mass / mtot_input * 100.);
 
   MPI_Barrier_allranks();
 

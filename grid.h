@@ -341,39 +341,11 @@ inline void change_cell_or_escape(Packet& pkt, const int next_cellindex, const b
   }
 }
 
-inline auto get_ejecta_kinetic_energy() {
-  // Fixed by the cell masses and velocities at tmin, so compute once and cache. The Barnes thermalisation of
-  // the particles and of the gamma packets reads it once per packet, after the grid setup.
-  static const double E_kin = [] {
-    double e_kin = 0.;
-    for (int nonemptymgi = 0; nonemptymgi < get_nonempty_npts_model(); nonemptymgi++) {
-      const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
-      const double M_cell = get_rho_tmin(mgi) * grid::get_modelcell_assocvolume_tmin(mgi);
-      // the volume averaged mean of r^2 gives the exact kinetic energy of a uniform-density cell.
-      // The square of the mean radius underestimates it.
-      e_kin += 0.5 * M_cell * get_modelcell_mean_radial_pos_squared_tmin(mgi) / pow2(globals::tmin);
-    }
-    return e_kin;
-  }();
-
-  return E_kin;
-}
-
-// The grid-mapped mass [g] of the ejecta: the sum over the nonempty cells, consistent with
-// get_ejecta_kinetic_energy(). The staircase mapping and the FORCE_SPHERICAL_ESCAPE_SURFACE
-// blanking make this differ from mtot_input, the analytic mass of the input model.
-inline auto get_ejecta_mass() {
-  static const double M_ejecta = [] {
-    double mtot = 0.;
-    for (int nonemptymgi = 0; nonemptymgi < get_nonempty_npts_model(); nonemptymgi++) {
-      const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
-      mtot += get_rho_tmin(mgi) * grid::get_modelcell_assocvolume_tmin(mgi);
-    }
-    return mtot;
-  }();
-
-  return M_ejecta;
-}
+// The kinetic energy [erg] and the grid-mapped mass [g] of the ejecta: sums over the nonempty cells at tmin, which
+// grid_init() calculates. The staircase mapping and the FORCE_SPHERICAL_ESCAPE_SURFACE blanking make the mass
+// differ from mtot_input, the analytic mass of the input model.
+inline double ejecta_kinetic_energy{0.};
+inline double ejecta_mass{0.};
 
 }  // namespace grid
 
