@@ -203,14 +203,15 @@ void allocate_nonemptymodelcells() {
       assert_always(get_rho_tmin(mgi) > 0);
       if (FORCE_SPHERICAL_ESCAPE_SURFACE &&
           (get_propgridtype() == GridType::CARTESIAN3D || get_propgridtype() == GridType::CYLINDRICAL2D)) {
-        // The Doppler factor has no value at a position that moves at the speed of light or faster.
+        // The Doppler factor has no value at a position that moves at the speed of light or faster. A packet
+        // cannot leave a cell when every boundary ahead of it moves faster than CLIGHT_PROP.
         double fastest_corner_speed_squared = 0.;
         for (int axis = 0; axis < (get_propgridtype() == GridType::CARTESIAN3D ? 3 : 2); axis++) {
           fastest_corner_speed_squared +=
               pow2(std::max(std::abs(get_cellcoordmin(cellindex, axis)), std::abs(get_cellcoordmax(cellindex, axis))) /
                    globals::tmin);
         }
-        if (fastest_corner_speed_squared >= pow2(CLIGHT)) {
+        if (fastest_corner_speed_squared >= pow2(std::min(CLIGHT, CLIGHT_PROP))) {
           fatal_crash(
               "propagation cell {} holds matter, and its fastest corner moves at {:.3f}c. The cell reaches from "
               "inside the escape surface to the speed of light, so the grid is too coarse. Use more propagation "

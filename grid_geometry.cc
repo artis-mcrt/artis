@@ -1090,7 +1090,7 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
       // Truncation must act on whole cells to keep the volumes and the packet statistics valid.
       // The trapped packet never leaves this cell. The arrival time is constant along a free ray,
       // so a mid-cell escape is valid only for a cell with no matter. The grid setup stops the run
-      // for a matter cell with a corner at the speed of light.
+      // for a matter cell with a corner at CLIGHT_PROP.
       assert_always(get_propcell_modelgridindex(cellindex) < 0);
 
       const double r_surface = globals::rmax * tstart / globals::tmin;
