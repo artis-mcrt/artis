@@ -2247,8 +2247,9 @@ void test_toms748_and_gauss_kronrod() {
     integral_each_interval +=
         gauss_kronrod_integrate<31>(zigzag_times_exp, interval / 100., (interval + 1) / 100., 0, 1e-10, nullptr);
   }
-  check(std::fabs((simpson_integrator(zigzag_times_exp, 0., 1., 203) / integral_each_interval) - 1.) < 1e-3,
-        "simpson_integrator with two samples for each table interval resolves a table with linear interpolation");
+  check(std::fabs((simpson_integrator(zigzag_times_exp, 0., 1., 201) / integral_each_interval) - 1.) < 1e-9,
+        "simpson_integrator with a sample at each table point and at the middle of each table interval resolves a "
+        "table with linear interpolation");
 
   // the Simpson integrator of a GPU build gives no error estimate and uses only three sample points here
   double abserr{NAN};

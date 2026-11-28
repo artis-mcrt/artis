@@ -5,8 +5,10 @@
 #define INTEGRATOR_H
 
 #include <algorithm>
+#include <cmath>
 
 #include "artisoptions.h"
+#include "atomic.h"
 #include "globals.h"
 #include "mpi_logging.h"
 
@@ -40,20 +42,15 @@ constexpr auto simpson_integrator(const F& func_integrand, const double a, const
   return integral;
 }
 
-// The Simpson rule over the frequency range of a photoionisation cross-section table, with a sample at each table
-// point and between each two table points.
-template <class F>
-auto simpson_integrator_phixs_table(const F& func_integrand, const double a, const double b) -> double {
-  // need an odd number for Simpson rule
-  return simpson_integrator(func_integrand, a, b, std::max(3, (globals::NPHIXSPOINTS * 2) + 1));
-}
-
 template <int GKNPOINTS = 61, class F>
 auto integrator(const F& func_integrand, const double a, const double b, [[maybe_unused]] const double epsrel,
                 double* abserr) -> double {
 #ifdef USE_SIMPSON_INTEGRATOR
+  // need an odd number for Simpson rule
+  const int samplecount = std::max(3, (globals::NPHIXSPOINTS * 2) + 1);
+
   *abserr = 0.;
-  return simpson_integrator_phixs_table(func_integrand, a, b);
+  return simpson_integrator(func_integrand, a, b, samplecount);
 
 #else
 
@@ -69,8 +66,11 @@ template <class F>
 auto ratecoeff_integrator(const F& func_integrand, const double a, const double b, [[maybe_unused]] const double epsrel,
                           double* abserr) -> double {
   if constexpr (RATECOEFF_INTEGRALS_USE_SIMPSON_RULE) {
+    // a sample at each table point and at the middle of each table interval
+    const int table_interval_count =
+        static_cast<int>(std::lround((last_phixs_nuovernuedge - 1.) / globals::NPHIXSNUINCREMENT));
     *abserr = 0.;
-    return simpson_integrator_phixs_table(func_integrand, a, b);
+    return simpson_integrator(func_integrand, a, b, std::max(3, (2 * table_interval_count) + 1));
   }
   return integrator(func_integrand, a, b, epsrel, abserr);
 }

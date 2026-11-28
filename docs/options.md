@@ -325,9 +325,9 @@ Select the quadrature of the rate coefficient integrals over the frequency range
 
 - false: one 61-point Gauss-Kronrod rule over the full range of the table. The rule is adaptive, but it compares its error estimate with a tolerance on the scale of the frequency interval in Hz, so it never divides the interval. A table has NPHIXSPOINTS points, usually more than 61, so the rule does not resolve the structure of the cross section. For the Fe I ground state of a test data set with 500 points, the recombination coefficient is 9% too low at 10000 K.
 
-- true: the composite Simpson rule with 2 * NPHIXSPOINTS + 1 equally spaced points, which resolves each interval of the table. For all continua of the same data set, the recombination coefficient at 6000 K is within 0.06% of the integral over each table interval. The rule needs about 16 times more evaluations of the integrand for 500 points. With [PHIXS_CLASSIC_NO_INTERPOLATION](#phixs_classic_no_interpolation), the cross section is a step function, and the error of the rule is then up to 15% for the same data set.
+- true: the composite Simpson rule with a sample at each table point and at the middle of each table interval, so each interval of the table has its own Simpson rule. For all continua of the same data set, the recombination coefficient at 6000 K is within 0.05% of the integral over each table interval. The rule needs about 16 times more evaluations of the integrand for 500 points. With [PHIXS_CLASSIC_NO_INTERPOLATION](#phixs_classic_no_interpolation), the cross section is a step function with a step at each table point, and the error of the rule is then up to 33% for the same data set.
 
-A GPU build always uses the Simpson rule. Neither rule has a break point at an edge of a radiation field bin, so the integrals with the binned radiation field keep an error from the steps of the field.
+A GPU build uses the Simpson rule for both values. For false, it has 2 * NPHIXSPOINTS + 1 equally spaced samples, which do not lie on the table points. Neither rule has a break point at an edge of a radiation field bin, so the integrals with the binned radiation field keep an error from the steps of the field.
 
 **Every preset:** `false`
 
