@@ -125,8 +125,9 @@ constexpr bool FORCE_SAHA_ION_BALANCE(int element_z);
 
 // The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. The first pass is iteration 0, so a
 // cell makes at most NLTE_TE_NNE_MAXITER + 1 passes. With NT_SPENCERFANO and COLLISIONAL_HEATING_FROM_LEVELPOPS, a
-// cell makes one more pass when an element falls back to LTE in the last pass. That pass removes the element from the
-// excitation list of the Spencer-Fano solution. The cell makes at most one extra pass for each element.
+// cell makes one more pass when an element falls back to LTE or leaves the LTE fallback in the last pass. That pass
+// removes the element from the excitation list of the Spencer-Fano solution, or adds it to the list. The cell makes
+// at most one extra pass for each element.
 constexpr int NLTE_TE_NNE_MAXITER;
 
 // Anderson acceleration (Anderson 1965, Journal of the ACM, 12, 547-560, doi:10.1145/321296.321305) of the
