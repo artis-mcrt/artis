@@ -850,8 +850,8 @@ void barnes_thermalisation(Packet& pkt) {
   // Alternative: distinguish between low-E (kappa = 1) and high-E (kappa = 0.05) packets.
 
   // determine average initial density via kinetic energy
-  const double E_kin = grid::get_ejecta_kinetic_energy();
-  const double m_ej = grid::get_ejecta_mass();
+  const double E_kin = grid::ejecta_kinetic_energy;
+  const double m_ej = grid::ejecta_mass;
   const double v_ej = sqrt(E_kin * 2 / m_ej);
 
   // t_ineff = sqrt(rho_0 * R_0 * t_0^2 * mean_gamma_opac), expressed via the paper's scaling relation.
