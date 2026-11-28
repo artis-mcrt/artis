@@ -241,9 +241,9 @@ void write_to_estimators_file(std::ostream& estimators_file, const int nonemptym
       // This line keeps its label for artistools. In a cell with a thermal balance, an element with NLTE levels or
       // with FORCE_SAHA_ION_BALANCE keeps the normalised Monte Carlo estimator here. For each other element, the T_e
       // finder replaces it with the analytic photoionisation and collisional ionisation rate per ground level
-      // population at the final T_e. With LTEPOP_EXCITATION_USE_TJ, the photoionisation part uses the W and T_R that
-      // the cell holds before radfield::fit_parameters(). That rate includes corrphotoionrenorm (see iongamma_is_zero()
-      // in ratecoeff.cc).
+      // population at the final T_e. With LTEPOP_EXCITATION_USE_TJ, the photoionisation part uses the W, the T_R, and
+      // the T_J that the cell holds before radfield::fit_parameters(). That rate includes corrphotoionrenorm (see
+      // iongamma_is_zero() in ratecoeff.cc).
       // In an LTE timestep and in a grey cell, every element keeps the normalised Monte Carlo estimator.
       std::print(estimators_file, "gammaestimator     Z={:2d}", get_atomicnumber(element));
       for (int ion = 0; ion < nions - 1; ion++) {
@@ -295,7 +295,6 @@ void write_to_estimators_file(std::ostream& estimators_file, const int nonemptym
 }
 
 // Return true if the last call of the T_e finder gave the final populations, so that its cooling rates stay valid.
-// photoion_gamma_per_gspop goes to the T_e finder (see call_T_e_finder()).
 auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates& heatingcoolingrates,
                        const std::span<const double> photoion_gamma_per_gspop) -> bool {
   const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
@@ -745,9 +744,9 @@ void update_gamma_corrphotoionrenorm_bfheating_estimators(const int nonemptymgi,
   for (int element = 0; element < get_nelements(); element++) {
     const int nions = get_nions(element);
     for (int ion = 0; ion < nions - 1; ion++) {
-      // The T_e finder reuses the gammaestimator array to store the Gamma values of the elements without NLTE levels
-      // and without FORCE_SAHA_ION_BALANCE for the remaining part of the update_grid phase. zero_estimators() resets
-      // the array before the next propagation.
+      // The T_e finder writes the ionisation rates per ground level population of the elements without NLTE levels and
+      // without FORCE_SAHA_ION_BALANCE into gammaestimator. With USE_LUT_PHOTOION, zero_estimators() resets the array
+      // before the next propagation.
       const int groundcontindex = get_groundcontindex(element, ion);
       if (groundcontindex < 0) {
         continue;
@@ -755,9 +754,9 @@ void update_gamma_corrphotoionrenorm_bfheating_estimators(const int nonemptymgi,
       const ptrdiff_t ionestimindex =
           (static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) + groundcontindex;
 
-      // The T_e finder calculates the ionisation rates of these elements at each trial T_e. With
-      // LTEPOP_EXCITATION_USE_TJ false, it calculates the full rates there. With LTEPOP_EXCITATION_USE_TJ, the
-      // photoionisation rate uses the W and T_R of corrphotoionrenorm, so this function calculates it here.
+      // With LTEPOP_EXCITATION_USE_TJ false, the T_e finder calculates the photoionisation rates of these elements.
+      // With LTEPOP_EXCITATION_USE_TJ, this function calculates them here, before radfield::fit_parameters(). With
+      // USE_LUT_PHOTOION, they then use the W and T_R of corrphotoionrenorm.
       if (LTEPOP_EXCITATION_USE_TJ && !elem_has_nlte_levels(element) &&
           !FORCE_SAHA_ION_BALANCE(get_atomicnumber(element))) {
         photoion_gamma_per_gspop[groundcontindex] = calculate_iongamma_radiative_per_gspop(nonemptymgi, element, ion);
@@ -900,9 +899,9 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
       // The renormalisation factors divide the Monte Carlo estimators by the analytic rates of the W and T_R that the
       // cell holds before fit_parameters(). Usually those values are the fit to the estimators of the timestep before
       // the previous timestep. With LTEPOP_EXCITATION_USE_TJ, the ion balance of an element without NLTE levels uses
-      // the photoionisation part of Gamma that the function below calculates with the same W and T_R. The other rates,
-      // for example those of the next propagation, multiply the factors by the rates of the new fit. A change of this
-      // order changes the results.
+      // the photoionisation part of Gamma that the function below calculates with the same W, T_R, and T_J. The other
+      // rates, for example those of the next propagation, multiply the factors by the rates of the new fit. A change of
+      // this order changes the results.
       THREADLOCALONHOST auto photoion_gamma_per_gspop = std::vector<double>(globals::nbfcontinua_ground);
       update_gamma_corrphotoionrenorm_bfheating_estimators(nonemptymgi, estimator_normfactor, photoion_gamma_per_gspop);
 

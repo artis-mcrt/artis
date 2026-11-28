@@ -1110,9 +1110,10 @@ DEVICE_FUNC auto get_corrphotoioncoeff(const int element, const int ion, const i
 
 // Return true if the ionisation rate out of an ion is zero, so that callers can skip the ion without
 // evaluating the full rate. The top ion of an element is always treated as having zero rate. The
-// ground-state ionisation rate estimator holds either the Monte Carlo photoionisation estimator or the sum of the
-// photoionisation and the collisional rates that the T_e finder in thermalbalance.cc writes. The
-// only caller uses this function for an element without NLTE levels.
+// ground-state ionisation rate estimator holds either the Monte Carlo photoionisation estimator or the ionisation rate
+// per ground level population that the T_e finder in thermalbalance.cc writes. The function tests the rate per ion
+// population, because phi_rate_balance() needs a positive value of it. The only caller uses this function for an
+// element without NLTE levels.
 auto iongamma_is_zero(const int nonemptymgi, const int element, const int ion) -> bool {
   assert_testmodeonly(!elem_has_nlte_levels(element));
   const int nions = get_nions(element);
@@ -1124,9 +1125,9 @@ auto iongamma_is_zero(const int nonemptymgi, const int element, const int ion) -
   if (groundcontindex < 0) {
     return true;
   }
-  return (
-      globals::gammaestimator[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) + groundcontindex] ==
-      0);
+  const double Gamma_groundlevel =
+      globals::gammaestimator[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) + groundcontindex];
+  return Gamma_groundlevel * stat_weight(element, ion, 0) / get_ion_partfunct(nonemptymgi, element, ion) == 0;
 }
 
 namespace {
@@ -1178,8 +1179,7 @@ auto ionisation_rate_per_gspop(const int nonemptymgi, const int element, const i
 
 }  // anonymous namespace
 
-// photoionisation rate coefficient [s^-1], corrected for stimulated emission. Multiply it by get_groundlevelpop() to
-// get a rate [cm^-3 s^-1].
+// Return the photoionisation rate per ground level population [s^-1], corrected for stimulated emission.
 auto calculate_iongamma_radiative_per_gspop(const int nonemptymgi, const int element, const int ion) -> double {
   const int nions = get_nions(element);
   if (ion >= nions - 1) {
@@ -1190,8 +1190,7 @@ auto calculate_iongamma_radiative_per_gspop(const int nonemptymgi, const int ele
                                    calculate_photoionisation_rate(nonemptymgi, element, ion));
 }
 
-// collisional ionisation rate coefficient [s^-1] at the T_e and nne of the cell. Multiply it by get_groundlevelpop()
-// to get a rate [cm^-3 s^-1].
+// Return the collisional ionisation rate per ground level population [s^-1] at the T_e and nne of the cell.
 auto calculate_iongamma_collisional_per_gspop(const int nonemptymgi, const int element, const int ion) -> double {
   const int nions = get_nions(element);
   if (ion >= nions - 1) {

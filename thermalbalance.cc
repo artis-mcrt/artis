@@ -192,14 +192,15 @@ void calculate_heating_rates(const int nonemptymgi, const float T_e, const float
   heatingcoolingrates.heating_ff = globals::ffheatingestimator[nonemptymgi];
 }
 
-THREADLOCALONHOST CellWarningMarker ionisation_rates_warned;
+THREADLOCALONHOST CellWarningMarker ionisation_rates_max_passes_warned;
 
 // Set the ionisation rates per ground level population of the elements without NLTE levels and without
-// FORCE_SAHA_ION_BALANCE. Each rate is photoion_gamma_per_gspop(element, ion, groundcontindex) plus the collisional
-// ionisation rate at the T_e, the nne, and the populations that the cell holds now. Return the largest relative change
-// of a rate, or no value if the cell contains no such element.
+// FORCE_SAHA_ION_BALANCE. Each rate is calculate_photoion_gamma_per_gspop(element, ion, groundcontindex) plus the
+// collisional ionisation rate at the T_e, the nne, and the populations that the cell holds now. Return the largest
+// relative change of a rate, or no value if the function sets no rate.
 template <typename PhotoionGammaFunc>
-auto set_gammaestimator_without_nlte_levels(const int nonemptymgi, const PhotoionGammaFunc& photoion_gamma_per_gspop)
+auto set_gammaestimator_of_elements_without_nlte_levels(const int nonemptymgi,
+                                                        const PhotoionGammaFunc& calculate_photoion_gamma_per_gspop)
     -> std::optional<double> {
   std::optional<double> max_relative_change_of_rates;
   for (int element = 0; element < get_nelements(); element++) {
@@ -216,7 +217,7 @@ auto set_gammaestimator_without_nlte_levels(const int nonemptymgi, const Photoio
       const ptrdiff_t ionestimindex =
           (static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) + groundcontindex;
       const double previous_rate = globals::gammaestimator[ionestimindex];
-      const double rate = photoion_gamma_per_gspop(element, ion, groundcontindex) +
+      const double rate = calculate_photoion_gamma_per_gspop(element, ion, groundcontindex) +
                           calculate_iongamma_collisional_per_gspop(nonemptymgi, element, ion);
       globals::gammaestimator[ionestimindex] = rate;
       const double larger_rate = std::max(std::abs(rate), std::abs(previous_rate));
@@ -230,17 +231,17 @@ auto set_gammaestimator_without_nlte_levels(const int nonemptymgi, const Photoio
 // Solve the ion balance and nne of the cell at the T_e that the cell holds. The ionisation rates of an element without
 // NLTE levels depend on nne, and some also depend on the ion populations. The ion balance gives nne and the ion
 // populations. The function therefore repeats the rates and the ion balance until no rate changes by more than the
-// accuracy of the nne solver. Then the populations of the last ion balance agree with the rates.
+// accuracy of the nne solver. After max_ion_balance_passes passes, it keeps the last rates and writes a warning.
 template <typename PhotoionGammaFunc>
 void calculate_ion_balance_nne_with_ionisation_rates(const int nonemptymgi,
-                                                     const PhotoionGammaFunc& photoion_gamma_per_gspop) {
+                                                     const PhotoionGammaFunc& calculate_photoion_gamma_per_gspop) {
   // the same fractional accuracy as the nne solver find_converged_nne() in ltepop.cc
   constexpr double rates_fractional_accuracy = 1e-3;
   constexpr int max_ion_balance_passes = 10;
 
   for (int ion_balance_pass = 1;; ion_balance_pass++) {
     const auto max_relative_change_of_rates =
-        set_gammaestimator_without_nlte_levels(nonemptymgi, photoion_gamma_per_gspop);
+        set_gammaestimator_of_elements_without_nlte_levels(nonemptymgi, calculate_photoion_gamma_per_gspop);
     // The first pass needs an ion balance, because the populations of the cell belong to the previous T_e.
     if (ion_balance_pass > 1 && max_relative_change_of_rates.value_or(0.) <= rates_fractional_accuracy) {
       return;
@@ -251,7 +252,7 @@ void calculate_ion_balance_nne_with_ionisation_rates(const int nonemptymgi,
       return;
     }
     if (ion_balance_pass >= max_ion_balance_passes) {
-      if (ionisation_rates_warned.is_first_occurrence(nonemptymgi)) {
+      if (ionisation_rates_max_passes_warned.is_first_occurrence(nonemptymgi)) {
         printlnlog(
             "[warning] T_e finder: cell {} timestep {}: the ionisation rates did not converge within {} passes of the "
             "ion balance (T_e {:g} [K], largest relative change of a rate {:g}; repeats suppressed)",
@@ -270,13 +271,14 @@ void calculate_ion_balance_nne_with_ionisation_rates(const int nonemptymgi,
 //
 // The ionisation rates of the elements without NLTE levels depend on T_e. The function calculates them at every T_e.
 // The collisional part of these rates also depends on nne, so the function repeats the rates and the ion balance
-// until they agree. An element with FORCE_SAHA_ION_BALANCE needs no ionisation rates.
+// (see calculate_ion_balance_nne_with_ionisation_rates()). An element with FORCE_SAHA_ION_BALANCE needs no
+// ionisation rates.
 // - With LTEPOP_EXCITATION_USE_TJ false, the function calculates the partition functions at T_e. It calculates the
-//   photoionisation rates again in each pass, because the stimulated recombination factor of the bound-free
-//   integral depends on nne and on the ion populations.
+//   photoionisation rates again in each pass. When get_corrphotoioncoeff() uses the bound-free integral, the
+//   stimulated recombination factor makes these rates depend on nne and on the ion populations.
 // - With LTEPOP_EXCITATION_USE_TJ true, the photoionisation rates stay at photoion_gamma_per_gspop. The grid update
-//   calculates them with the W and T_R that it uses to normalise the Monte Carlo estimators. The partition functions
-//   use T_J, so they do not depend on T_e.
+//   calculates them before radfield::fit_parameters(), with the W, the T_R, and the T_J of that moment. The partition
+//   functions use T_J, so they do not depend on T_e.
 auto T_e_eqn_heating_minus_cooling(const double T_e, int nonemptymgi, const double t_current,
                                    HeatingCoolingRates& heatingcoolingrates, const std::span<double> bfheatingcoeffs,
                                    const std::span<const double> photoion_gamma_per_gspop) -> double {

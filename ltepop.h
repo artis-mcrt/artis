@@ -16,9 +16,10 @@
 #include "grid.h"
 #include "mpi_logging.h"
 
-// A warning condition can persist across the many evaluations that the nne and T_e root solvers make for one
-// cell. A CellWarningMarker reports such a warning only at its first occurrence for a cell and timestep. The check
-// is at the warning site, so the warnings also come when the NLTE solver calls the functions itself.
+// A warning condition can persist across the many evaluations that the nne solver and the T_e finder make for one
+// cell. is_first_occurrence() returns true only at the first call for a cell and timestep, so the caller writes the
+// warning one time. Test the marker in the function that writes the warning. Then the warning also comes when a
+// different solver calls that function.
 struct CellWarningMarker {
   ptrdiff_t nonemptymgi{-1};
   int timestep{-1};

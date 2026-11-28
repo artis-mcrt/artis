@@ -111,13 +111,15 @@ constexpr int ION_NLEVELS_EXCITED_NLTE(int element_z, int ionstage);
 constexpr int NLEVELS_ADD_MISSING_COLLISIONAL_TRANSITIONS(int element_z, int ionstage);
 
 // Use the radiation temperature T_J instead of T_e in the Boltzmann factor of the excitation, also for the
-// sublevels of a superlevel. The T_e finder calculates the ionisation rates of the ground continua of the elements
-// without NLTE levels again at each trial T_e. With true, only the collisional ionisation rate changes. The
-// photoionisation rate keeps the W and T_R that the grid update uses to normalise the Monte Carlo estimators. The
-// collisional ionisation rate is proportional to nne, so the T_e finder repeats the ionisation rates and the ion
-// balance until no rate changes by more than 0.1%. An element with FORCE_SAHA_ION_BALANCE gets no such rate, because
-// the Saha balance does not use it.
-// COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS needs the value false.
+// sublevels of a superlevel. COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS needs the value false.
+//
+// At each trial T_e, the T_e finder calculates the ionisation rates of the ground continua of the elements without
+// NLTE levels again. The collisional ionisation rate is proportional to nne, so the T_e finder repeats the ionisation
+// rates and the ion balance until no rate changes by more than 0.1%. If the rates do not converge in 10 passes, the
+// T_e finder keeps the last rates and writes a warning in the log. With false, the T_e finder also calculates the
+// photoionisation rate again in each pass. With true, the photoionisation rate keeps the value from before the new
+// fit of the radiation field, with the W, the T_R, and the T_J of that moment. An element with
+// FORCE_SAHA_ION_BALANCE gets no such rate, because the Saha balance does not use it.
 constexpr bool LTEPOP_EXCITATION_USE_TJ;
 
 // Force the Saha ionisation balance of an element. The NLTE solver replaces the ground level row of each ion
