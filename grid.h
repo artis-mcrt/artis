@@ -342,7 +342,7 @@ inline void change_cell_or_escape(Packet& pkt, const int next_cellindex, const b
 }
 
 // The kinetic energy [erg] and the grid-mapped mass [g] of the ejecta: sums over the nonempty cells at tmin, which
-// grid_init() calculates. The staircase mapping and the FORCE_SPHERICAL_ESCAPE_SURFACE blanking make the mass
+// init_grid() calculates. The staircase mapping and the FORCE_SPHERICAL_ESCAPE_SURFACE blanking make the mass
 // differ from mtot_input, the analytic mass of the input model.
 inline double ejecta_kinetic_energy{0.};
 inline double ejecta_mass{0.};
