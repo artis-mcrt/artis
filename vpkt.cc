@@ -272,8 +272,13 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
 
   // pn is the emission probability per unit solid angle in the CMF, but the vpkt escapes along a fixed
   // rest-frame direction. Convert with the solid-angle transformation dOmega_cmf / dOmega_rf = 1 / doppler^2
-  // (relativistic beaming), consistent with real packets, whose CMF-sampled directions are aberrated to the RF
+  // (relativistic beaming), consistent with real packets, whose CMF-sampled directions are aberrated to the RF.
+  // angle_ab() does the exact aberration for both values of USE_RELATIVISTIC_DOPPLER_SHIFT, so doppler is here
+  // the exact factor gamma * (1 - n.v/c).
   pn /= pow2(rpkt_doppler);
+  if constexpr (!USE_RELATIVISTIC_DOPPLER_SHIFT) {
+    pn *= 1. - (dot(vel_vec, vel_vec) / CLIGHTSQUARED);
+  }
 
   // compute the optical depth to boundary
 
