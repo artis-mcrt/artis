@@ -142,7 +142,7 @@ The lines before the cells:
 - The corners of a 2D or a 3D grid move faster than `vmax`. The corner velocity is `vmax` times the square root of 2
   for a cylindrical grid, and `vmax` times the square root of 3 for a Cartesian grid. `sn3d` stops if that velocity
   is not less than the speed of light, unless the run has `FORCE_SPHERICAL_ESCAPE_SURFACE`. With that option, `sn3d`
-  stops if a cell that keeps its matter has a corner at the speed of light or faster.
+  stops if a propagation cell that keeps its matter has a corner at the speed of light or faster.
 - The number of cells of a 3D model must be a cube number, because the grid has the same number of cells on each axis.
 - The header line names the columns. It is optional. The columns of the cell id, the 1D velocity, and the density
   must have the names and the column positions of the layouts above. The column `velocity_outer` is a second name for

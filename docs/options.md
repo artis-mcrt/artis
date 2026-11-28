@@ -250,7 +250,7 @@ The size of the 3D Cartesian grid for a 1D, a 2D, or a 3D spherical model. A 3D 
 
 `bool FORCE_SPHERICAL_ESCAPE_SURFACE`
 
-On a 2D cylindrical or a 3D Cartesian grid, empty every propagation cell with a centre outside the sphere of radius vmax * tmin. A packet that enters a cell with an inner corner outside the sphere escapes at once. A spherical grid of each type ends at that sphere, thus the option has no effect on it. sn3d stops if a cell that keeps its matter has a corner that moves at the speed of light or faster.
+On a 2D cylindrical or a 3D Cartesian grid, empty every propagation cell with a centre outside the sphere of radius vmax * tmin. A packet that enters a cell with an inner corner outside the sphere escapes at once. A spherical grid of each type ends at that sphere, thus the option has no effect on it. sn3d stops if a propagation cell that keeps its matter has a corner that moves at the speed of light or faster.
 
 **Every preset:** `false`
 

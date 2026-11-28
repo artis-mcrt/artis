@@ -111,10 +111,12 @@ constexpr auto get_num_length_axes(const GridType gridtype) -> int {
 // FORCE_SPHERICAL_ESCAPE_SURFACE or use a smaller vmax.
 void require_subluminal_corners(const double vmax_corner) {
   printlnlog("corner vmax {:g} [cm/s] ({:.2f}c)", vmax_corner, vmax_corner / CLIGHT);
-  if (!FORCE_SPHERICAL_ESCAPE_SURFACE && vmax_corner >= CLIGHT) {
+  const double speed_limit = std::min(CLIGHT, CLIGHT_PROP);
+  if (!FORCE_SPHERICAL_ESCAPE_SURFACE && vmax_corner >= speed_limit) {
     fatal_crash(
-        "the grid corners expand faster than light. Enable FORCE_SPHERICAL_ESCAPE_SURFACE in "
-        "artisoptions.h to remove the superluminal corners, or reduce vmax.");
+        "the grid corners expand at {:.3f}c, but they must be below {:.3f}c. Enable FORCE_SPHERICAL_ESCAPE_SURFACE in "
+        "artisoptions.h to remove these corners, or reduce vmax.",
+        vmax_corner / CLIGHT, speed_limit / CLIGHT);
   }
 }
 
@@ -441,6 +443,16 @@ auto get_cell_r_inner(const int cellindex, const GridType prop_gridtype) -> doub
   }
 
   fatal_crash("Unknown propagation grid type {}", static_cast<int>(prop_gridtype));
+}
+
+// return the outer radius of a propagation cell at time tmin, which is the radius of its farthest corner
+[[nodiscard]] DEVICE_FUNC auto get_cell_r_outer(const int cellindex, const GridType prop_gridtype) -> double {
+  double radius_squared = 0.;
+  for (int axis = 0; axis < get_num_length_axes(prop_gridtype); axis++) {
+    radius_squared +=
+        pow2(std::max(std::abs(get_cellcoordmin(cellindex, axis)), std::abs(get_cellcoordmax(cellindex, axis))));
+  }
+  return std::sqrt(radius_squared);
 }
 
 // radius of the midpoint of a propagation cell at time tmin. The midpoint has the middle value of each grid
@@ -1081,16 +1093,12 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
       // spherical escape surface. The comoving coordinates of a packet converge to a point with
       // speed CLIGHT. Only a cell whose fastest corner is above CLIGHT can hold this state. A
       // slower cell here is a sign of a defective boundary intersection, and the run then stops.
-      double cornerspeed_squared = 0.;
-      for (int d = 0; d < get_num_length_axes(prop_gridtype); d++) {
-        cornerspeed_squared += pow2(std::max(std::abs(cellcoordmin[d]), std::abs(cellcoordmax[d])) / globals::tmin);
-      }
-      assert_always(cornerspeed_squared > pow2(CLIGHT_PROP));
+      assert_always(get_cell_r_outer(cellindex, prop_gridtype) / globals::tmin > CLIGHT_PROP);
 
       // Truncation must act on whole cells to keep the volumes and the packet statistics valid.
       // The trapped packet never leaves this cell. The arrival time is constant along a free ray,
       // so a mid-cell escape is valid only for a cell with no matter. The grid setup stops the run
-      // for a matter cell with a corner at CLIGHT_PROP.
+      // if a cell that holds matter has a corner at CLIGHT_PROP or faster.
       assert_always(get_propcell_modelgridindex(cellindex) < 0);
 
       const double r_surface = globals::rmax * tstart / globals::tmin;

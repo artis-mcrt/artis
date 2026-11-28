@@ -201,22 +201,18 @@ void allocate_nonemptymodelcells() {
         modelgrid_input[mgi].initial_radial_pos_squared_sum += get_cellradialposmeansquared(cellindex);
       }
       assert_always(get_rho_tmin(mgi) > 0);
-      if (FORCE_SPHERICAL_ESCAPE_SURFACE &&
-          (get_propgridtype() == GridType::CARTESIAN3D || get_propgridtype() == GridType::CYLINDRICAL2D)) {
-        // The Doppler factor has no value at a position that moves at the speed of light or faster. A packet
-        // cannot leave a cell when every boundary ahead of it moves faster than CLIGHT_PROP.
-        double fastest_corner_speed_squared = 0.;
-        for (int axis = 0; axis < (get_propgridtype() == GridType::CARTESIAN3D ? 3 : 2); axis++) {
-          fastest_corner_speed_squared +=
-              pow2(std::max(std::abs(get_cellcoordmin(cellindex, axis)), std::abs(get_cellcoordmax(cellindex, axis))) /
-                   globals::tmin);
-        }
-        if (fastest_corner_speed_squared >= pow2(std::min(CLIGHT, CLIGHT_PROP))) {
+      if constexpr (FORCE_SPHERICAL_ESCAPE_SURFACE) {
+        // The Lorentz factor has no value at a position that moves at CLIGHT or faster. A packet cannot leave a
+        // cell that holds the point with the velocity CLIGHT_PROP times the packet direction.
+        const double fastest_corner_speed = get_cell_r_outer(cellindex, get_propgridtype()) / globals::tmin;
+        const double speed_limit = std::min(CLIGHT, CLIGHT_PROP);
+        if (fastest_corner_speed >= speed_limit) {
           fatal_crash(
-              "propagation cell {} holds matter, and its fastest corner moves at {:.3f}c. The cell reaches from "
-              "inside the escape surface to the speed of light, so the grid is too coarse. Use more propagation "
-              "cells per axis, or reduce vmax.",
-              cellindex, std::sqrt(fastest_corner_speed_squared) / CLIGHT);
+              "propagation cell {} holds matter, and its fastest corner moves at {:.3f}c. The corner speed of such a "
+              "cell must be below {:.3f}c, so the grid is too coarse. Use more propagation cells per axis or a "
+              "smaller vmax. The cell counts come from {}.",
+              cellindex, fastest_corner_speed / CLIGHT, speed_limit / CLIGHT,
+              get_modelgridtype() == get_propgridtype() ? "model.txt" : "CUBOID_NCOORDGRID_X/Y/Z in artisoptions.h");
         }
       }
       // with direct mapping, a non-empty model cell has one propagation cell, or two with a mirror plane

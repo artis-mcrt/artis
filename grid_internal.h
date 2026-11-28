@@ -134,6 +134,7 @@ void calc_modelinit_totmassnuclides();
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_cellcoordmin(int cellindex, int axis) -> double;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_cellcoordmax(int cellindex, int axis) -> double;
 auto get_cell_r_inner(int cellindex, GridType prop_gridtype) -> double;
+[[nodiscard]] DEVICE_FUNC auto get_cell_r_outer(int cellindex, GridType prop_gridtype) -> double;
 auto get_cellradialposmid(int cellindex) -> double;
 auto get_cellradialposmeansquared(int cellindex) -> double;
 [[nodiscard]] auto get_spherical_model_cellindex_tmin(const Vec3d& pos_tmin) -> int;
