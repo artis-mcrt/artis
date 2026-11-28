@@ -351,8 +351,8 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
     const auto sys_time_start_spencerfano = std::chrono::steady_clock::now();
     bool spencerfano_changed = false;
     // The level populations of an element that left the LTE fallback come from a solve without its non-thermal
-    // excitation rates. The excitation list of this pass holds its transitions, so this pass must reach the element
-    // solves.
+    // excitation rates. The excitation list of this pass can hold its transitions, so this pass must reach the
+    // element solves.
     const bool element_solves_need_new_excitation_list = NT_SCHEME == NonThermalScheme::NT_SPENCERFANO &&
                                                          COLLISIONAL_HEATING_FROM_LEVELPOPS &&
                                                          element_left_lte_fallback_after_spencerfano;
@@ -624,9 +624,9 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
     // The excitation list of the Spencer-Fano solution of this pass holds no transition of an element in the LTE
     // fallback. An element can fall back to LTE or leave the fallback in the element solves of this pass. The next
     // pass then solves the Spencer-Fano equation again.
-    const bool excitation_list_has_old_lte_fallback = NT_SCHEME == NonThermalScheme::NT_SPENCERFANO &&
-                                                      COLLISIONAL_HEATING_FROM_LEVELPOPS &&
-                                                      lte_fallback_changed_after_spencerfano;
+    const bool excitation_list_has_stale_lte_fallback_state = NT_SCHEME == NonThermalScheme::NT_SPENCERFANO &&
+                                                              COLLISIONAL_HEATING_FROM_LEVELPOPS &&
+                                                              lte_fallback_changed_after_spencerfano;
     if constexpr (NLTE_TE_NNE_USE_ANDERSON_ACCEL) {
       // with acceleration, the convergence test and the estimated error are before the injection
       // (see NLTE_TE_NNE_RELTOL). This pass only keeps its results for that test.
@@ -639,7 +639,7 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
       // solved ion range is not a test of its own: a change that moves no population is a change of
       // the equations only, and the ion population test measures every change that it makes.
       if (fracdiff_nne <= NLTE_TE_NNE_RELTOL && fracdiff_T_e <= NLTE_TE_NNE_RELTOL &&
-          fracdiff_nnion <= NLTE_TE_NNE_RELTOL && !excitation_list_has_old_lte_fallback) {
+          fracdiff_nnion <= NLTE_TE_NNE_RELTOL && !excitation_list_has_stale_lte_fallback_state) {
         // The charge transfer rates of an element read the solved ion range of a partner element
         // from the last solve of that partner (see sum_reaction_list() in chargetransfer.cc). The
         // elements solve in order, so a pass that changed the range of a later element gave the
@@ -666,7 +666,7 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
     // The packets of the next propagation read the excitation list, so one more pass updates the list. An element can
     // change between the NLTE solution and the fallback in each pass, so the number of elements limits the extra
     // passes.
-    if (nlte_iter == last_nlte_iter && excitation_list_has_old_lte_fallback &&
+    if (nlte_iter == last_nlte_iter && excitation_list_has_stale_lte_fallback_state &&
         last_nlte_iter < NLTE_TE_NNE_MAXITER + get_nelements()) {
       last_nlte_iter++;
       printlnlog(
