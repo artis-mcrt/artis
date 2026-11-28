@@ -1,14 +1,18 @@
-// The numerical integrator used for the rate coefficient integrals: adaptive Gauss-Kronrod
-// quadrature by default, or Simpson's rule when USE_SIMPSON_INTEGRATOR is defined.
+// The numerical integrators of the rate coefficient integrals: adaptive Gauss-Kronrod quadrature, and a composite
+// Simpson rule. A build with USE_SIMPSON_INTEGRATOR, e.g. a GPU build, has only the Simpson rule.
 
 #ifndef INTEGRATOR_H
 #define INTEGRATOR_H
 
-#ifdef USE_SIMPSON_INTEGRATOR
 #include <algorithm>
 
+#include "artisoptions.h"
 #include "globals.h"
 #include "mpi_logging.h"
+
+#ifndef USE_SIMPSON_INTEGRATOR
+#include "gausskronrod.h"
+#endif
 
 template <class F>
 constexpr auto simpson_integrator(const F& func_integrand, const double a, const double b, const int samplecount)
@@ -35,20 +39,21 @@ constexpr auto simpson_integrator(const F& func_integrand, const double a, const
 
   return integral;
 }
-#else
-#include "gausskronrod.h"
 
-#endif
+// The Simpson rule over the frequency range of a photoionisation cross-section table, with a sample at each table
+// point and between each two table points.
+template <class F>
+auto simpson_integrator_phixs_table(const F& func_integrand, const double a, const double b) -> double {
+  // need an odd number for Simpson rule
+  return simpson_integrator(func_integrand, a, b, std::max(3, (globals::NPHIXSPOINTS * 2) + 1));
+}
 
 template <int GKNPOINTS = 61, class F>
 auto integrator(const F& func_integrand, const double a, const double b, [[maybe_unused]] const double epsrel,
                 double* abserr) -> double {
 #ifdef USE_SIMPSON_INTEGRATOR
-  // need an odd number for Simpson rule
-  const int samplecount = std::max(3, (globals::NPHIXSPOINTS * 2) + 1);
-
   *abserr = 0.;
-  return simpson_integrator(func_integrand, a, b, samplecount);
+  return simpson_integrator_phixs_table(func_integrand, a, b);
 
 #else
 
@@ -56,6 +61,18 @@ auto integrator(const F& func_integrand, const double a, const double b, [[maybe
   return gauss_kronrod_integrate<GKNPOINTS>(func_integrand, a, b, 15, epsrel, abserr);
 
 #endif
+}
+
+// Integrate a rate coefficient integrand over the frequency range of a photoionisation cross-section table (see
+// RATECOEFF_INTEGRALS_USE_SIMPSON_RULE).
+template <class F>
+auto ratecoeff_integrator(const F& func_integrand, const double a, const double b, [[maybe_unused]] const double epsrel,
+                          double* abserr) -> double {
+  if constexpr (RATECOEFF_INTEGRALS_USE_SIMPSON_RULE) {
+    *abserr = 0.;
+    return simpson_integrator_phixs_table(func_integrand, a, b);
+  }
+  return integrator(func_integrand, a, b, epsrel, abserr);
 }
 
 #endif  // INTEGRATOR_H

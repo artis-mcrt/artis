@@ -293,7 +293,7 @@ auto calculate_bfheatingcoeff(const int element, const int ion, const int level,
       BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR
           ? calculate_modified_departure_ratio(nonemptymgi, element, ion, level, phixstargetindex, false)
           : 1.;
-  auto bfheating = integrator(
+  auto bfheating = ratecoeff_integrator(
       [&](const double nu) {
         return integrand_bfheatingcoeff(nu, nu_threshold, nonemptymgi, T_R, T_e, modified_departure_ratio, photoion_xs);
       },
