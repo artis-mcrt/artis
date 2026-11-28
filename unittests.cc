@@ -2242,17 +2242,16 @@ void test_toms748_and_gauss_kronrod() {
     const double table_value = (interval % 2 == 0) ? 1. + (2. * fraction) : 3. - (2. * fraction);
     return table_value * std::exp(-3. * x);
   };
+  double abserr{NAN};
   double integral_each_interval = 0.;
   for (int interval = 0; interval < 100; interval++) {
-    integral_each_interval +=
-        gauss_kronrod_integrate<31>(zigzag_times_exp, interval / 100., (interval + 1) / 100., 0, 1e-10, nullptr);
+    integral_each_interval += integrator<31>(zigzag_times_exp, interval / 100., (interval + 1) / 100., 1e-10, &abserr);
   }
   check(std::fabs((simpson_integrator(zigzag_times_exp, 0., 1., 201) / integral_each_interval) - 1.) < 1e-9,
         "simpson_integrator with a sample at each table point and at the middle of each table interval resolves a "
         "table with linear interpolation");
 
   // the Simpson integrator of a GPU build gives no error estimate and uses only three sample points here
-  double abserr{NAN};
   const double integral_sin =
       integrator([](const double x) { return std::sin(x); }, 0., std::numbers::pi, 1e-10, &abserr);
   check(std::fabs(integral_sin - 2.) < 1e-12, "gauss_kronrod_integrate of sin over [0, pi] is 2");
