@@ -201,6 +201,23 @@ void allocate_nonemptymodelcells() {
         modelgrid_input[mgi].initial_radial_pos_squared_sum += get_cellradialposmeansquared(cellindex);
       }
       assert_always(get_rho_tmin(mgi) > 0);
+      if (FORCE_SPHERICAL_ESCAPE_SURFACE &&
+          (get_propgridtype() == GridType::CARTESIAN3D || get_propgridtype() == GridType::CYLINDRICAL2D)) {
+        // The Doppler factor has no value at a position that moves at the speed of light or faster.
+        double fastest_corner_speed_squared = 0.;
+        for (int axis = 0; axis < (get_propgridtype() == GridType::CARTESIAN3D ? 3 : 2); axis++) {
+          fastest_corner_speed_squared +=
+              pow2(std::max(std::abs(get_cellcoordmin(cellindex, axis)), std::abs(get_cellcoordmax(cellindex, axis))) /
+                   globals::tmin);
+        }
+        if (fastest_corner_speed_squared >= pow2(CLIGHT)) {
+          fatal_crash(
+              "propagation cell {} holds matter, and its fastest corner moves at {:.3f}c. The cell reaches from "
+              "inside the escape surface to the speed of light, so the grid is too coarse. Use more propagation "
+              "cells per axis, or reduce vmax.",
+              cellindex, std::sqrt(fastest_corner_speed_squared) / CLIGHT);
+        }
+      }
       // with direct mapping, a non-empty model cell has one propagation cell, or two with a mirror plane
       assert_always(get_modelgridtype() != get_propgridtype() ||
                     modelgrid_numpropcells[mgi] <= (model_mirror_z ? 2 : 1));

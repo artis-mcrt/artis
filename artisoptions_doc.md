@@ -50,7 +50,8 @@ constexpr int CUBOID_NCOORDGRID_Z;
 
 // On a 2D cylindrical or a 3D Cartesian grid, empty every propagation cell with a centre outside the sphere of
 // radius vmax * tmin. A packet that enters a cell with an inner corner outside the sphere escapes at once. A
-// spherical grid of each type ends at that sphere, thus the option has no effect on it.
+// spherical grid of each type ends at that sphere, thus the option has no effect on it. sn3d stops if a cell that
+// keeps its matter has a corner that moves at the speed of light or faster.
 constexpr bool FORCE_SPHERICAL_ESCAPE_SURFACE;
 
 // Convert a mass fraction to a number density with the mean atomic mass of the nuclear composition of the cell,
