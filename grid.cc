@@ -804,12 +804,6 @@ auto get_rho_tmin(const int modelgridindex) -> float { return modelgrid_input[mo
   return modelgrid_input[modelgridindex].initial_radial_pos_sum / assoc_cells;
 }
 
-// volume averaged mean of the squared radius [cm^2] of a model cell at tmin
-[[gnu::pure]] [[nodiscard]] auto get_modelcell_mean_radial_pos_squared_tmin(const int modelgridindex) -> double {
-  const int assoc_cells = get_numpropcells(modelgridindex);
-  return modelgrid_input[modelgridindex].initial_radial_pos_squared_sum / assoc_cells;
-}
-
 // mass fraction of an element (all isotopes combined)
 [[gnu::pure]] [[nodiscard]] auto get_elem_massfrac(const std::ptrdiff_t nonemptymgi, const int element) -> float {
   const auto massfrac = elem_massfracs_allcells[(nonemptymgi * get_nelements()) + element];
@@ -1325,7 +1319,9 @@ void init_grid() {
     ejecta_mass += mass_of_cell;
     // the volume averaged mean of r^2 gives the exact kinetic energy of a uniform-density cell.
     // The square of the mean radius underestimates it.
-    ejecta_kinetic_energy += 0.5 * mass_of_cell * get_modelcell_mean_radial_pos_squared_tmin(mgi) / pow2(globals::tmin);
+    const double mean_radial_pos_squared_tmin =
+        modelgrid_input[mgi].initial_radial_pos_squared_sum / get_numpropcells(mgi);
+    ejecta_kinetic_energy += 0.5 * mass_of_cell * mean_radial_pos_squared_tmin / pow2(globals::tmin);
   }
   printlnlog("Total grid-mapped mass: {:9.3e} [Msun] ({:.1f}% of input mass)", ejecta_mass / MSUN,
              ejecta_mass / mtot_input * 100.);
