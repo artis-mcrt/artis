@@ -336,6 +336,8 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
   bool extra_range_sweep_used = false;
   // an element fell back to LTE, or left the LTE fallback, after the last Spencer-Fano solve
   bool lte_fallback_changed_after_spencerfano = false;
+  // an element left the LTE fallback after the last Spencer-Fano solve
+  bool element_left_lte_fallback_after_spencerfano = false;
   // the last pass is NLTE_TE_NNE_MAXITER, or a later pass after such a change in the last pass (see the end of the
   // loop)
   int last_nlte_iter = NLTE_TE_NNE_MAXITER;
@@ -348,11 +350,18 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
   for (int nlte_iter = 0; nlte_iter <= last_nlte_iter; nlte_iter++) {
     const auto sys_time_start_spencerfano = std::chrono::steady_clock::now();
     bool spencerfano_changed = false;
+    // The level populations of an element that left the LTE fallback come from a solve without its non-thermal
+    // excitation rates. The excitation list of this pass holds its transitions, so this pass must reach the element
+    // solves.
+    const bool element_solves_need_new_excitation_list = NT_SCHEME == NonThermalScheme::NT_SPENCERFANO &&
+                                                         COLLISIONAL_HEATING_FROM_LEVELPOPS &&
+                                                         element_left_lte_fallback_after_spencerfano;
     if (NT_SCHEME == NonThermalScheme::NT_SPENCERFANO) {
       // SF solution depends on the ionisation balance, and weakly on nne
       spencerfano_changed =
           nonthermal::solve_spencerfano(nonemptymgi, nts, nlte_iter, lte_fallback_changed_after_spencerfano);
       lte_fallback_changed_after_spencerfano = false;
+      element_left_lte_fallback_after_spencerfano = false;
     }
     // a new non-thermal solution after the first pass also changes the map
     map_changed = map_changed || (spencerfano_changed && nlte_iter > 0);
@@ -464,7 +473,8 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
               "solution range changed. The solver makes one more sweep for the charge transfer rates.",
               mgi, nts, nlte_iter);
         }
-        if (!hold_for_range_sweep && changes_converged && (map_changed || error_estimate <= NLTE_TE_NNE_RELTOL)) {
+        if (!hold_for_range_sweep && !element_solves_need_new_excitation_list && changes_converged &&
+            (map_changed || error_estimate <= NLTE_TE_NNE_RELTOL)) {
           printlnlog(
               "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: converged with an estimated error "
               "{:g} <= {:g} (T_e change {:g}, nne change {:g}, map changed {})",
@@ -554,6 +564,8 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
         calculate_cellpartfuncts(nonemptymgi, element);
         if (element_was_in_lte_fallback != elem_nlte_solve_fell_back_to_lte(nonemptymgi, element)) {
           lte_fallback_changed_after_spencerfano = true;
+          element_left_lte_fallback_after_spencerfano =
+              element_left_lte_fallback_after_spencerfano || element_was_in_lte_fallback;
         }
       }
     }
