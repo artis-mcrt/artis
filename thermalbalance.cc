@@ -211,12 +211,17 @@ auto set_gammaestimator_of_elements_without_nlte_levels(const int nonemptymgi) -
       }
       const ptrdiff_t ionestimindex =
           (static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) + groundcontindex;
-      const double previous_rate = globals::gammaestimator[ionestimindex];
-      const double rate = calculate_iongamma_per_gspop(nonemptymgi, element, ion);
-      globals::gammaestimator[ionestimindex] = rate;
-      const double larger_rate = std::max(std::abs(rate), std::abs(previous_rate));
-      const double relative_change = larger_rate > 0. ? std::abs(rate - previous_rate) / larger_rate : 0.;
-      max_relative_change_of_rates = std::max(max_relative_change_of_rates.value_or(0.), relative_change);
+      const double previous_ionisation_rate_per_gspop = globals::gammaestimator[ionestimindex];
+      const double ionisation_rate_per_gspop = calculate_iongamma_per_gspop(nonemptymgi, element, ion);
+      globals::gammaestimator[ionestimindex] = ionisation_rate_per_gspop;
+      const double larger_ionisation_rate_per_gspop =
+          std::max(std::abs(ionisation_rate_per_gspop), std::abs(previous_ionisation_rate_per_gspop));
+      const double relative_change_of_rate =
+          larger_ionisation_rate_per_gspop > 0.
+              ? std::abs(ionisation_rate_per_gspop - previous_ionisation_rate_per_gspop) /
+                    larger_ionisation_rate_per_gspop
+              : 0.;
+      max_relative_change_of_rates = std::max(max_relative_change_of_rates.value_or(0.), relative_change_of_rate);
     }
   }
   return max_relative_change_of_rates;
