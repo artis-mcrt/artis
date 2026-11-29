@@ -475,7 +475,8 @@ constexpr bool DIPOLE;
 constexpr bool POL_ON;
 
 // Use the full relativistic Doppler factor instead of the first-order 1 - n.v/c. The line resonance distance
-// and the walk over the binned opacities then use a linear interpolation of the frequency along the path.
+// and the walk over the binned opacities then use a linear interpolation of the frequency along the path. The
+// aberration of a direction and the solid-angle factor of a virtual packet are exact for both values.
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT;
 
 // Select how sn3d samples the frequency of a free-bound photon. The distribution is the energy-weighted

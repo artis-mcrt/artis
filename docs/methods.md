@@ -593,9 +593,12 @@ the event sends the packet in the observer direction:
   `3 / (16 pi) * (1 + mu^2 + (mu^2 - 1) * q)`. `mu` is the cosine of the scattering angle, and `q` is the Stokes
   parameter Q/I of the packet in the scattering plane.
 
-The code divides `pn` by the square of the Doppler factor `nu_cmf / nu_rf` of the observer direction. That factor
-transforms the solid angle from the comoving frame to the rest frame. The sum of the virtual packets gives the
-spectrum of each direction with less noise than the real packets give.
+The code multiplies `pn` by `(1 - v^2/c^2) / (1 - n.v/c)^2`. `n` is the observer direction, and `v` is the
+velocity of the matter at the event. That factor transforms the solid angle from the comoving frame to the rest
+frame. The code uses it for both values of
+[USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift), because a real packet always gets the
+exact aberration of its direction. The sum of the virtual packets gives the spectrum of each direction with less
+noise than the real packets give.
 
 - Options: [POL_ON](options.md#pol_on), [VPKT_ON](options.md#vpkt_on), and
   [VPKT_WRITE_CONTRIBS](options.md#vpkt_write_contribs).
