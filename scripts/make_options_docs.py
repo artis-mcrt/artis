@@ -2,14 +2,17 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""Write docs/options.md and the comparison table of docs/presets.md from artisoptions_doc.md and the presets.
+"""Write docs/options.md and the comparison table of docs/presets.md.
+
+The sources are artisoptions_doc.md, the presets, and option_rules.h.
 
 artisoptions_doc.md holds one fenced C++ block. The block has a group marker of the form "// --- Name ---", and then
 for each option a comment block and a declaration. This script turns each group into a section of the page, and each
 option into a subsection with its type, its description, and the value of each preset. A comment block with no
 declaration after it becomes a note at the top of its section. A summary at the top of the page has one table for each
-group, with the first sentence and the preset values of each option. In the descriptions, the notes, and the summary,
-the name of another option is a link to its subsection.
+group, with the first sentence and the preset values of each option. The subsection of an option also lists each
+static_assert rule of option_rules.h whose condition names the option. In the descriptions, the notes, the rules, and
+the summary, the name of another option is a link to its subsection.
 
 The script reads the presets that the repository tracks, so an untracked preset of your own stays out of the page.
 It also checks that the presets and artisoptions_doc.md name the same options, in both directions. An option that the
@@ -30,6 +33,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOC_PATH = REPO_ROOT / "artisoptions_doc.md"
+RULES_PATH = REPO_ROOT / "option_rules.h"
 PAGE_PATH = REPO_ROOT / "docs" / "options.md"
 PRESETS_PAGE_PATH = REPO_ROOT / "docs" / "presets.md"
 PRESET_TABLE_BEGIN = "<!-- begin the table that scripts/make_options_docs.py writes -->"
@@ -45,6 +49,8 @@ COMMENT_PATTERN = re.compile(r"^\s*//(.*)$")
 DECLARATION_PATTERN = re.compile(r"^constexpr\s+(.+?)\s*\b([A-Z][A-Z0-9_]*)\b\s*(\([^)]*\))?\s*;$")
 # the name of an option of a preset, before its value, its body, or its semicolon
 PRESET_OPTION_PATTERN = re.compile(r"^constexpr\s+.*?\b([A-Z][A-Z0-9_]*)\b\s*[(;={]", re.MULTILINE)
+STRING_LITERAL_PATTERN = re.compile(r'"((?:[^"\\]|\\.)*)"')
+IDENTIFIER_PATTERN = re.compile(r"\b[A-Za-z_]\w*\b")
 # the full stop that ends the first sentence of a description, but not the full stop of "e.g.", "i.e.", or "et al."
 END_OF_SENTENCE_PATTERN = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<!\bet al)\.(?=\s+[A-Z(])")
 
@@ -55,6 +61,9 @@ PAGE_HEADER = """# Compile-time options
 
 A change of an option needs a new build. The log file of rank 0 holds the options of the run, so the log of a finished
 simulation shows the values that gave its results.
+
+`option_rules.h` holds the rules between the options. The build stops with the message of a rule when its condition is
+false. The subsection of an option lists each rule whose condition names the option.
 
 This page lists every option, with the value of each preset of [Option presets](presets.md). For a `std::optional`
 option, "no value" means that the option is empty, e.g. `GRID_TYPE_OVERRIDE` with no value keeps the grid type of
@@ -70,6 +79,13 @@ class Option(t.NamedTuple):
     type_name: str
     parameters: str
     description: list[str]
+
+
+class Rule(t.NamedTuple):
+    """One static_assert rule of option_rules.h."""
+
+    condition: str
+    message: str
 
 
 class Group(t.NamedTuple):
@@ -153,6 +169,69 @@ def parse_doc(text: str) -> list[Group]:
     if comment_lines and not comment_has_option and groups:
         groups[-1].notes.extend(comment_to_markdown(comment_lines))
     return groups
+
+
+def find_end_of_call(text: str, start: int) -> int:
+    """Give the index after the parenthesis that closes the parenthesis at start. A parenthesis in a string is text."""
+    depth = 0
+    position = start
+    while position < len(text):
+        if text[position] == '"':
+            string_match = STRING_LITERAL_PATTERN.match(text, position)
+            if string_match is None:
+                message = f"{RULES_PATH.name}: a string has no closing quote"
+                raise ValueError(message)
+            position = string_match.end()
+            continue
+        depth += {"(": 1, ")": -1}.get(text[position], 0)
+        if depth == 0:
+            return position + 1
+        position += 1
+    message = f"{RULES_PATH.name}: a static_assert has no closing parenthesis"
+    raise ValueError(message)
+
+
+def parse_rules(text: str) -> list[Rule]:
+    """Read the condition and the message of each static_assert of option_rules.h.
+
+    The message joins the adjacent string literals. A rule without a message gets an empty message.
+    """
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
+    rules: list[Rule] = []
+    for rule_match in re.finditer(r"\bstatic_assert\s*\(", code):
+        open_parenthesis = rule_match.end() - 1
+        arguments = code[open_parenthesis + 1 : find_end_of_call(code, open_parenthesis) - 1]
+        first_quote = arguments.find('"')
+        if first_quote < 0:
+            condition, message = arguments, ""
+        else:
+            condition = arguments[:first_quote].rpartition(",")[0]
+            message = "".join(STRING_LITERAL_PATTERN.findall(arguments, first_quote))
+        rules.append(Rule(" ".join(condition.split()), message))
+    return rules
+
+
+def rule_markdown(rule: Rule, option_names: list[str], own_name: str) -> str:
+    """Give the list item of the rule: the condition as code, and then the message with a full stop."""
+    if not rule.message:
+        return f"- `{rule.condition}`"
+    message = link_option_names(escape_markdown(rule.message), option_names, own_name)
+    return f"- `{rule.condition}`: {message}{'' if message.endswith('.') else '.'}"
+
+
+def rules_of_options(rules: list[Rule], option_names: list[str]) -> dict[str, list[Rule]]:
+    """Give the rules of each option whose name is in the condition. A rule that names no option stops the script."""
+    rules_by_option: dict[str, list[Rule]] = {}
+    for rule in rules:
+        named_options = [
+            name for name in dict.fromkeys(IDENTIFIER_PATTERN.findall(rule.condition)) if name in option_names
+        ]
+        if not named_options:
+            message = f"{RULES_PATH.name}: the rule {rule.condition} names no option of {DOC_PATH.name}"
+            raise ValueError(message)
+        for name in named_options:
+            rules_by_option.setdefault(name, []).append(rule)
+    return rules_by_option
 
 
 def skip_spaces_and_comments(text: str, position: int, name: str) -> int:
@@ -321,9 +400,10 @@ def make_summary(groups: list[Group], presets: dict[str, str], option_names: lis
     return blocks
 
 
-def make_page(groups: list[Group], presets: dict[str, str]) -> str:
+def make_page(groups: list[Group], presets: dict[str, str], rules: list[Rule]) -> str:
     """Give the content of docs/options.md."""
     option_names = [option.name for group in groups for option in group.options]
+    rules_by_option = rules_of_options(rules, option_names)
     blocks: list[str] = [PAGE_HEADER.strip(), *make_summary(groups, presets, option_names)]
     for group in groups:
         blocks.append(f"## {group.name}")
@@ -331,6 +411,9 @@ def make_page(groups: list[Group], presets: dict[str, str]) -> str:
         for option in group.options:
             blocks.extend((f"### {option.name}", f"`{option.type_name} {option.name}{option.parameters}`"))
             blocks.extend(link_option_names(block, option_names, option.name) for block in option.description)
+            if option.name in rules_by_option:
+                rule_items = (rule_markdown(rule, option_names, option.name) for rule in rules_by_option[option.name])
+                blocks.extend(("**Build rules:**", "\n".join(rule_items)))
             blocks.extend(preset_values(presets, option))
     return "\n\n".join(blocks) + "\n"
 
@@ -397,6 +480,7 @@ def build_pages() -> tuple[str, str, int, int]:
     """Give the content of the options page and of the presets page, and the numbers of options and presets."""
     presets = read_presets()
     groups = parse_doc(DOC_PATH.read_text(encoding="utf-8"))
+    rules = parse_rules(RULES_PATH.read_text(encoding="utf-8"))
     documented = {option.name for group in groups for option in group.options}
     check_every_option_documented(presets, documented)
     untracked = sorted(set(PRESETS_NOT_ON_PAGE) - presets.keys())
@@ -406,7 +490,7 @@ def build_pages() -> tuple[str, str, int, int]:
     presets_page = replace_preset_table(
         PRESETS_PAGE_PATH.read_text(encoding="utf-8"), make_preset_table(groups, presets)
     )
-    return make_page(groups, presets), presets_page, len(documented), len(presets) - len(PRESETS_NOT_ON_PAGE)
+    return make_page(groups, presets, rules), presets_page, len(documented), len(presets) - len(PRESETS_NOT_ON_PAGE)
 
 
 def main() -> int:

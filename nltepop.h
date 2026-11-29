@@ -21,9 +21,6 @@ inline MPI_shared_array<double> nltepops_allcells;
 inline MPI_shared_array<float> Te_prev_allcells;
 inline MPI_shared_array<double> solution_time_allcells;  // t_mid of the solution that the grid holds, or -1
 
-static_assert(!NLTE_TIME_DEPENDENT_FIRST_TIMESTEP.has_value() || *NLTE_TIME_DEPENDENT_FIRST_TIMESTEP >= 0,
-              "NLTE_TIME_DEPENDENT_FIRST_TIMESTEP must be zero or positive");
-
 // The timestep uses the time-dependent ionisation and thermal balance equations
 [[nodiscard]] constexpr auto timestep_is_time_dependent(const int nts) -> bool {
   return NLTE_TIME_DEPENDENT_FIRST_TIMESTEP.has_value() && nts >= *NLTE_TIME_DEPENDENT_FIRST_TIMESTEP;

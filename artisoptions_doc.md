@@ -20,17 +20,15 @@ constexpr bool UNIFORM_PELLET_ENERGIES;
 // - CONSTANT;
 // - LOGARITHMIC_THEN_CONSTANT, a hybrid scheme;
 // - CONSTANT_THEN_LOGARITHMIC, a hybrid scheme.
-// The hybrid schemes need TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS and TIMESTEP_SIZE_TRANSITION_TIME_DAYS. The number of
-// constant timesteps must be below the total number of timesteps, or the run stops.
+// The number of constant timesteps must be below the total number of timesteps, or the run stops.
 constexpr TimeStepSizeMethod TIMESTEP_SIZE_METHOD;
 
 // The maximum width of a constant timestep in days. The code divides the constant interval into equal timesteps of
-// at most this width. The hybrid schemes need a positive value. With the other schemes, a value gives a compile
-// error.
+// at most this width.
 constexpr std::optional<double> TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS;
 
 // The time of the change between the two schemes in days. The hybrid schemes need a value between tmin and tmax
-// of input.txt. With the other schemes, a value gives a compile error.
+// of input.txt.
 constexpr std::optional<double> TIMESTEP_SIZE_TRANSITION_TIME_DAYS;
 
 // --- Grid and composition ---
@@ -115,7 +113,6 @@ constexpr int NLEVELS_ADD_MISSING_COLLISIONAL_TRANSITIONS(int element_z, int ion
 // sublevels of a superlevel. With false, the T_e finder also calculates the ionisation rates of the ground
 // continua of the elements without NLTE levels again at each trial T_e. An element with FORCE_SAHA_ION_BALANCE
 // gets no such rate, because the Saha balance does not use it.
-// COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS needs the value false.
 constexpr bool LTEPOP_EXCITATION_USE_TJ;
 
 // Force the Saha ionisation balance of an element. The NLTE solver replaces the ground level row of each ion
@@ -177,7 +174,7 @@ constexpr bool NLTE_USE_GTH_SOLVER;
 // No value keeps the statistical equilibrium and the steady-state thermal balance for the whole run. With a
 // value, the ion populations of each NLTE element and the electron temperature of each cell with a thermal
 // balance get a backward Euler term from the previous grid update. The excitation inside each ion stays in
-// statistical equilibrium. A value must be zero or positive.
+// statistical equilibrium.
 //
 // The solver stores the ion populations as fractions of the element population and rebuilds the previous nne
 // from these fractions and the current element densities. The expansion and the radioactive decay then add no
@@ -217,7 +214,7 @@ constexpr bool STRICT_POPULATION_CHECKING;
 constexpr float STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL;
 
 // The same ratio above which the solver logs a warning. This value has an effect only with
-// STRICT_POPULATION_CHECKING. It must be 1 or more, and below STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL.
+// STRICT_POPULATION_CHECKING.
 constexpr float STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING;
 
 // After a failed NLTE solution of an element, remove the highest ion, or the lowest ion when the highest ion
@@ -303,7 +300,6 @@ constexpr bool USE_ION_BFHEATING_ESTIMATORS;
 //   1978, Stellar Atmospheres, 2nd ed., W. H. Freeman, San Francisco). The factor depends on T_e and on the
 //   populations, so the T_e solver calculates the heating coefficients at each trial T_e, and the grid update is
 //   slower. This value needs USE_LUT_PHOTOION false, because the photoionisation tables use the LTE factor at T_R.
-//   A static_assert checks this.
 constexpr bool BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR;
 
 // Write the heating and the cooling rate of each ion to the estimators file, in addition to the totals. A
@@ -324,7 +320,7 @@ constexpr bool USE_LUT_PHOTOION;
 // (Shingles et al. 2020, MNRAS, 492, 2029-2043, section 2.2, doi:10.1093/mnras/stz3412). The value is the first
 // timestep at which radfield() reads the fits of the bins, and it must be at or after the first NLTE timestep. The fit
 // of the whole spectrum stays the fallback for a bin without a fit. No value turns off the fits of the bins. A value
-// needs USE_LUT_PHOTOION false, because the tables assume a Planck function. A static_assert checks this.
+// needs USE_LUT_PHOTOION false, because the tables assume a Planck function.
 constexpr std::optional<int> MULTIBIN_RADFIELD_FIRST_TIMESTEP;
 
 // The number of bins, including the T_e superbin. This value has an effect only with a value of
@@ -341,12 +337,11 @@ constexpr double RADFIELDBINS_NU_MAX;
 // only with a value of MULTIBIN_RADFIELD_FIRST_TIMESTEP.
 constexpr double RADFIELDBINS_T_E_SUPERBIN_NU_MAX;
 
-// Store the Jb_lu estimators of the lines that radfield::init() selects. This needs RPKT_USE_BINNED_OPACITIES
-// false.
+// Store the Jb_lu estimators of the lines that radfield::init() selects.
 constexpr bool DETAILED_LINE_ESTIMATORS_ON;
 
 // Store the detailed bound-free rate estimators, and use them from this timestep on, inclusive. No value turns off the
-// detailed estimators. A value needs USE_LUT_PHOTOION false.
+// detailed estimators.
 constexpr std::optional<int> DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP;
 
 // Select the continua that the detailed bound-free estimators track. This function has an effect only with a
@@ -399,8 +394,7 @@ constexpr int NTEXCITATION_MAXNLEVELS_UPPER;
 constexpr int MAX_NT_EXCITATIONS_STORED;
 
 // Divide by the valence shell potential of the ion, instead of the potential of each shell, in the effective
-// ionisation potential and the ionisation rates. Not compatible with NT_MAX_AUGER_ELECTRONS above zero. This option
-// has an effect only with NT_SPENCERFANO.
+// ionisation potential and the ionisation rates. This option has an effect only with NT_SPENCERFANO.
 constexpr bool NT_USE_VALENCE_IONPOTENTIAL;
 
 // The maximum number of Auger electrons that one impact ionisation releases, from the shell probabilities.
@@ -443,12 +437,11 @@ constexpr GammaThermalisationScheme GAMMA_THERMALISATION_SCHEME;
 
 // Use the XCOM table for the gamma-ray photoelectric absorption instead of the Si and Fe power laws of
 // Ambwani & Sutherland 1988, ApJ, 325, 820-827, doi:10.1086/166052, eq. 2, after Veigele 1973, Atomic Data and
-// Nuclear Data Tables, 5, 51-111, doi:10.1016/S0092-640X(73)80015-4. This option needs the FREQUENCYDEPENDENT
-// GAMMA_THERMALISATION_SCHEME and no value of GAMMA_USE_KAPPA_GREY.
+// Nuclear Data Tables, 5, 51-111, doi:10.1016/S0092-640X(73)80015-4.
 constexpr bool GAMMA_USE_XCOM_PHOTOION;
 
 // Replace the frequency-dependent gamma-ray opacity with this grey opacity [cm^2/g]. No value keeps the
-// frequency-dependent opacity. A value needs the FREQUENCYDEPENDENT GAMMA_THERMALISATION_SCHEME.
+// frequency-dependent opacity.
 constexpr std::optional<double> GAMMA_USE_KAPPA_GREY;
 
 // Keep the escaped gamma-ray packets in the packet files, and write gamma_light_curve.out and gamma_spec.out.
@@ -467,11 +460,10 @@ constexpr double NU_MAX_R;
 // The option does not change a line scattering or a k-packet emission. Both functions give a mean cos(theta) of zero,
 // so the transport and the spectra and light curves averaged over all directions agree within the Monte Carlo noise.
 // The option changes the polarisation, and the spectra for each viewing angle of an aspherical model with much electron
-// scattering. A virtual packet and the new Stokes parameters of POL_ON use the dipole function, so VPKT_ON and POL_ON
-// need this option.
+// scattering.
 constexpr bool DIPOLE;
 
-// Track the Stokes parameters and write specpol.out, emissionpol.out, and absorptionpol.out. This needs DIPOLE.
+// Track the Stokes parameters and write specpol.out, emissionpol.out, and absorptionpol.out.
 constexpr bool POL_ON;
 
 // Use the full relativistic Doppler factor instead of the first-order 1 - n.v/c. The line resonance distance
@@ -525,26 +517,24 @@ constexpr bool SAMPLE_RPKT_EMISSION;
 
 // --- Virtual packets ---
 
-// Enable the virtual packets that vpkt.txt sets up. This needs POL_ON. A GPU build does not support this
-// option.
+// Enable the virtual packets that vpkt.txt sets up. A GPU build does not support this option.
 constexpr bool VPKT_ON;
 
 // Write a line to the file vpackets/vpackets_<rank>.out for each emission of a real packet in a thin cell whose
 // virtual packets escape in at least one observer direction of vpkt.txt. The line holds the arrival time, the
-// frequency, and the energy of the contribution to each direction. This needs VPKT_ON.
+// frequency, and the energy of the contribution to each direction.
 constexpr bool VPKT_WRITE_CONTRIBS;
 
 // --- Binned opacities ---
 
 // Use binned opacities instead of line-by-line opacities for the real packets in the cells that are not
-// thick. Not compatible with VPKT_ON. The bins span 60 to 40000 Angstroms in steps of 20 Angstroms (see
-// rpkt.h). A line outside this range adds to no bin, so the binned opacities give it no opacity.
+// thick. The bins span 60 to 40000 Angstroms in steps of 20 Angstroms (see rpkt.h). A line outside this range adds
+// to no bin, so the binned opacities give it no opacity.
 constexpr bool RPKT_USE_BINNED_OPACITIES;
 
 // Use binned opacities instead of line-by-line opacities for the virtual packets. Set BINNED_OPACITY_LINE_WEIGHT to
 // LINEBINNED with this option. With a different weight, sn3d writes a warning to the log. LINEBINNED needs an
-// RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY of zero or no value (see BINNED_OPACITY_LINE_WEIGHT). This needs
-// VPKT_ON.
+// RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY of zero or no value (see BINNED_OPACITY_LINE_WEIGHT).
 constexpr bool VPKT_USE_BINNED_OPACITIES;
 
 // The line weight in the binned opacity of each wavelength bin of RPKT_USE_BINNED_OPACITIES,
@@ -564,8 +554,8 @@ constexpr bool VPKT_USE_BINNED_OPACITIES;
 // tau > 1. LINEBINNEDCAPPED gives a smaller optical depth for a line with tau > LINE_BINNED_CAPPED_TAU_MAX.
 constexpr BinnedOpacityLineWeight BINNED_OPACITY_LINE_WEIGHT;
 
-// The maximum of the Sobolev optical depth tau of each line in the LINEBINNEDCAPPED weight, e.g. 1. It must be above
-// zero. This value has an effect only with LINEBINNEDCAPPED.
+// The maximum of the Sobolev optical depth tau of each line in the LINEBINNEDCAPPED weight, e.g. 1. This value has
+// an effect only with LINEBINNEDCAPPED.
 constexpr double LINE_BINNED_CAPPED_TAU_MAX;
 
 // --- Output files ---

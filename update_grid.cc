@@ -49,7 +49,6 @@ constexpr std::size_t ANDERSON_STATE_MAX_SIZE = 2 + ANDERSON_MAX_SIGNIFICANT_ION
 constexpr std::size_t ANDERSON_MAX_DEPTH = 6;
 using TeNneIonPopAccelerator = AndersonAccelerator<ANDERSON_STATE_MAX_SIZE, ANDERSON_MAX_DEPTH>;
 constexpr std::size_t ANDERSON_DEPTH = NLTE_TE_NNE_USE_ANDERSON_ACCEL ? TeNneIonPopAccelerator::max_depth : 0;
-static_assert(NLTE_TE_NNE_RELTOL > 0.);
 
 // A significant ion: an ion that holds at least NLTE_SIGNIFICANT_ION_FRACTION of the population of its
 // element, and whose element has an NLTE solution in this cell. The accelerator carries the population
