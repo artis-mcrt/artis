@@ -415,6 +415,19 @@ endef
 # every byte.
 ARTISOPTIONS_LINES_CMD := LC_ALL=C tr -d '\r' < artisoptions.h | LC_ALL=C sed -e '/^[[:space:]]*\/\//d' -e '/^[[:space:]]*\#/d' -e '/^[[:space:]]*$$/d'
 
+# the lines of the preset that differ from the git commit HEAD. The diff headers come before the first @@ line.
+# git diff gives no line for an untracked preset, so git ls-tree first finds the preset in HEAD.
+UNCOMMITTED_PRESET_EDITS_CMD := preset=$$(readlink artisoptions.h || echo artisoptions.h); \
+  if ! git rev-parse --verify --quiet HEAD > /dev/null; then \
+    echo 'unknown, because git cannot read a commit of the source folder'; \
+  elif [ -z "$$(git ls-tree --name-only HEAD -- "$$preset")" ]; then \
+    printf 'unknown, because git has no committed version of %s\n' "$$preset"; \
+  else \
+    edits=$$(git diff --no-color --no-ext-diff -U0 HEAD -- "$$preset" | LC_ALL=C tr -d '\r' | \
+      LC_ALL=C awk '/^@@/ { in_hunk = 1; next } in_hunk && /^[-+]/'); \
+    printf '%s\n' "$${edits:-none}"; \
+  fi
+
 $(shell mkdir -p $(BUILD_DIR))
 $(info build directory: $(BUILD_DIR))
 
@@ -426,6 +439,9 @@ $(shell { printf '\043include <string_view>\n'; \
   echo "$(version_cc)"; \
   printf 'extern const std::string_view ARTISOPTIONS_LINES = R"artisoptions\050\n'; \
   { $(ARTISOPTIONS_LINES_CMD); } 2> /dev/null; \
+  printf '\051artisoptions";\n'; \
+  printf 'extern const std::string_view UNCOMMITTED_PRESET_EDITS = R"artisoptions\050'; \
+  { $(UNCOMMITTED_PRESET_EDITS_CMD); } 2> /dev/null; \
   printf '\051artisoptions";\n'; } > $(VERSION_CC).tmp)
 
 ifneq ($(shell cmp -s $(VERSION_CC) $(VERSION_CC).tmp || echo differ),)

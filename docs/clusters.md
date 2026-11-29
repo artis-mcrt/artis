@@ -26,7 +26,7 @@ grep -E -m 2 'git (version|status):' job_from_ts*/output_0-0.txt
 ```
 
 A version that ends with `-dirty`, or a `git status` line that names files, says that the clone had changes outside
-the commits of git.
+the commits of git. The `uncommitted preset edits` lines of the same log give each changed line of the preset.
 
 ## Make the model folder
 
