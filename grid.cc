@@ -201,6 +201,20 @@ void allocate_nonemptymodelcells() {
         modelgrid_input[mgi].initial_radial_pos_squared_sum += get_cellradialposmeansquared(cellindex);
       }
       assert_always(get_rho_tmin(mgi) > 0);
+      if constexpr (FORCE_SPHERICAL_ESCAPE_SURFACE) {
+        // The Lorentz factor has no value at a position that moves at CLIGHT or faster. A packet cannot leave a
+        // cell that holds the point with the velocity CLIGHT_PROP times the packet direction.
+        const double fastest_corner_speed = get_cell_r_outer(cellindex, get_propgridtype()) / globals::tmin;
+        const double speed_limit = std::min(CLIGHT, CLIGHT_PROP);
+        if (fastest_corner_speed >= speed_limit) {
+          fatal_crash(
+              "propagation cell {} holds matter, and its fastest corner moves at {:.3f}c. The corner speed of such a "
+              "cell must be below {:.3f}c, so the grid is too coarse. Use more propagation cells per axis or a "
+              "smaller vmax. The cell counts come from {}.",
+              cellindex, fastest_corner_speed / CLIGHT, speed_limit / CLIGHT,
+              get_modelgridtype() == get_propgridtype() ? "model.txt" : "CUBOID_NCOORDGRID_X/Y/Z in artisoptions.h");
+        }
+      }
       // with direct mapping, a non-empty model cell has one propagation cell, or two with a mirror plane
       assert_always(get_modelgridtype() != get_propgridtype() ||
                     modelgrid_numpropcells[mgi] <= (model_mirror_z ? 2 : 1));

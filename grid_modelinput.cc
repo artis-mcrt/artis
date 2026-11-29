@@ -1463,8 +1463,9 @@ void read_ejecta_model() {
   printlnlog("npts_model: {}", get_npts_model());
   globals::rmax = globals::vmax * globals::tmin;
   printlnlog("vmax {:g} [cm/s] ({:.2f}c)", globals::vmax, globals::vmax / CLIGHT);
-  if (!(globals::vmax < CLIGHT)) {
-    fatal_crash("model.txt gives vmax = {:g} cm/s, but vmax must be below the speed of light", globals::vmax);
+  if (!(globals::vmax < std::min(CLIGHT, CLIGHT_PROP))) {
+    fatal_crash("model.txt gives vmax = {:g} cm/s, but vmax must be below {:.3f}c", globals::vmax,
+                std::min(CLIGHT, CLIGHT_PROP) / CLIGHT);
   }
   printlnlog("tmin {:g} [s] = {:.2f} [d]", globals::tmin, globals::tmin / DAY);
   printlnlog("rmax {:g} [cm] (at t=tmin)", globals::rmax);
