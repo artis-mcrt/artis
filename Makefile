@@ -415,17 +415,25 @@ endef
 # every byte.
 ARTISOPTIONS_LINES_CMD := LC_ALL=C tr -d '\r' < artisoptions.h | LC_ALL=C sed -e '/^[[:space:]]*\/\//d' -e '/^[[:space:]]*\#/d' -e '/^[[:space:]]*$$/d'
 
-# the lines of the preset that differ from the git commit HEAD. The diff headers come before the first @@ line.
-# git diff gives no line for an untracked preset, so git ls-tree first finds the preset in HEAD.
-UNCOMMITTED_PRESET_EDITS_CMD := preset=$$(readlink artisoptions.h || echo artisoptions.h); \
+# the lines of the preset that differ from the git commit HEAD, without the diff headers. diff reads the file, because
+# an index flag of git can hide an edit from git diff. A change of only the line ends gives the text none.
+UNCOMMITTED_PRESET_EDITS_CMD := preset=$$(readlink -f artisoptions.h || readlink artisoptions.h || echo artisoptions.h); \
+  committed_name=$$(git ls-tree --full-name --name-only HEAD -- "$$preset"); \
   if ! git rev-parse --verify --quiet HEAD > /dev/null; then \
     echo 'unknown, because git cannot read a commit of the source folder'; \
-  elif [ -z "$$(git ls-tree --name-only HEAD -- "$$preset")" ]; then \
+  elif [ -z "$$committed_name" ]; then \
     printf 'unknown, because git has no committed version of %s\n' "$$preset"; \
+  elif ! committed_text=$$(git cat-file blob "HEAD:$$committed_name"); then \
+    echo 'unknown, because git cannot read the committed version of the preset'; \
+  elif [ "$$(LC_ALL=C tr -d '\r' < "$$preset")" = "$$committed_text" ]; then \
+    echo none; \
   else \
-    edits=$$(git diff --no-color --no-ext-diff -U0 HEAD -- "$$preset" | LC_ALL=C tr -d '\r' | \
-      LC_ALL=C awk '/^@@/ { in_hunk = 1; next } in_hunk && /^[-+]/'); \
-    printf '%s\n' "$${edits:-none}"; \
+    edits=$$(printf '%s\n' "$$committed_text" | diff -U0 - "$$preset"); \
+    if [ $$? -eq 1 ]; then \
+      printf '%s\n' "$$edits" | LC_ALL=C tr -d '\r' | LC_ALL=C sed -e 1,2d -e '/^@@/d'; \
+    else \
+      echo 'unknown, because diff cannot compare the preset with its committed version'; \
+    fi; \
   fi
 
 $(shell mkdir -p $(BUILD_DIR))
@@ -435,6 +443,8 @@ $(info build directory: $(BUILD_DIR))
 # the same, and this generated file holds the definitions. Only this small file compiles again,
 # and not sn3d.cc and exspec.cc. The file is in the build folder, because it holds the options of that folder.
 VERSION_CC := $(BUILD_DIR)/version.cc
+# the process ID of make keeps the files of two makes at the same time apart
+VERSION_CC_TMP := $(VERSION_CC).$(shell echo $$PPID).tmp
 $(shell { printf '\043include <string_view>\n'; \
   echo "$(version_cc)"; \
   printf 'extern const std::string_view ARTISOPTIONS_LINES = R"artisoptions\050\n'; \
@@ -442,13 +452,13 @@ $(shell { printf '\043include <string_view>\n'; \
   printf '\051artisoptions";\n'; \
   printf 'extern const std::string_view UNCOMMITTED_PRESET_EDITS = R"artisoptions\050'; \
   { $(UNCOMMITTED_PRESET_EDITS_CMD); } 2> /dev/null; \
-  printf '\051artisoptions";\n'; } > $(VERSION_CC).tmp)
+  printf '\051artisoptions";\n'; } > $(VERSION_CC_TMP))
 
-ifneq ($(shell cmp -s $(VERSION_CC) $(VERSION_CC).tmp || echo differ),)
+ifneq ($(shell cmp -s $(VERSION_CC) $(VERSION_CC_TMP) || echo differ),)
   $(info updating $(VERSION_CC))
-  $(shell mv $(VERSION_CC).tmp $(VERSION_CC))
+  $(shell mv $(VERSION_CC_TMP) $(VERSION_CC))
 else
-  $(shell rm $(VERSION_CC).tmp)
+  $(shell rm $(VERSION_CC_TMP))
 endif
 
 # the sources of all three programs, without the generated version.cc. sn3d.cc, exspec.cc, and unittests.cc
