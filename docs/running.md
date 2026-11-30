@@ -31,7 +31,10 @@ version is the version of the preset in the git commit of the build. The text af
 - `-` and a line of the committed version;
 - `+` and a line of the preset that the build used;
 - `none` if the build used the committed version;
-- `unknown` and the reason, e.g. that git does not track the preset.
+- `unknown` and the reason, e.g. that the source folder is not a git checkout.
+
+If git does not track the file that `artisoptions.h` points to, e.g. the options of a test in `tests/`, the first line
+names the committed preset with the fewest different lines. The other lines then compare the file with that preset.
 
 Record the git version, the preset, and these lines with the results.
 

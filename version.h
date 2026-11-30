@@ -18,7 +18,8 @@ extern const char* const COMPILER_VERSION_LINE;
 extern const char* const COMPILE_FLAGS;
 // the lines of artisoptions.h, separated by newlines
 extern const std::string_view ARTISOPTIONS_LINES;
-// the lines of the preset that differ from the git commit, "none", or "unknown" and the reason
+// the lines of the preset that differ from the git commit or from the closest committed preset, "none", or "unknown"
+// and the reason
 extern const std::string_view UNCOMMITTED_PRESET_EDITS;
 
 #endif  // VERSION_H

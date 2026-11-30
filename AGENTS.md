@@ -189,7 +189,8 @@ Points that surprise a new agent:
 - The Makefile writes `version.cc` into the build folder from the git metadata,
   from `artisoptions.h` and its symlink target, and from the compiler, but only
   when the content changes. The file also holds the lines of the symlink target
-  that differ from the git commit HEAD. `sn3d` and
+  that differ from the git commit HEAD, or from the closest committed preset
+  for an untracked target. `sn3d` and
   `exspec` log these strings. `version.h` is a tracked file that declares the
   strings. Keep the definitions in `version.cc`.
   The git metadata changes at almost every git operation, so a definition in
