@@ -417,32 +417,26 @@ ARTISOPTIONS_LINES_CMD := LC_ALL=C tr -d '\r' < artisoptions.h | LC_ALL=C sed -e
 
 # the lines of the preset that differ from the git commit HEAD, without the diff headers. diff reads the file, because
 # an index flag of git can hide an edit from git diff. A change of only the line ends gives the text none. If git does
-# not track the file, e.g. the copied options of a test, the comparison uses the committed preset with the fewest
-# different lines.
+# not track the file, a symlink artisoptions_base.h next to it can name the committed preset of the comparison. The
+# copypreset function of tests/setupfuncs.sh makes this symlink for the options of each test.
 UNCOMMITTED_PRESET_EDITS_CMD := preset=$$(readlink -f artisoptions.h || readlink artisoptions.h || echo artisoptions.h); \
   preset_without_cr="$(BUILD_DIR)/preset_without_cr_$$$$.h"; \
   committed_name=$$(git ls-tree --full-name --name-only HEAD -- "$$preset"); \
+  base_link="$$(dirname "$$preset")/artisoptions_base.h"; \
   if ! git rev-parse --verify --quiet HEAD > /dev/null; then \
     echo 'unknown, because git cannot read a commit of the source folder'; \
   elif ! LC_ALL=C tr -d '\r' < "$$preset" > "$$preset_without_cr"; then \
     echo 'unknown, because make cannot read artisoptions.h'; \
   else \
-    if [ -z "$$committed_name" ]; then \
-      fewest_different_lines=; \
-      for name in $$(git ls-tree --name-only HEAD | grep '^artisoptions_.*\.h$$'); do \
-        different_lines=$$(git cat-file blob "HEAD:./$$name" | diff - "$$preset_without_cr" | grep -c '^[<>]'); \
-        if [ -z "$$fewest_different_lines" ] || [ "$$different_lines" -lt "$$fewest_different_lines" ]; then \
-          committed_name=./$$name; \
-          fewest_different_lines=$$different_lines; \
-        fi; \
-      done; \
+    if [ -z "$$committed_name" ] && [ -L "$$base_link" ] && base_preset=$$(readlink -f "$$base_link"); then \
+      committed_name=$$(git ls-tree --full-name --name-only HEAD -- "$$base_preset"); \
       if [ -n "$$committed_name" ]; then \
-        printf 'git has no committed version of %s, so the lines compare it with the closest committed preset %s\n' \
-          "$${preset\#"$$(pwd -P)/"}" "$${committed_name\#./}"; \
+        printf 'git has no committed version of %s, so the lines compare it with its base preset %s\n' \
+          "$${preset\#"$$(pwd -P)/"}" "$$committed_name"; \
       fi; \
     fi; \
     if [ -z "$$committed_name" ]; then \
-      printf 'unknown, because git has no committed version of %s\n' "$$preset"; \
+      printf 'unknown, because git has no committed version of %s\n' "$${preset\#"$$(pwd -P)/"}"; \
     elif ! committed_text=$$(git cat-file blob "HEAD:$$committed_name"); then \
       echo 'unknown, because git cannot read the committed version of the preset'; \
     elif [ "$$(cat "$$preset_without_cr")" = "$$committed_text" ]; then \

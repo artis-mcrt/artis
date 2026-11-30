@@ -139,10 +139,11 @@ The setup script does these steps:
 2. It makes the model folder `tests/<name>_testrun`.
 3. In the model folder, it extracts the archive and copies the input files.
 4. It makes the symlink `artis` to the repository folder. `sn3d` finds the files of `data/` through this symlink.
-5. It copies a preset from `artis/` to `artisoptions.h`.
+5. It copies a preset from `artis/` to `artisoptions.h` with `copypreset`. The function also makes the symlink
+   `artisoptions_base.h` to the preset, so the log can compare the options with the committed preset.
 6. It changes some options with `setoption`.
 
-`tests/setupfuncs.sh` holds `getatomicdata` and `setoption`. The setup script of a variant first copies the input
+`tests/setupfuncs.sh` holds `getatomicdata`, `copypreset`, and `setoption`. The setup script of a variant first copies the input
 folder of the other test. Then it copies its own input folder with `rsync --ignore-times`. The input folder must hold
 at least one file. Git keeps no empty folder.
 

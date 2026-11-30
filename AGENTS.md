@@ -189,8 +189,8 @@ Points that surprise a new agent:
 - The Makefile writes `version.cc` into the build folder from the git metadata,
   from `artisoptions.h` and its symlink target, and from the compiler, but only
   when the content changes. The file also holds the lines of the symlink target
-  that differ from the git commit HEAD, or from the closest committed preset
-  for an untracked target. `sn3d` and
+  that differ from the git commit HEAD, or from the preset that the symlink
+  `artisoptions_base.h` next to an untracked target names. `sn3d` and
   `exspec` log these strings. `version.h` is a tracked file that declares the
   strings. Keep the definitions in `version.cc`.
   The git metadata changes at almost every git operation, so a definition in
@@ -229,8 +229,9 @@ error status. To run only one step, give its name as the second argument.
 `tests/runtest.sh --list` prints the names of the tests.
 
 - `setup` removes the model folder `tests/<testname>_testrun` and runs
-  `tests/setup_<testname>.sh`. That script copies a preset and then changes
-  some option values with `setoption` from `tests/setupfuncs.sh`.
+  `tests/setup_<testname>.sh`. That script copies a preset with `copypreset`,
+  which also links `artisoptions_base.h` to the preset. Then it changes some
+  option values with `setoption`. Both functions are in `tests/setupfuncs.sh`.
 - `build` moves your `artisoptions.h` aside and makes a symlink to the options
   of the model folder. It builds with the make options of CI and copies `sn3d`
   and `exspec` into the model folder. Then it moves your `artisoptions.h` back.

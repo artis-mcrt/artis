@@ -11,6 +11,15 @@ getatomicdata() {
     fi
 }
 
+# Copy the preset $1 from artis/ to artisoptions.h, and link artisoptions_base.h to the preset. The Makefile compares
+# the copy with the committed version of that preset for the "uncommitted preset edits" lines of the log.
+copypreset() {
+    if ! cp "artis/$1" artisoptions.h || ! ln -sf "artis/$1" artisoptions_base.h; then
+        echo "[error] copypreset could not copy and link artis/$1" >&2
+        exit 1
+    fi
+}
+
 # Set the option $1 of artisoptions.h to $2. For a value option, $2 is the new value, e.g. 'true' or '1e5', and the
 # option keeps its C++ type. For a function option, $2 is the new body with its braces, on one line or on more lines.
 # The option name finds the statement. The statement must start with "constexpr" and have the name on its first line.
