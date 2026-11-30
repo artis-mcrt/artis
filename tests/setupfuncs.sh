@@ -11,11 +11,12 @@ getatomicdata() {
     fi
 }
 
-# Copy the preset $1 from artis/ to artisoptions.h, and link artisoptions_base.h to the preset. The Makefile compares
-# the copy with the committed version of that preset for the "uncommitted preset edits" lines of the log.
+# Copy the preset $1 from artis/ to artisoptions.h, and make the symlink artisoptions_base.h to the preset. The
+# Makefile compares the copy with the committed version of that preset for the "uncommitted preset edits" lines of the
+# log. "ln -sf" gives "Invalid cross-device link" on an NFS folder, so the function removes the symlink first.
 copypreset() {
-    if ! cp "artis/$1" artisoptions.h || ! ln -sf "artis/$1" artisoptions_base.h; then
-        echo "[error] copypreset could not copy and link artis/$1" >&2
+    if ! cp "artis/$1" artisoptions.h || ! rm -f artisoptions_base.h || ! ln -s "artis/$1" artisoptions_base.h; then
+        echo "[error] copypreset could not copy artis/$1 or make the symlink artisoptions_base.h" >&2
         exit 1
     fi
 }

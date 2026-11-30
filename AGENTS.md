@@ -230,8 +230,9 @@ error status. To run only one step, give its name as the second argument.
 
 - `setup` removes the model folder `tests/<testname>_testrun` and runs
   `tests/setup_<testname>.sh`. That script copies a preset with `copypreset`,
-  which also links `artisoptions_base.h` to the preset. Then it changes some
-  option values with `setoption`. Both functions are in `tests/setupfuncs.sh`.
+  which also makes the symlink `artisoptions_base.h` to the preset. Then it
+  changes some option values with `setoption`. Both functions are in
+  `tests/setupfuncs.sh`.
 - `build` moves your `artisoptions.h` aside and makes a symlink to the options
   of the model folder. It builds with the make options of CI and copies `sn3d`
   and `exspec` into the model folder. Then it moves your `artisoptions.h` back.

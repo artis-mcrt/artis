@@ -187,7 +187,7 @@ jobs:
             - name: Compile all remaining option files
               if: matrix.compiler.extrabuilds
               run: |
-                  for file in $(find . -name "artisoptions_*.h" ! -name "artisoptions_classic.h" ! -name "artisoptions_nltenebular.h"); do
+                  for file in $(find . -maxdepth 1 -name "artisoptions_*.h" ! -name "artisoptions_classic.h" ! -name "artisoptions_nltenebular.h"); do
                       ln -sfv "$file" artisoptions.h
                       make OPTIMIZE=${{ matrix.compiler.presetoptimize }} -j$(nproc) sn3d
                   done
@@ -265,7 +265,7 @@ jobs:
 
             - name: LLVM Clang Compile all remaining option files
               run: |
-                  for file in $(find . -name "artisoptions_*.h" ! -name "artisoptions_classic.h" ! -name "artisoptions_nltenebular.h"); do
+                  for file in $(find . -maxdepth 1 -name "artisoptions_*.h" ! -name "artisoptions_classic.h" ! -name "artisoptions_nltenebular.h"); do
                       ln -sfv "$file" artisoptions.h
                       make OPTIMIZE=OFF -j$(nproc) sn3d
                   done

@@ -420,29 +420,37 @@ ARTISOPTIONS_LINES_CMD := LC_ALL=C tr -d '\r' < artisoptions.h | LC_ALL=C sed -e
 # not track the file, a symlink artisoptions_base.h next to it can name the committed preset of the comparison. The
 # copypreset function of tests/setupfuncs.sh makes this symlink for the options of each test.
 UNCOMMITTED_PRESET_EDITS_CMD := preset=$$(readlink -f artisoptions.h || readlink artisoptions.h || echo artisoptions.h); \
-  preset_without_cr="$(BUILD_DIR)/preset_without_cr_$$$$.h"; \
-  committed_name=$$(git ls-tree --full-name --name-only HEAD -- "$$preset"); \
+  preset_shown=$${preset\#"$$(pwd -P)/"}; \
+  preset_without_carriage_returns="$(BUILD_DIR)/preset_without_carriage_returns_$$$$.h"; \
+  committed_name=$$(git -c core.quotePath=false ls-tree --full-name --name-only HEAD -- "$$preset"); \
   base_link="$$(dirname "$$preset")/artisoptions_base.h"; \
   if ! git rev-parse --verify --quiet HEAD > /dev/null; then \
     echo 'unknown, because git cannot read a commit of the source folder'; \
-  elif ! LC_ALL=C tr -d '\r' < "$$preset" > "$$preset_without_cr"; then \
+  elif ! preset_text=$$(LC_ALL=C tr -d '\r' < "$$preset"); then \
     echo 'unknown, because make cannot read artisoptions.h'; \
   else \
-    if [ -z "$$committed_name" ] && [ -L "$$base_link" ] && base_preset=$$(readlink -f "$$base_link"); then \
-      committed_name=$$(git ls-tree --full-name --name-only HEAD -- "$$base_preset"); \
+    if [ -n "$$committed_name" ] && [ "$$(readlink artisoptions.h | sed 's|^\./||')" != "$$committed_name" ]; then \
+      printf 'the lines compare the committed version of %s\n' "$$committed_name"; \
+    elif [ -z "$$committed_name" ] && [ -L "$$base_link" ] && base_preset=$$(readlink -f "$$base_link") && \
+        [ -f "$$base_preset" ]; then \
+      committed_name=$$(git -c core.quotePath=false ls-tree --full-name --name-only HEAD -- "$$base_preset"); \
       if [ -n "$$committed_name" ]; then \
         printf 'git has no committed version of %s, so the lines compare it with its base preset %s\n' \
-          "$${preset\#"$$(pwd -P)/"}" "$$committed_name"; \
+          "$$preset_shown" "$$committed_name"; \
       fi; \
     fi; \
-    if [ -z "$$committed_name" ]; then \
-      printf 'unknown, because git has no committed version of %s\n' "$${preset\#"$$(pwd -P)/"}"; \
+    if [ -z "$$committed_name" ] && [ -L "$$base_link" ]; then \
+      printf 'unknown, because git has no committed version of %s or of the target of artisoptions_base.h\n' \
+        "$$preset_shown"; \
+    elif [ -z "$$committed_name" ]; then \
+      printf 'unknown, because git has no committed version of %s\n' "$$preset_shown"; \
     elif ! committed_text=$$(git cat-file blob "HEAD:$$committed_name"); then \
       echo 'unknown, because git cannot read the committed version of the preset'; \
-    elif [ "$$(cat "$$preset_without_cr")" = "$$committed_text" ]; then \
+    elif [ "$$preset_text" = "$$committed_text" ]; then \
       echo none; \
     else \
-      edits=$$(printf '%s\n' "$$committed_text" | diff -U0 - "$$preset_without_cr"); \
+      printf '%s\n' "$$preset_text" > "$$preset_without_carriage_returns"; \
+      edits=$$(printf '%s\n' "$$committed_text" | LC_ALL=C diff -U0 - "$$preset_without_carriage_returns"); \
       if [ $$? -eq 1 ]; then \
         printf '%s\n' "$$edits" | LC_ALL=C sed -e 1,2d -e '/^@@/d'; \
       else \
@@ -450,7 +458,7 @@ UNCOMMITTED_PRESET_EDITS_CMD := preset=$$(readlink -f artisoptions.h || readlink
       fi; \
     fi; \
   fi; \
-  rm -f "$$preset_without_cr"
+  rm -f "$$preset_without_carriage_returns"
 
 $(shell mkdir -p $(BUILD_DIR))
 $(info build directory: $(BUILD_DIR))

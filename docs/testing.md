@@ -143,9 +143,15 @@ The setup script does these steps:
    `artisoptions_base.h` to the preset, so the log can compare the options with the committed preset.
 6. It changes some options with `setoption`.
 
-`tests/setupfuncs.sh` holds `getatomicdata`, `copypreset`, and `setoption`. The setup script of a variant first copies the input
-folder of the other test. Then it copies its own input folder with `rsync --ignore-times`. The input folder must hold
-at least one file. Git keeps no empty folder.
+`tests/setupfuncs.sh` holds these functions of the setup scripts:
+
+- `getatomicdata` gets an atomic data archive;
+- `copypreset` copies a preset and makes the symlink `artisoptions_base.h`;
+- `setoption` changes the value of an option in `artisoptions.h`;
+- `setnlevelsmax` sets the maximum number of levels of each ion in `compositiondata.txt`.
+
+The setup script of a variant first copies the input folder of the other test. Then it copies its own input folder
+with `rsync --ignore-times`. The input folder must hold at least one file. Git keeps no empty folder.
 
 `ci.yml` keeps each archive in a cache. Each cache step selects the tests with an `if` condition on their names. The
 step of `atomicdata_feconi.tar.xz` takes each name that the other steps do not select. Make sure that these conditions
