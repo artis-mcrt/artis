@@ -535,7 +535,7 @@ The estimate is change * rho / (1 - rho), where rho is the ratio of the last two
 
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
-- `NLTE_TE_NNE_RELTOL > 0.`
+- `NLTE_TE_NNE_RELTOL > 0.`: NLTE_TE_NNE_RELTOL must be above zero.
 
 **Preset values:** classic `0.04`, kilonova_lte `0.01`, nltenebular `0.04`, nltephotospheric `0.04`
 
@@ -766,7 +766,7 @@ The frequency range of the regular bins [Hz], e.g. CLIGHT / (lambda[Angstrom] * 
 
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
-- `RADFIELDBINS_T_E_SUPERBIN_NU_MAX >= RADFIELDBINS_NU_MAX`: The T_e superbin upper boundary must be greater than or equal to the upper boundary of the other bins.
+- `RADFIELDBINS_T_E_SUPERBIN_NU_MAX > RADFIELDBINS_NU_MAX`: [RADFIELDBINS_T_E_SUPERBIN_NU_MAX](#radfieldbins_t_e_superbin_nu_max) must be above RADFIELDBINS_NU_MAX.
 
 **Every preset:** `(CLIGHT / 1085e-8)`
 
@@ -778,7 +778,7 @@ The upper frequency of the T_e superbin, the last bin above [RADFIELDBINS_NU_MAX
 
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
-- `RADFIELDBINS_T_E_SUPERBIN_NU_MAX >= RADFIELDBINS_NU_MAX`: The T_e superbin upper boundary must be greater than or equal to the upper boundary of the other bins.
+- `RADFIELDBINS_T_E_SUPERBIN_NU_MAX > RADFIELDBINS_NU_MAX`: RADFIELDBINS_T_E_SUPERBIN_NU_MAX must be above [RADFIELDBINS_NU_MAX](#radfieldbins_nu_max).
 
 **Every preset:** `(CLIGHT / 10e-8)`
 
@@ -786,11 +786,11 @@ The upper frequency of the T_e superbin, the last bin above [RADFIELDBINS_NU_MAX
 
 `bool DETAILED_LINE_ESTIMATORS_ON`
 
-Store the Jb_lu estimators of the lines that radfield::init() selects. This needs [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities) false.
+Store the Jb_lu estimators of the lines that radfield::init() selects.
 
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
-- `!DETAILED_LINE_ESTIMATORS_ON || !RPKT_USE_BINNED_OPACITIES`: DETAILED_LINE_ESTIMATORS_ON needs line-by-line r-packets.
+- `!DETAILED_LINE_ESTIMATORS_ON || !RPKT_USE_BINNED_OPACITIES`: DETAILED_LINE_ESTIMATORS_ON needs [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities) false.
 
 **Every preset:** `false`
 
@@ -897,11 +897,11 @@ The number of stored non-thermal excitation rates. The solver keeps the transiti
 
 `bool NT_USE_VALENCE_IONPOTENTIAL`
 
-Divide by the valence shell potential of the ion, instead of the potential of each shell, in the effective ionisation potential and the ionisation rates. Not compatible with [NT_MAX_AUGER_ELECTRONS](#nt_max_auger_electrons) above zero. This option has an effect only with NT_SPENCERFANO.
+Divide by the valence shell potential of the ion, instead of the potential of each shell, in the effective ionisation potential and the ionisation rates. This option has an effect only with NT_SPENCERFANO.
 
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
-- `NT_MAX_AUGER_ELECTRONS == 0 || !NT_USE_VALENCE_IONPOTENTIAL`: Overriding the shell potential with the valence potential is not compatible with including Auger electrons, because the shell potential is used to calculate the energy of Auger electrons.
+- `NT_MAX_AUGER_ELECTRONS == 0 || !NT_USE_VALENCE_IONPOTENTIAL`: NT_USE_VALENCE_IONPOTENTIAL needs [NT_MAX_AUGER_ELECTRONS](#nt_max_auger_electrons) = 0, because the code calculates the energy of an Auger electron from the shell potential.
 
 **Every preset:** `false`
 
@@ -913,7 +913,7 @@ The maximum number of Auger electrons that one impact ionisation releases, from 
 
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
-- `NT_MAX_AUGER_ELECTRONS == 0 || !NT_USE_VALENCE_IONPOTENTIAL`: Overriding the shell potential with the valence potential is not compatible with including Auger electrons, because the shell potential is used to calculate the energy of Auger electrons.
+- `NT_MAX_AUGER_ELECTRONS == 0 || !NT_USE_VALENCE_IONPOTENTIAL`: [NT_USE_VALENCE_IONPOTENTIAL](#nt_use_valence_ionpotential) needs NT_MAX_AUGER_ELECTRONS = 0, because the code calculates the energy of an Auger electron from the shell potential.
 
 **Every preset:** `2`
 
@@ -994,7 +994,7 @@ Use the XCOM table for the gamma-ray photoelectric absorption instead of the Si 
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
 - `GAMMA_THERMALISATION_SCHEME == GammaThermalisationScheme::FREQUENCYDEPENDENT || (!GAMMA_USE_KAPPA_GREY.has_value() && !GAMMA_USE_XCOM_PHOTOION)`: [GAMMA_USE_KAPPA_GREY](#gamma_use_kappa_grey) and GAMMA_USE_XCOM_PHOTOION need the FREQUENCYDEPENDENT [GAMMA_THERMALISATION_SCHEME](#gamma_thermalisation_scheme).
-- `!GAMMA_USE_XCOM_PHOTOION || !GAMMA_USE_KAPPA_GREY.has_value()`: GAMMA_USE_XCOM_PHOTOION does nothing with a value of [GAMMA_USE_KAPPA_GREY](#gamma_use_kappa_grey).
+- `!GAMMA_USE_XCOM_PHOTOION || !GAMMA_USE_KAPPA_GREY.has_value()`: GAMMA_USE_XCOM_PHOTOION needs no value of [GAMMA_USE_KAPPA_GREY](#gamma_use_kappa_grey).
 
 **Every preset:** `false`
 
@@ -1007,7 +1007,7 @@ Replace the frequency-dependent gamma-ray opacity with this grey opacity [cm^2/g
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
 - `GAMMA_THERMALISATION_SCHEME == GammaThermalisationScheme::FREQUENCYDEPENDENT || (!GAMMA_USE_KAPPA_GREY.has_value() && !GAMMA_USE_XCOM_PHOTOION)`: GAMMA_USE_KAPPA_GREY and [GAMMA_USE_XCOM_PHOTOION](#gamma_use_xcom_photoion) need the FREQUENCYDEPENDENT [GAMMA_THERMALISATION_SCHEME](#gamma_thermalisation_scheme).
-- `!GAMMA_USE_XCOM_PHOTOION || !GAMMA_USE_KAPPA_GREY.has_value()`: [GAMMA_USE_XCOM_PHOTOION](#gamma_use_xcom_photoion) does nothing with a value of GAMMA_USE_KAPPA_GREY.
+- `!GAMMA_USE_XCOM_PHOTOION || !GAMMA_USE_KAPPA_GREY.has_value()`: [GAMMA_USE_XCOM_PHOTOION](#gamma_use_xcom_photoion) needs no value of GAMMA_USE_KAPPA_GREY.
 
 **Every preset:** no value
 
@@ -1061,7 +1061,7 @@ Track the Stokes parameters and write specpol.out, emissionpol.out, and absorpti
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
 - `!POL_ON || DIPOLE`: [DIPOLE](#dipole) must be true if POL_ON is true, because the Stokes parameters of an electron scattering use the dipole phase function.
-- `!VPKT_ON || POL_ON`: POL_ON must be true if [VPKT_ON](#vpkt_on) is true because vpkt needs stokes parameters to be tracked.
+- `!VPKT_ON || POL_ON`: POL_ON must be true if [VPKT_ON](#vpkt_on) is true, because the virtual packets need the Stokes parameters.
 
 **Preset values:** classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false`
 
@@ -1096,8 +1096,9 @@ The thermal balance has no term for this line thermalisation, so a nonzero P nee
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
 - `!COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS || (COLLISIONAL_HEATING_FROM_LEVELPOPS && !LTEPOP_EXCITATION_USE_TJ && !RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value())`: [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops) needs [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops) true, [LTEPOP_EXCITATION_USE_TJ](#ltepop_excitation_use_tj) false, and no value of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.
-- `!RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value() || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() >= 0.`: RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY must be >= 0. if set.
-- `!RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value() || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() <= 1.`: RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY must \<= 1.0 if set.
+- `!RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value() || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() >= 0.`: A value of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY must be zero or more.
+- `!RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value() || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() <= 1.`: A value of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY must be 1 or less.
+- `BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION || RPKT_USE_BINNED_OPACITIES || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value_or(0.F) == 0.F`: LINEBINNEDCAPPED and LINEBINNED with a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY need [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities).
 
 **Every preset:** no value
 
@@ -1145,10 +1146,10 @@ Enable the virtual packets that vpkt.txt sets up. A GPU build does not support t
 
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
-- `!VPKT_ON || POL_ON`: [POL_ON](#pol_on) must be true if VPKT_ON is true because vpkt needs stokes parameters to be tracked.
+- `!VPKT_ON || POL_ON`: [POL_ON](#pol_on) must be true if VPKT_ON is true, because the virtual packets need the Stokes parameters.
 - `!VPKT_ON || DIPOLE`: [DIPOLE](#dipole) must be true if VPKT_ON is true, because a virtual packet uses the dipole phase function.
-- `!VPKT_WRITE_CONTRIBS || VPKT_ON`: [VPKT_WRITE_CONTRIBS](#vpkt_write_contribs) does nothing without VPKT_ON.
-- `!VPKT_USE_BINNED_OPACITIES || VPKT_ON`: [VPKT_USE_BINNED_OPACITIES](#vpkt_use_binned_opacities) does nothing without VPKT_ON.
+- `!VPKT_WRITE_CONTRIBS || VPKT_ON`: [VPKT_WRITE_CONTRIBS](#vpkt_write_contribs) needs VPKT_ON.
+- `!VPKT_USE_BINNED_OPACITIES || VPKT_ON`: [VPKT_USE_BINNED_OPACITIES](#vpkt_use_binned_opacities) needs VPKT_ON.
 - `!RPKT_USE_BINNED_OPACITIES || !VPKT_ON`: [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities) is not compatible with VPKT_ON.
 
 **Every preset:** `false`
@@ -1161,7 +1162,7 @@ Write a line to the file vpackets/vpackets_\<rank>.out for each emission of a re
 
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
-- `!VPKT_WRITE_CONTRIBS || VPKT_ON`: VPKT_WRITE_CONTRIBS does nothing without [VPKT_ON](#vpkt_on).
+- `!VPKT_WRITE_CONTRIBS || VPKT_ON`: VPKT_WRITE_CONTRIBS needs [VPKT_ON](#vpkt_on).
 
 **Every preset:** `false`
 
@@ -1175,8 +1176,9 @@ Use binned opacities instead of line-by-line opacities for the real packets in t
 
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
-- `!DETAILED_LINE_ESTIMATORS_ON || !RPKT_USE_BINNED_OPACITIES`: [DETAILED_LINE_ESTIMATORS_ON](#detailed_line_estimators_on) needs line-by-line r-packets.
+- `!DETAILED_LINE_ESTIMATORS_ON || !RPKT_USE_BINNED_OPACITIES`: [DETAILED_LINE_ESTIMATORS_ON](#detailed_line_estimators_on) needs RPKT_USE_BINNED_OPACITIES false.
 - `!RPKT_USE_BINNED_OPACITIES || !VPKT_ON`: RPKT_USE_BINNED_OPACITIES is not compatible with [VPKT_ON](#vpkt_on).
+- `BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION || RPKT_USE_BINNED_OPACITIES || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value_or(0.F) == 0.F`: LINEBINNEDCAPPED and LINEBINNED with a nonzero [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability) need RPKT_USE_BINNED_OPACITIES.
 
 **Every preset:** `false`
 
@@ -1188,7 +1190,7 @@ Use binned opacities instead of line-by-line opacities for the virtual packets. 
 
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
-- `!VPKT_USE_BINNED_OPACITIES || VPKT_ON`: VPKT_USE_BINNED_OPACITIES does nothing without [VPKT_ON](#vpkt_on).
+- `!VPKT_USE_BINNED_OPACITIES || VPKT_ON`: VPKT_USE_BINNED_OPACITIES needs [VPKT_ON](#vpkt_on).
 
 **Every preset:** `false`
 
@@ -1208,6 +1210,10 @@ With a nonzero [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_the
 
 For the virtual packets, LINEBINNED gives nearly the line-by-line optical depth of a bin that the packet fully crosses. EXPANSION gives a smaller optical depth for every line, and the largest difference for a line with tau > 1. LINEBINNEDCAPPED gives a smaller optical depth for a line with tau > [LINE_BINNED_CAPPED_TAU_MAX](#line_binned_capped_tau_max).
 
+**Build rules:** the build stops with an error when the condition of a rule is false.
+
+- `BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION || RPKT_USE_BINNED_OPACITIES || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value_or(0.F) == 0.F`: LINEBINNEDCAPPED and LINEBINNED with a nonzero [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability) need [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities).
+
 **Every preset:** `BinnedOpacityLineWeight::EXPANSION`
 
 ### LINE_BINNED_CAPPED_TAU_MAX
@@ -1218,7 +1224,7 @@ The maximum of the Sobolev optical depth tau of each line in the LINEBINNEDCAPPE
 
 **Build rules:** the build stops with an error when the condition of a rule is false.
 
-- `LINE_BINNED_CAPPED_TAU_MAX > 0.`: LINE_BINNED_CAPPED_TAU_MAX must be > 0.
+- `LINE_BINNED_CAPPED_TAU_MAX > 0.`: LINE_BINNED_CAPPED_TAU_MAX must be above zero.
 
 **Every preset:** `1.`
 

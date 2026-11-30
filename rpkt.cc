@@ -35,10 +35,6 @@
 #include "vectors.h"
 #include "vpkt.h"
 
-static_assert(BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION || expopac_linebinned_weights_permitted,
-              "LINEBINNEDCAPPED and LINEBINNED with a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY need "
-              "RPKT_USE_BINNED_OPACITIES");
-
 namespace {
 // cumulative integral over the bins of the true absorption kappa times the Planck function, per non-empty cell.
 // kappa is RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY times the line kappa, plus the free-free kappa, plus the

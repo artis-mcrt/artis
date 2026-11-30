@@ -29,7 +29,7 @@ static_assert(TIMESTEP_SIZE_METHOD == TimeStepSizeMethod::LOGARITHMIC_THEN_CONST
 static_assert(!NLTE_TIME_DEPENDENT_FIRST_TIMESTEP.has_value() || *NLTE_TIME_DEPENDENT_FIRST_TIMESTEP >= 0,
               "NLTE_TIME_DEPENDENT_FIRST_TIMESTEP must be zero or positive");
 
-static_assert(NLTE_TE_NNE_RELTOL > 0.);
+static_assert(NLTE_TE_NNE_RELTOL > 0., "NLTE_TE_NNE_RELTOL must be above zero");
 
 static_assert(STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING >= 1,
               "STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING must be 1 or more");
@@ -54,8 +54,9 @@ static_assert(
 
 // --- Radiation field and estimators ---
 
-static_assert(RADFIELDBINS_T_E_SUPERBIN_NU_MAX >= RADFIELDBINS_NU_MAX,
-              "The T_e superbin upper boundary must be greater than or equal to the upper boundary of the other bins");
+// the T_e superbin starts at RADFIELDBINS_NU_MAX, and select_bin() in radfield.cc needs a superbin with a width
+static_assert(RADFIELDBINS_T_E_SUPERBIN_NU_MAX > RADFIELDBINS_NU_MAX,
+              "RADFIELDBINS_T_E_SUPERBIN_NU_MAX must be above RADFIELDBINS_NU_MAX");
 
 static_assert(!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || !USE_LUT_PHOTOION,
               "USE_LUT_PHOTOION must be false when DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value");
@@ -66,13 +67,13 @@ static_assert(!MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value() || !USE_LUT_PHOTOION
 
 // the bin walk of RPKT_USE_BINNED_OPACITIES passes lines without the line estimators
 static_assert(!DETAILED_LINE_ESTIMATORS_ON || !RPKT_USE_BINNED_OPACITIES,
-              "DETAILED_LINE_ESTIMATORS_ON needs line-by-line r-packets");
+              "DETAILED_LINE_ESTIMATORS_ON needs RPKT_USE_BINNED_OPACITIES false");
 
 // --- Non-thermal particles ---
 
 static_assert(NT_MAX_AUGER_ELECTRONS == 0 || !NT_USE_VALENCE_IONPOTENTIAL,
-              "Overriding the shell potential with the valence potential is not compatible with including Auger "
-              "electrons, because the shell potential is used to calculate the energy of Auger electrons.");
+              "NT_USE_VALENCE_IONPOTENTIAL needs NT_MAX_AUGER_ELECTRONS = 0, because the code calculates the energy "
+              "of an Auger electron from the shell potential");
 
 // --- Gamma rays ---
 
@@ -84,16 +85,16 @@ static_assert(
 
 // the grey opacity replaces the photoelectric opacity of the XCOM table
 static_assert(!GAMMA_USE_XCOM_PHOTOION || !GAMMA_USE_KAPPA_GREY.has_value(),
-              "GAMMA_USE_XCOM_PHOTOION does nothing with a value of GAMMA_USE_KAPPA_GREY");
+              "GAMMA_USE_XCOM_PHOTOION needs no value of GAMMA_USE_KAPPA_GREY");
 
 // --- Real packets ---
 
 static_assert(!RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value() ||
                   RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() >= 0.,
-              "RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY must be >= 0. if set");
+              "A value of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY must be zero or more");
 static_assert(!RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value() ||
                   RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() <= 1.,
-              "RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY must <= 1.0 if set");
+              "A value of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY must be 1 or less");
 
 static_assert(!POL_ON || DIPOLE,
               "DIPOLE must be true if POL_ON is true, because the Stokes parameters of an electron scattering use the "
@@ -102,19 +103,26 @@ static_assert(!POL_ON || DIPOLE,
 // --- Virtual packets ---
 
 static_assert(!VPKT_ON || POL_ON,
-              "POL_ON must be true if VPKT_ON is true because vpkt needs stokes parameters to be tracked");
+              "POL_ON must be true if VPKT_ON is true, because the virtual packets need the Stokes parameters");
 
 static_assert(!VPKT_ON || DIPOLE,
               "DIPOLE must be true if VPKT_ON is true, because a virtual packet uses the dipole phase function");
 
-static_assert(!VPKT_WRITE_CONTRIBS || VPKT_ON, "VPKT_WRITE_CONTRIBS does nothing without VPKT_ON");
+static_assert(!VPKT_WRITE_CONTRIBS || VPKT_ON, "VPKT_WRITE_CONTRIBS needs VPKT_ON");
 
-static_assert(!VPKT_USE_BINNED_OPACITIES || VPKT_ON, "VPKT_USE_BINNED_OPACITIES does nothing without VPKT_ON");
+static_assert(!VPKT_USE_BINNED_OPACITIES || VPKT_ON, "VPKT_USE_BINNED_OPACITIES needs VPKT_ON");
 
 // --- Binned opacities ---
 
 static_assert(!RPKT_USE_BINNED_OPACITIES || !VPKT_ON, "RPKT_USE_BINNED_OPACITIES is not compatible with VPKT_ON");
 
-static_assert(LINE_BINNED_CAPPED_TAU_MAX > 0., "LINE_BINNED_CAPPED_TAU_MAX must be > 0");
+// a line-by-line r-packet absorbs the fraction 1 - exp(-tau) in each line, so a thermal emission with a line term
+// needs the EXPANSION weight. expopac_linebinned_weights_permitted in rpkt.h has the same expression.
+static_assert(BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION || RPKT_USE_BINNED_OPACITIES ||
+                  RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value_or(0.F) == 0.F,
+              "LINEBINNEDCAPPED and LINEBINNED with a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY need "
+              "RPKT_USE_BINNED_OPACITIES");
+
+static_assert(LINE_BINNED_CAPPED_TAU_MAX > 0., "LINE_BINNED_CAPPED_TAU_MAX must be above zero");
 
 #endif  // OPTION_RULES_H

@@ -339,8 +339,7 @@ constexpr double RADFIELDBINS_NU_MAX;
 // only with a value of MULTIBIN_RADFIELD_FIRST_TIMESTEP.
 constexpr double RADFIELDBINS_T_E_SUPERBIN_NU_MAX;
 
-// Store the Jb_lu estimators of the lines that radfield::init() selects. This needs RPKT_USE_BINNED_OPACITIES
-// false.
+// Store the Jb_lu estimators of the lines that radfield::init() selects.
 constexpr bool DETAILED_LINE_ESTIMATORS_ON;
 
 // Store the detailed bound-free rate estimators, and use them from this timestep on, inclusive. No value turns off the
@@ -397,8 +396,7 @@ constexpr int NTEXCITATION_MAXNLEVELS_UPPER;
 constexpr int MAX_NT_EXCITATIONS_STORED;
 
 // Divide by the valence shell potential of the ion, instead of the potential of each shell, in the effective
-// ionisation potential and the ionisation rates. Not compatible with NT_MAX_AUGER_ELECTRONS above zero. This option
-// has an effect only with NT_SPENCERFANO.
+// ionisation potential and the ionisation rates. This option has an effect only with NT_SPENCERFANO.
 constexpr bool NT_USE_VALENCE_IONPOTENTIAL;
 
 // The maximum number of Auger electrons that one impact ionisation releases, from the shell probabilities.

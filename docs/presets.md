@@ -26,6 +26,9 @@ Most presets hold a value of `NUM_PACKETS` for a production run with approximate
 `nltephotospheric` preset has a much smaller value. Change the value for your rank count, because each rank keeps its
 share of the packets in memory.
 
+Before you change a value of a preset, read the build rules of that option on [Compile-time options](options.md). The
+build stops when the condition of a rule is false.
+
 ## The options that differ
 
 This table holds each option whose value differs between the presets, and `scripts/make_options_docs.py` writes it.
