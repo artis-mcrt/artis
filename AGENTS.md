@@ -100,7 +100,8 @@ compatible with C++23. The Makefile builds three programs from the same sources:
   an `artisoptions.h` in the repository root. That file is gitignored and is
   normally a symlink to one preset. `artisoptions_doc.md` documents the options
   in a single fenced C++ block. A new `static_assert` that tests only options
-  goes into `option_rules.h`.
+  goes into `option_rules.h`. Its message names each option of its condition,
+  because `docs/options.md` shows only the message.
 - `data/`: the physics data that comes with the code, e.g. the decay data and
   the gamma spectra.
 - `docs/`: the pages of the documentation site. They are MyST Markdown, and

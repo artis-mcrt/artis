@@ -109,6 +109,7 @@ A new option must go into every `artisoptions_*.h` preset and into `artisoptions
 the same position in each file. CI finds the presets with a glob, so a missing preset stops the build.
 `scripts/make_options_docs.py` stops when a preset holds an option that `artisoptions_doc.md` does not describe.
 Put a new `static_assert` that tests only options into `option_rules.h`. `docs/options.md` then shows the rule.
+Name each option of the condition in the message of the rule. The page shows only the message.
 
 When you rename or remove an option, or change its type or its form, search the repository for its name:
 

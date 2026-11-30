@@ -27,7 +27,7 @@ Most presets hold a value of `NUM_PACKETS` for a production run with approximate
 share of the packets in memory.
 
 Before you change a value of a preset, read the build rules of that option on [Compile-time options](options.md). The
-build stops when the condition of a rule is false.
+options must obey these rules, or the build stops with an error.
 
 ## The options that differ
 

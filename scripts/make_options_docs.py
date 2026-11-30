@@ -13,10 +13,10 @@ declaration after it becomes a note at the top of its section. A summary at the 
 group, with the first sentence and the preset values of each option. In the descriptions, the notes, and the summary,
 the name of another option is a link to its subsection.
 
-option_rules.h holds the static_assert rules between the options. The subsection of an option lists each rule whose
-condition names the option, with the condition as code and then the message. In the message, the name of another
-option is a link to its subsection. A rule that names no option stops the script. An #if block also stops the script,
-because the page cannot show the condition of the block.
+option_rules.h holds the static_assert rules between the options. The subsection of an option lists the message of
+each rule whose condition names the option. In the message, the name of another option is a link to its subsection. A
+message that leaves out an option of its condition stops the script, and so does a rule that names no option. An #if
+block also stops the script, because the page cannot show the condition of the block.
 
 The script reads the presets that the repository tracks, so an untracked preset of your own stays out of the page.
 It also checks that the presets and artisoptions_doc.md name the same options, in both directions. An option that the
@@ -74,8 +74,8 @@ A change of an option needs a new build. The log file of rank 0 holds the option
 simulation shows the values that gave its results.
 
 `option_rules.h` holds the rules between the options. A rule that also needs a constant of the code or a make option
-stays in its source file. The build stops with an error when the condition of a rule is false. The subsection of an
-option lists each rule of `option_rules.h` whose condition names the option.
+stays in its source file. The options must obey each rule, or the build stops with an error. The subsection of an
+option lists each rule of `option_rules.h` that names the option.
 
 This page lists every option, with the value of each preset of [Option presets](presets.md). For a `std::optional`
 option, "no value" means that the option is empty, e.g. `GRID_TYPE_OVERRIDE` with no value keeps the grid type of
@@ -234,19 +234,21 @@ def parse_rules(text: str) -> list[Rule]:
 
 
 def rule_markdown(rule: Rule, option_names: list[str], own_name: str) -> str:
-    """Give the list item of the rule: the condition as code, and then the message with a final punctuation mark.
+    """Give the list item of the rule: its message with a final punctuation mark.
 
     A backslash escapes each character of the message that Markdown reads as markup.
     """
-    if not rule.message:
-        return f"- `{rule.condition}`"
     message = link_option_names(MARKDOWN_MARKUP_CHARACTER_PATTERN.sub(r"\\\1", rule.message), option_names, own_name)
     full_stop = "" if message.endswith((".", "?", "!", ":")) else "."
-    return f"- `{rule.condition}`: {message}{full_stop}"
+    return f"- {message}{full_stop}"
 
 
 def rules_of_options(rules: list[Rule], option_names: list[str]) -> dict[str, list[Rule]]:
-    """Give the rules of each option whose name is in the condition. A rule that names no option stops the script."""
+    """Give the rules of each option whose name is in the condition.
+
+    The page shows only the message of a rule, so a message that leaves out an option of its condition stops the script.
+    A rule that names no option also stops the script.
+    """
     rules_by_option: dict[str, list[Rule]] = {}
     for rule in rules:
         named_options = [
@@ -254,6 +256,14 @@ def rules_of_options(rules: list[Rule], option_names: list[str]) -> dict[str, li
         ]
         if not named_options:
             message = f"{RULES_PATH.name}: the rule {rule.condition} names no option of {DOC_PATH.name}"
+            raise ValueError(message)
+        identifiers_in_message = set(IDENTIFIER_PATTERN.findall(rule.message))
+        options_not_in_message = [name for name in named_options if name not in identifiers_in_message]
+        if options_not_in_message:
+            options_not_in_message_text = ", ".join(options_not_in_message)
+            message = (
+                f"{RULES_PATH.name}: the message of the rule {rule.condition} names no {options_not_in_message_text}"
+            )
             raise ValueError(message)
         for name in named_options:
             rules_by_option.setdefault(name, []).append(rule)
@@ -439,7 +449,7 @@ def make_page(groups: list[Group], presets: dict[str, str], rules: list[Rule]) -
             blocks.extend(link_option_names(block, option_names, option.name) for block in option.description)
             if option.name in rules_by_option:
                 rule_items = (rule_markdown(rule, option_names, option.name) for rule in rules_by_option[option.name])
-                rules_label = "**Build rules:** the build stops with an error when the condition of a rule is false."
+                rules_label = "**Build rules:** the options must obey these rules, or the build stops with an error."
                 blocks.extend((rules_label, "\n".join(rule_items)))
             blocks.extend(preset_values(presets, option))
     return "\n\n".join(blocks) + "\n"
