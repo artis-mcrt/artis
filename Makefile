@@ -428,9 +428,13 @@ UNCOMMITTED_PRESET_EDITS_CMD := preset=$$(readlink -f artisoptions.h || readlink
   elif [ "$$(LC_ALL=C tr -d '\r' < "$$preset")" = "$$committed_text" ]; then \
     echo none; \
   else \
-    edits=$$(printf '%s\n' "$$committed_text" | diff -U0 - "$$preset"); \
-    if [ $$? -eq 1 ]; then \
-      printf '%s\n' "$$edits" | LC_ALL=C tr -d '\r' | LC_ALL=C sed -e 1,2d -e '/^@@/d'; \
+    preset_without_cr="$(BUILD_DIR)/preset_without_cr_$$$$.h"; \
+    LC_ALL=C tr -d '\r' < "$$preset" > "$$preset_without_cr"; \
+    edits=$$(printf '%s\n' "$$committed_text" | diff -U0 - "$$preset_without_cr"); \
+    diff_status=$$?; \
+    rm -f "$$preset_without_cr"; \
+    if [ $$diff_status -eq 1 ]; then \
+      printf '%s\n' "$$edits" | LC_ALL=C sed -e 1,2d -e '/^@@/d'; \
     else \
       echo 'unknown, because diff cannot compare the preset with its committed version'; \
     fi; \
