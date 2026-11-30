@@ -10,9 +10,13 @@ artisoptions_doc.md holds one fenced C++ block. The block has a group marker of 
 for each option a comment block and a declaration. This script turns each group into a section of the page, and each
 option into a subsection with its type, its description, and the value of each preset. A comment block with no
 declaration after it becomes a note at the top of its section. A summary at the top of the page has one table for each
-group, with the first sentence and the preset values of each option. The subsection of an option also lists each
-static_assert rule of option_rules.h whose condition names the option. In the descriptions, the notes, the rules, and
-the summary, the name of another option is a link to its subsection.
+group, with the first sentence and the preset values of each option. In the descriptions, the notes, and the summary,
+the name of another option is a link to its subsection.
+
+option_rules.h holds the static_assert rules between the options. The subsection of an option lists each rule whose
+condition names the option, with the condition as code and then the message. In the message, the name of another
+option is a link to its subsection. A rule that names no option stops the script. An #if block also stops the script,
+because the page cannot show the condition of the block.
 
 The script reads the presets that the repository tracks, so an untracked preset of your own stays out of the page.
 It also checks that the presets and artisoptions_doc.md name the same options, in both directions. An option that the
@@ -50,6 +54,13 @@ DECLARATION_PATTERN = re.compile(r"^constexpr\s+(.+?)\s*\b([A-Z][A-Z0-9_]*)\b\s*
 # the name of an option of a preset, before its value, its body, or its semicolon
 PRESET_OPTION_PATTERN = re.compile(r"^constexpr\s+.*?\b([A-Z][A-Z0-9_]*)\b\s*[(;={]", re.MULTILINE)
 STRING_LITERAL_PATTERN = re.compile(r'"((?:[^"\\]|\\.)*)"')
+# a comment marker inside a string literal is text, so the pattern takes each string literal as a whole
+CXX_STRING_OR_COMMENT_PATTERN = re.compile(rf"{STRING_LITERAL_PATTERN.pattern}|//[^\n]*|/\*.*?\*/", re.DOTALL)
+CXX_ESCAPE_SEQUENCE_PATTERN = re.compile(r"\\(.)")
+STATIC_ASSERT_PATTERN = re.compile(r"\bstatic_assert\s*\(")
+CONDITIONAL_DIRECTIVE_PATTERN = re.compile(r"^[ \t]*#[ \t]*(?:if|elif|else)\w*\b.*$", re.MULTILINE)
+RULES_INCLUDE_GUARD = "#ifndef OPTION_RULES_H"
+MARKDOWN_MARKUP_CHARACTER_PATTERN = re.compile(r"([\\`*$\[\]<])")
 IDENTIFIER_PATTERN = re.compile(r"\b[A-Za-z_]\w*\b")
 # the full stop that ends the first sentence of a description, but not the full stop of "e.g.", "i.e.", or "et al."
 END_OF_SENTENCE_PATTERN = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<!\bet al)\.(?=\s+[A-Z(])")
@@ -62,8 +73,9 @@ PAGE_HEADER = """# Compile-time options
 A change of an option needs a new build. The log file of rank 0 holds the options of the run, so the log of a finished
 simulation shows the values that gave its results.
 
-`option_rules.h` holds the rules between the options. The build stops with the message of a rule when its condition is
-false. The subsection of an option lists each rule whose condition names the option.
+`option_rules.h` holds the rules between the options. A rule that also needs a constant of the code or a make option
+stays in its source file. The build stops with an error when the condition of a rule is false. The subsection of an
+option lists each rule of `option_rules.h` whose condition names the option.
 
 This page lists every option, with the value of each preset of [Option presets](presets.md). For a `std::optional`
 option, "no value" means that the option is empty, e.g. `GRID_TYPE_OVERRIDE` with no value keeps the grid type of
@@ -194,29 +206,43 @@ def find_end_of_call(text: str, start: int) -> int:
 def parse_rules(text: str) -> list[Rule]:
     """Read the condition and the message of each static_assert of option_rules.h.
 
-    The message joins the adjacent string literals. A rule without a message gets an empty message.
+    The message joins the adjacent string literals and decodes their escape sequences. A rule without a message gets an
+    empty message. An #if block stops the script, because the page cannot show the condition of the block.
     """
-    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
+    code = CXX_STRING_OR_COMMENT_PATTERN.sub(lambda match: match[0] if match[0].startswith('"') else " ", text)
+    for directive in CONDITIONAL_DIRECTIVE_PATTERN.findall(code):
+        if directive.strip() != RULES_INCLUDE_GUARD:
+            message = f"{RULES_PATH.name}: the page cannot show the condition of {directive.strip()}"
+            raise ValueError(message)
     rules: list[Rule] = []
-    for rule_match in re.finditer(r"\bstatic_assert\s*\(", code):
+    end_of_call = 0
+    while (rule_match := STATIC_ASSERT_PATTERN.search(code, end_of_call)) is not None:
         open_parenthesis = rule_match.end() - 1
-        arguments = code[open_parenthesis + 1 : find_end_of_call(code, open_parenthesis) - 1]
+        end_of_call = find_end_of_call(code, open_parenthesis)
+        arguments = code[open_parenthesis + 1 : end_of_call - 1]
         first_quote = arguments.find('"')
         if first_quote < 0:
             condition, message = arguments, ""
         else:
             condition = arguments[:first_quote].rpartition(",")[0]
-            message = "".join(STRING_LITERAL_PATTERN.findall(arguments, first_quote))
+            literals = "".join(STRING_LITERAL_PATTERN.findall(arguments, first_quote))
+            message = CXX_ESCAPE_SEQUENCE_PATTERN.sub(
+                lambda match: {"n": " ", "t": " "}.get(match[1], match[1]), literals
+            )
         rules.append(Rule(" ".join(condition.split()), message))
     return rules
 
 
 def rule_markdown(rule: Rule, option_names: list[str], own_name: str) -> str:
-    """Give the list item of the rule: the condition as code, and then the message with a full stop."""
+    """Give the list item of the rule: the condition as code, and then the message with a final punctuation mark.
+
+    A backslash escapes each character of the message that Markdown reads as markup.
+    """
     if not rule.message:
         return f"- `{rule.condition}`"
-    message = link_option_names(escape_markdown(rule.message), option_names, own_name)
-    return f"- `{rule.condition}`: {message}{'' if message.endswith('.') else '.'}"
+    message = link_option_names(MARKDOWN_MARKUP_CHARACTER_PATTERN.sub(r"\\\1", rule.message), option_names, own_name)
+    full_stop = "" if message.endswith((".", "?", "!", ":")) else "."
+    return f"- `{rule.condition}`: {message}{full_stop}"
 
 
 def rules_of_options(rules: list[Rule], option_names: list[str]) -> dict[str, list[Rule]]:
@@ -413,7 +439,8 @@ def make_page(groups: list[Group], presets: dict[str, str], rules: list[Rule]) -
             blocks.extend(link_option_names(block, option_names, option.name) for block in option.description)
             if option.name in rules_by_option:
                 rule_items = (rule_markdown(rule, option_names, option.name) for rule in rules_by_option[option.name])
-                blocks.extend(("**Build rules:**", "\n".join(rule_items)))
+                rules_label = "**Build rules:** the build stops with an error when the condition of a rule is false."
+                blocks.extend((rules_label, "\n".join(rule_items)))
             blocks.extend(preset_values(presets, option))
     return "\n\n".join(blocks) + "\n"
 

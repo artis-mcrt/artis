@@ -1,5 +1,6 @@
-// The rules between the compile-time options of artisoptions.h. The build stops with the message of a rule when its
-// condition is false. docs/options.md shows each rule in the entry of each option that the condition names.
+// This file holds the rules between the compile-time options of artisoptions.h. A rule that also needs a constant of
+// the code or a make option stays in its source file. docs/options.md lists each rule in the subsection of each option
+// that its condition names.
 
 #ifndef OPTION_RULES_H
 #define OPTION_RULES_H

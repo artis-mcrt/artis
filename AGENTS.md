@@ -106,7 +106,8 @@ compatible with C++23. The Makefile builds three programs from the same sources:
 - `docs/`: the pages of the documentation site. They are MyST Markdown, and
   Read the Docs builds them with Sphinx (`docs/conf.py` and
   `.readthedocs.yaml`). `docs/options.md` and the comparison table of
-  `docs/presets.md` are generated, so change `artisoptions_doc.md` instead.
+  `docs/presets.md` are generated, so change `artisoptions_doc.md` or
+  `option_rules.h` instead.
   `scripts/make_options_docs.py` writes them, and a pre-commit hook runs that
   script. `scripts/check_docs.py` compares the make options, the quoted log
   messages, and the `input.txt` table of `docs/` with the source. README.md keeps the overview
