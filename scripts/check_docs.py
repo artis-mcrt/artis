@@ -9,7 +9,7 @@ The script makes three checks:
 - the help text of the Makefile, MAKE_OPTION_NAMES of the Makefile, and the table of docs/makeoptions.md have the
   same options;
 - each log message that docs/troubleshooting.md quotes is in the source;
-- the table of docs/inputfiles.md has the lines of inputlinecomments in input.cc that are not unused.
+- input_parameter_keys of input.cc, the table of docs/inputfiles.md, and scripts/input-template.toml have the same keys.
 
 The script gives the status 0 when each check passes, 2 for an incorrect argument, and 1 otherwise.
 """
@@ -80,31 +80,22 @@ def find_quoted_messages_not_in_source(source: str) -> list[str]:
     return errors
 
 
-def find_input_line_differences(source: str) -> list[str]:
-    """Give a message for each difference between the used lines of input.cc and the table of docs/inputfiles.md."""
-    array_match = re.search(r"inputlinecomments = std::array\{(.*?)\n\};", source, re.DOTALL)
+def find_input_key_differences(source: str) -> list[str]:
+    """Give a message for each key of input.toml that input.cc, docs/inputfiles.md, and the template do not all hold."""
+    array_match = re.search(r"input_parameter_keys = .*?\(\{(.*?)\n\}\);", source, re.DOTALL)
     if array_match is None:
-        return ["input.cc: the array inputlinecomments is absent"]
-    source_comments = re.findall(r'"\s*(\d+): (.*?)",?\n', array_match.group(1) + "\n")
+        return ["input.cc: the array input_parameter_keys is absent"]
+    keys_in_source = set(re.findall(r'\{"(\w+)", &InputParameters::', array_match.group(1)))
     page = (DOCS_PATH / "inputfiles.md").read_text(encoding="utf-8")
-    input_section = page[page.index("## input.txt") : page.index("## model.txt")]
-    table_row_matches = re.findall(r"^\| (\d+) \| (.*?) ?\| .* \|$", input_section, re.MULTILINE)
-    table_rows = dict(table_row_matches)
-    if len(table_rows) != len(table_row_matches):
-        return ["docs/inputfiles.md has two rows for one input line"]
-    used_source_comments = {line: comment for line, comment in source_comments if not comment.startswith("UNUSED")}
-    errors = [
-        f"input line {line}: input.cc and docs/inputfiles.md differ on whether it is unused"
-        for line in sorted(used_source_comments.keys() ^ table_rows.keys(), key=int)
+    input_section = page[page.index("## input.toml") : page.index("## model.txt")]
+    keys_on_page = set(re.findall(r"^\| `(\w+)` \| .* \| .* \|$", input_section, re.MULTILINE))
+    template = (REPO_ROOT / "scripts" / "input-template.toml").read_text(encoding="utf-8")
+    keys_in_template = set(re.findall(r"^(\w+) *=", template, re.MULTILINE))
+    return [
+        f"the key {key} of input.toml: input.cc and {name} differ on whether it exists"
+        for name, keys in (("docs/inputfiles.md", keys_on_page), ("scripts/input-template.toml", keys_in_template))
+        for key in sorted(keys_in_source ^ keys)
     ]
-    for line in used_source_comments.keys() & table_rows.keys():
-        names_in_source = set(used_source_comments[line].partition(":")[0].split())
-        names_on_page = set(table_rows[line].strip("` ").split())
-        errors.extend(
-            f"input line {line}: docs/inputfiles.md and input.cc differ on {name}"
-            for name in sorted(names_in_source ^ names_on_page)
-        )
-    return errors
 
 
 def main() -> int:
@@ -114,7 +105,7 @@ def main() -> int:
     errors = [
         *find_make_option_differences(),
         *find_quoted_messages_not_in_source(source),
-        *find_input_line_differences(source),
+        *find_input_key_differences(source),
     ]
     for error in errors:
         print(f"[error] {error}", file=sys.stderr)

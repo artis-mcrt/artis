@@ -139,7 +139,7 @@ integral over the range. The two methods differ in how they calculate this integ
       [the binned opacities](#the-binned-opacities-and-the-thermalisation-probability)). A bound-free absorption
       then still activates a macro atom. A k-packet does not: with a value of this option, each k-packet emits an
       r-packet directly from the thermal emission of the cell. The thermal balance has no term for this line
-      thermalisation, so a nonzero value needs LTE timesteps only (`num_lte_timesteps` of `input.txt`).
+      thermalisation, so a nonzero value needs LTE timesteps only (`num_lte_timesteps` of `input.toml`).
     - [FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL](options.md#freebound_nu_analytic_emissivity_integral) selects
       the method for the frequency of a free-bound emission (see above).
 - References: Lucy (2002), A&A, 384, 725-735, doi:10.1051/0004-6361:20011756 and Lucy (2003), A&A, 403, 261-275,
@@ -564,7 +564,7 @@ with the probability of the efficiency, and it escapes if not.
 
 Code: `grid.cc` and `rpkt.cc` (see [Code map](codemap.md)).
 
-`input.txt` holds an optical depth limit and a number of grey timesteps (see [Plan a simulation](planning.md)). In
+`input.toml` holds an optical depth limit and a number of grey timesteps (see [Plan a simulation](planning.md)). In
 these first timesteps, a cell with a grey optical depth to the outer boundary at or above the limit is thick. An
 r-packet in a thick cell gets a grey opacity, and a k-packet there emits an r-packet from a Planck function.
 

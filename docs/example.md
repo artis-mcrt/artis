@@ -28,10 +28,10 @@ cd ~/nebular_w7
 Copy the input files of the test into the model folder. Then download the atomic data of the test and unpack it:
 
 ```sh
-rsync -a --exclude 'results_md5_*' --exclude 'input-resume.txt' artis/tests/nebular_1d_3dgrid_inputfiles/ ./
+rsync -a --exclude 'results_md5_*' --exclude 'input-resume.toml' artis/tests/nebular_1d_3dgrid_inputfiles/ ./
 curl -fLO "https://github.com/artis-mcrt/artis/releases/download/$(cat artis/tests/atomic_data_release.txt)/atomicdata_feconi.tar.xz"
 tar -xf atomicdata_feconi.tar.xz
-cp input-newrun.txt input.txt
+cp input-newrun.toml input.toml
 ```
 
 `artis/tests/atomic_data_release.txt` names the release that holds the archive. The model folder now holds these
@@ -40,7 +40,7 @@ files:
 - `model.txt.zst` and `abundances.txt.zst`: the model of the ejecta;
 - `adata.txt`, `transitiondata.txt`, `phixsdata_v2.txt`, and `compositiondata.txt`: the atomic data;
 - `recombrates.txt.zst`: the recombination rates for the calibration of each ion;
-- `input.txt`: the run-time parameters.
+- `input.toml`: the run-time parameters.
 
 A build with libzstd reads the `.zst` files directly. [Input files](inputfiles.md) describes each file.
 
@@ -133,20 +133,21 @@ Two values of the preset are important for the timesteps of the next section:
 
 ## 5. Set the timesteps
 
-`input.txt` comes from the test, which runs 8 of 10 timesteps. Change three lines, so that the run has 50 timesteps
-from 170 to 250 days and runs all of them:
+`input.toml` comes from the test, which runs 8 of 10 timesteps. Change the values of three keys, so that the run has
+50 timesteps from 170 to 250 days and runs all of them:
 
-```text
-50                       #  1: ntimesteps: number of timesteps
-000 050                  #  2: timestep_start timestep_finish: ...
-170 250                  #  3: tmin_days tmax_days: start and end times [day]
+```toml
+num_timesteps = 50
+timestep_finish = 50
+time_end_days = 250.0
 ```
 
-Keep the other lines. Two of them set the first timesteps:
+Keep the other lines. Three of them set the first timesteps:
 
-```text
-4                        # 18: num_lte_timesteps
-0.0 4                    # 19: optical_depth_is_thick num_grey_timesteps
+```toml
+num_lte_timesteps = 4
+num_grey_timesteps = 4
+grey_optical_depth_threshold = 0.0
 ```
 
 The first four timesteps solve the gas state in {term}`LTE`, and every cell is thick in these timesteps, because the limit

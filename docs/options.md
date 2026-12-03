@@ -208,7 +208,7 @@ The maximum width of a constant timestep in days. The code divides the constant 
 
 `std::optional<double> TIMESTEP_SIZE_TRANSITION_TIME_DAYS`
 
-The time of the change between the two schemes in days. The hybrid schemes need a value between tmin and tmax of input.txt. With the other schemes, a value gives a compile error.
+The time of the change between the two schemes in days. The hybrid schemes need a value between tmin and tmax of input.toml. With the other schemes, a value gives a compile error.
 
 **Every preset:** no value
 
@@ -771,7 +771,7 @@ The energy grid of the Spencer-Fano solution is not an option of artisoptions.h.
 
 `NonThermalScheme NT_SCHEME`
 
-How the code deposits the energy of the non-thermal leptons. NT_OFF: no non-thermal ionisation. NT_SPENCERFANO: the Spencer-Fano solution (Kozma & Fransson 1992, ApJ, 390, 602-621, doi:10.1086/171311; Shingles et al. 2020, MNRAS, 492, 2029-2043, section 2.5, doi:10.1093/mnras/stz3412). It also gives the non-thermal excitation rates for the NLTE population solver, the macroatom, and the NTLEPTON packets. NT_AXELRODAPPROX: the work function approximation of Axelrod (1980, PhD thesis, University of California, Santa Cruz). The ion balance gets the ionisation rates of that approximation, with no excitation rates. The lepton packets deposit all of their energy as heat, and the thermal balance counts all of it as heat. With NT_SPENCERFANO, the first Spencer-Fano solution of a cell comes one timestep after its first NLTE solution. The line num_lte_timesteps of input.txt gives the number of LTE timesteps, and the timestep numbers start at 0:
+How the code deposits the energy of the non-thermal leptons. NT_OFF: no non-thermal ionisation. NT_SPENCERFANO: the Spencer-Fano solution (Kozma & Fransson 1992, ApJ, 390, 602-621, doi:10.1086/171311; Shingles et al. 2020, MNRAS, 492, 2029-2043, section 2.5, doi:10.1093/mnras/stz3412). It also gives the non-thermal excitation rates for the NLTE population solver, the macroatom, and the NTLEPTON packets. NT_AXELRODAPPROX: the work function approximation of Axelrod (1980, PhD thesis, University of California, Santa Cruz). The ion balance gets the ionisation rates of that approximation, with no excitation rates. The lepton packets deposit all of their energy as heat, and the thermal balance counts all of it as heat. With NT_SPENCERFANO, the first Spencer-Fano solution of a cell comes one timestep after its first NLTE solution. The key num_lte_timesteps of input.toml gives the number of LTE timesteps, and the timestep numbers start at 0:
 
 - a timestep before num_lte_timesteps has LTE populations, and the ion balance has no non-thermal ionisation;
 
@@ -981,7 +981,7 @@ Select how sn3d samples the frequency of a free-bound photon. The distribution i
 
 Replace the macroatom with a thermalisation probability P for each bound-bound absorption, and a scattering with probability 1 - P. Every k-packet in a cell that is not thick then emits a blackbody spectrum weighted with the true absorption opacity. That opacity is the sum of P times the binned opacity, the free-free opacity, and the bound-free opacity of each continuum times 1 - nu_edge / nu. The code therefore computes the binned opacities also without [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities). A thick cell samples a plain Planck function.
 
-The thermal balance has no term for this line thermalisation, so a nonzero P needs LTE timesteps only: sn3d stops if num_lte_timesteps of input.txt is below the number of timesteps. No value keeps the macroatom.
+The thermal balance has no term for this line thermalisation, so a nonzero P needs LTE timesteps only: sn3d stops if num_lte_timesteps of input.toml is below the number of timesteps. No value keeps the macroatom.
 
 **Every preset:** no value
 

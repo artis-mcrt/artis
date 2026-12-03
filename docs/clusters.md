@@ -31,7 +31,7 @@ the commits of git.
 ## Make the model folder
 
 `scripts/new-model-folder.sh` of a clone makes the model folder. It clones the branch `release` into the subfolder
-`artis` of the new folder, and it copies the template of `input.txt`. Make a first clone if you have none:
+`artis` of the new folder, and it copies the template of the input parameters of that source. Make a first clone if you have none:
 
 ```sh
 git clone https://github.com/artis-mcrt/artis.git ~/artis
@@ -39,15 +39,17 @@ git clone https://github.com/artis-mcrt/artis.git ~/artis
 cd mymodel
 ```
 
-To use a tag, run these commands in the model folder before you change `input.txt`. Replace `v2026.11.9` with the tag
-that you select:
+To use a tag, run these commands in the model folder before you change the input parameters. Replace `v2026.11.9`
+with the tag that you select:
 
 ```sh
 git -C artis checkout v2026.11.9
 cp artis/scripts/input-template.txt input.txt
 ```
 
-The second command copies the template of the tag, because the lines of `input.txt` can change between versions. The
+The second command copies the template of the tag, because the input parameters can change between versions. The
+tags up to `v2026.11.9` read `input.txt`, which gives each value by the number of its line. A later tag reads
+`input.toml`, so copy `artis/scripts/input-template.toml` to `input.toml` for such a tag. The
 tags from `v2023.10` to `v2026.5.15` have no template. For such a tag, copy
 `artis/tests/classicmode_1d_3dgrid_inputfiles/input-newrun.txt` to `input.txt` instead. That file is the `input.txt`
 of a test of the tag, so its lines agree with the code of the tag. The tags before `v2023.10` have no template and no such file of the test.
@@ -80,8 +82,8 @@ cd ..
 ```
 
 Then make sure that the model folder holds a full set of input files: `model.txt`, `abundances.txt` (only for a
-`model.txt` of format version 1), an atomic database (see [Atomic and model data](data.md)), and `input.txt`. The `input.txt` of the template holds the values of
-a test model. Set the lines with the labels 1 to 3, 18, and 19 for your model: the {term}`timesteps <timestep>`, the times, and the {term}`LTE` and grey
+`model.txt` of format version 1), an atomic database (see [Atomic and model data](data.md)), and `input.toml`. The `input.toml` of the template holds the values of
+a test model. Set these values for your model: the {term}`timesteps <timestep>`, the times, and the {term}`LTE` and grey
 timesteps (see [Input files](inputfiles.md)).
 
 ## Submit the job

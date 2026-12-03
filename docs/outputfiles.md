@@ -14,7 +14,7 @@ A model folder after two jobs has this layout:
 ```text
 mymodel/                              the model folder
 ├── artis/                            the source code and the programs
-├── input.txt, input-newrun.txt       the run parameters
+├── input.toml, input-newrun.toml       the run parameters
 ├── model.txt, abundances.txt         the model of the ejecta
 ├── adata.txt, transitiondata.txt, phixsdata_v2.txt, compositiondata.txt
 ├── spec.out.zst, light_curve.out.zst, deposition.out.zst, ...
@@ -29,7 +29,7 @@ mymodel/                              the model folder
 During a run, the model folder also holds the restart files `gridsave_ts*.tmp` and `packets_*_ts*.tmp`.
 
 A build with libzstd writes each `.out` file zstd compressed, e.g. `spec.out.zst`, so that no separate compression
-step is necessary. The logs, `input.txt`, and the restart files stay plain.
+step is necessary. The logs, `input.toml`, and the restart files stay plain.
 [artistools](https://github.com/artis-mcrt/artistools) reads both forms.
 
 The first two sections of this page list the files. [The format of the files](#the-format-of-the-files) gives the
@@ -396,7 +396,7 @@ use all packet files.
 3. Sum `e_rf` over all ranks for each arrival bin. The file `timesteps.out` gives the bin starts and widths in days.
 4. Divide each sum by the number of `sn3d` ranks and by the bin width in seconds.
 
-The result is in erg/s. The value of `nprocs_exspec` in `input.txt` gives the number of `sn3d` ranks.
+The result is in erg/s. The value of `num_packet_files` in `input.toml` gives the number of `sn3d` ranks.
 Column 2 of [the light curve](#the-light-curves) uses solar luminosities. ARTIS uses $L_\odot = 3.826 \times 10^{33}$ erg/s.
 
 ### The virtual packet files

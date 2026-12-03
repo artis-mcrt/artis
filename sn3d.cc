@@ -781,7 +781,7 @@ auto do_timestep(const int nts, std::vector<Packet>& packets, const int walltime
              communicate_grid_duration);
 
   // If this is not the first timestep of this sn3d run,
-  // write out a snapshot of the grid properties for further restarts and update input.txt accordingly
+  // write out a snapshot of the grid properties for further restarts and update input.toml accordingly
   if (((nts - globals::timestep_initial) != 0)) {
     save_grid_and_packets(nts, packets);
     // a run always attempts its first timestep without a wall time check
@@ -854,7 +854,7 @@ auto do_timestep(const int nts, std::vector<Packet>& packets, const int walltime
 // (slurm-*.out, machine.file.*, and core.*).
 void remove_previous_simulation_files() {
   const std::regex generated_name{
-      R"((gridsave|packets|vspecpol|vpackets|vpkt_grid).*\.tmp|input(-newrun)?\.txt\.tmp|.*\.out(\..*)?|)"
+      R"((gridsave|packets|vspecpol|vpackets|vpkt_grid).*\.tmp|input(-newrun)?\.(toml|txt)\.tmp|.*\.out(\..*)?|)"
       R"(output_[0-9]+-[0-9]+\.txt(\.zst|\.gz|\.xz)?|)"
       R"(exspec.*\.txt.*|job_from_ts[0-9]+|packets|vspecpol|vpackets|vpkt_grid|speclc_angle_res|)"
       R"(bflist\.dat|ratecoeff\.dat|line_list\.txt|syn_dir\.txt|logfiles\.tar.*|out\.txt(\.zst)?|inputcheck)"};
@@ -1132,12 +1132,12 @@ void open_log_files_and_log_job_configuration(const CommandLineOptions& options)
 }
 
 void read_input_and_initialise_simulation(std::span<Packet> packets) {
-  // Read in parameters from input.txt
+  // Read in parameters from input.toml
   read_parameterfile(packets);
 
   if (globals::simulation_continued_from_saved) {
     if (globals::nprocs_exspec != globals::nprocs) {
-      fatal_crash("the restart files have {} ranks (nprocs_exspec in input.txt), but this simulation has {} ranks",
+      fatal_crash("the restart files have {} ranks (num_packet_files in input.toml), but this simulation has {} ranks",
                   globals::nprocs_exspec, globals::nprocs);
     }
   } else {
@@ -1225,12 +1225,12 @@ void log_job_end(const bool terminate_early) {
   if (terminate_early) {
     printlnlog("RESTART_NEEDED to continue model");
   } else if (globals::ntimesteps > globals::timestep_finish) {
-    // the requested range is complete, and a restart with an unchanged input.txt cannot progress
+    // the requested range is complete, and a restart with an unchanged input.toml cannot progress
     // (update_parameterfile() never advances timestep_finish). Do not print RESTART_NEEDED, which the
     // cluster job scripts detect to resubmit a continuation job
     printlnlog(
         "Completed the requested timestep range, but the model has only run {} of {} timesteps. To continue the "
-        "model, increase timestep_finish in input.txt and resubmit",
+        "model, increase timestep_finish in input.toml and resubmit",
         globals::timestep_finish, globals::ntimesteps);
   } else {
     printlnlog("No need for restart");

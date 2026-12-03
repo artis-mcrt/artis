@@ -1,0 +1,14 @@
+# The run-time parameters of sn3d and exspec. Each line is `key = value`, and the file must give each key one time.
+# The page "Input files" of the documentation describes each key.
+
+random_seed = 1281360349            # the seed of the random number generator. Zero or less gives a random seed
+num_timesteps = 30                  # the number of timesteps of the model
+timestep_start = 10                 # the first timestep of the next job. sn3d sets this at each restart point
+timestep_finish = 30                # the next job stops before this timestep
+time_start_days = 3.0               # the start time of the model [day]
+time_end_days = 8.0                 # the end time of the model [day]
+continue_from_saved = true          # true continues from the restart files. sn3d sets this at each restart point
+num_lte_timesteps = 5               # the number of timesteps at the start of the model with LTE populations
+num_grey_timesteps = 999            # the number of timesteps at the start of the model with grey cells
+grey_optical_depth_threshold = 3.0  # a cell with this grey optical depth or more to the outer boundary is a grey cell
+num_packet_files = 4                # one for each sn3d rank. sn3d sets this at the start of a new simulation

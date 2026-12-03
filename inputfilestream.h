@@ -153,9 +153,10 @@ class InputFileStream : public std::istream {
   const auto working_folder = std::filesystem::current_path(current_path_error);
   fatal_crash("Could not open file '{}'. The search tried {} in the folder '{}'.{}", filename, searched_paths,
               current_path_error ? std::format("unknown ({})", current_path_error.message()) : working_folder.string(),
-              filename == "input.txt" ? " sn3d and exspec read input-newrun.txt only if input.txt is absent. Thus both "
-                                        "files are absent, or the program cannot open input.txt."
-                                      : "");
+              filename == "input.toml"
+                  ? " sn3d and exspec read input-newrun.toml only if input.toml is absent. Thus both files are absent, "
+                    "or the program cannot open input.toml."
+                  : "");
 }
 
 // True if istream_required() can find the input file, in plain or in compressed form. The search
