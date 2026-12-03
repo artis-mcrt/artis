@@ -2407,9 +2407,10 @@ void update_parameterfile(const int nts) {
       // the comment of the line stays in its column if the new value is short enough
       const auto old_value_width =
           std::ssize(old_line) - std::ssize(comment) - static_cast<std::ptrdiff_t>(equals_position) - 2;
-      const auto value_width = comment.empty() ? 0 : std::max(old_value_width, std::ssize(new_value) + 1);
-      line = std::format("{}= {:<{}}{}", old_line.substr(0, equals_position), new_value, static_cast<int>(value_width),
-                         comment);
+      if (!comment.empty()) {
+        new_value.resize(static_cast<size_t>(std::max(old_value_width, std::ssize(new_value) + 1)), ' ');
+      }
+      line = std::format("{}= {}{}", old_line.substr(0, equals_position), new_value, comment);
     }
 
     std::println(fileout, "{}", line);
