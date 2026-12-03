@@ -1100,7 +1100,9 @@ void open_log_files_and_log_job_configuration(const CommandLineOptions& options)
 #ifdef USE_SIMPSON_INTEGRATOR
   printlnlog("Simpson rule");
 #else
-  printlnlog("Gauss-Kronrod quadrature");
+  printlnlog(RATECOEFF_INTEGRALS_USE_SIMPSON_RULE
+                 ? "Simpson rule for the rate coefficients, Gauss-Kronrod quadrature for the free-bound frequency"
+                 : "Gauss-Kronrod quadrature");
 #endif
 
   if (!options.walltime_limit_hours_str.empty()) {

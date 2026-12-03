@@ -2228,9 +2228,30 @@ void test_toms748_and_gauss_kronrod() {
   check(std::fabs(root - 0.7390851332151607) < 1e-10, "toms748_solve finds the fixed point of cos(x)");
   check(iterations < 50, "toms748_solve converges in fewer than the maximum iterations");
 
+  check(std::fabs(simpson_integrator([](const double x) { return std::sin(x); }, 0., std::numbers::pi, 1001) - 2.) <
+            1e-10,
+        "simpson_integrator of sin over [0, pi] is 2");
+
 #ifndef USE_SIMPSON_INTEGRATOR
-  // the Simpson integrator of a GPU build gives no error estimate and uses only three sample points here
+  // A function with a change of gradient at each of 101 table points, as a cross-section table with linear
+  // interpolation gives. The reference is the sum of one rule for each interval of the table.
+  const auto zigzag_times_exp = [](const double x) {
+    const double table_position = x * 100.;
+    const int interval = std::min(static_cast<int>(table_position), 99);
+    const double fraction = table_position - interval;
+    const double table_value = (interval % 2 == 0) ? 1. + (2. * fraction) : 3. - (2. * fraction);
+    return table_value * std::exp(-3. * x);
+  };
   double abserr{NAN};
+  double integral_each_interval = 0.;
+  for (int interval = 0; interval < 100; interval++) {
+    integral_each_interval += integrator<31>(zigzag_times_exp, interval / 100., (interval + 1) / 100., 1e-10, &abserr);
+  }
+  check(std::fabs((simpson_integrator(zigzag_times_exp, 0., 1., 201) / integral_each_interval) - 1.) < 1e-9,
+        "simpson_integrator with a sample at each table point and at the middle of each table interval resolves a "
+        "table with linear interpolation");
+
+  // the Simpson integrator of a GPU build gives no error estimate and uses only three sample points here
   const double integral_sin =
       integrator([](const double x) { return std::sin(x); }, 0., std::numbers::pi, 1e-10, &abserr);
   check(std::fabs(integral_sin - 2.) < 1e-12, "gauss_kronrod_integrate of sin over [0, pi] is 2");
