@@ -38,6 +38,6 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
 - `clean.sh` removes the previous output and restart files from the model folder. It restores `input.txt` if `input-newrun.txt` exists.
   Check the [names it removes](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one) before use.
 - `sumcorehoursslurm.py`: calculate the summed core hours of all jobs from the Slurm job output files.
-- `make_options_docs.py`: write the [Compile-time options](options.md) page from `artisoptions_doc.md` and the {term}`presets <preset>`.
+- `make_options_docs.py`: write the [Compile-time options](options.md) page from `artisoptions_doc.md`, the {term}`presets <preset>`, and `option_rules.h`.
 - `check_docs.py`: compare the make options, the quoted log messages, and the `input.txt` table of `docs/` with the
   source.

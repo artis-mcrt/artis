@@ -71,7 +71,7 @@ repos:
             entry: scripts/make_options_docs.py
             language: system
             pass_filenames: false
-            files: '^(artisoptions_.*\.h|artisoptions_doc\.md|docs/options\.md|docs/presets\.md|scripts/make_options_docs\.py)$'
+            files: '^(artisoptions_.*\.h|artisoptions_doc\.md|option_rules\.h|docs/options\.md|docs/presets\.md|scripts/make_options_docs\.py)$'
           - id: docs-check
             name: docs check
             entry: scripts/check_docs.py

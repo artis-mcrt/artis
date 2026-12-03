@@ -46,16 +46,6 @@ namespace {
 constexpr double bins_T_R_min = 500;
 constexpr double bins_T_R_max = 250000;
 
-static_assert(RADFIELDBINS_T_E_SUPERBIN_NU_MAX >= RADFIELDBINS_NU_MAX,
-              "The T_e superbin upper boundary must be greater than or equal to the upper boundary of the other bins");
-
-static_assert(!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || !USE_LUT_PHOTOION,
-              "USE_LUT_PHOTOION must be false when DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value");
-
-// the photoionisation tables assume a Planck radiation field, so they cannot use the fits of the bins
-static_assert(!MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value() || !USE_LUT_PHOTOION,
-              "USE_LUT_PHOTOION must be false when MULTIBIN_RADFIELD_FIRST_TIMESTEP has a value");
-
 std::vector<double> J_normfactor;
 
 struct RadFieldBins {
