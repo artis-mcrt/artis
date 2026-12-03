@@ -625,16 +625,28 @@ The code must compile with nvc++ and with hipcc, also with `STDPAR=ON GPU=ON`.
   different option set or of an older binary.
 - `input.toml` holds one `key = value` on each line, in a subset of TOML that
   artistools reads with a TOML library. `read_input_parameters()` of
-  `input.cc` stops the run for an unknown key, a second line of a key, an
-  absent key, and a value that `parse_toml_value()` does not accept. For a new
-  parameter, add a member to `InputParameters` and a row to
-  `input_parameter_keys`, and add the key to `scripts/input-template.toml`, to
-  the input files of each test, and to the table of `docs/inputfiles.md`. At
-  the start of a new simulation, `sn3d` writes its rank count to
+  `input.cc` stops the run for each of these conditions:
+  - an unknown key;
+  - a second line of a key;
+  - an absent key;
+  - a value that `parse_toml_value()` does not accept;
+  - a byte that is not printable ASCII or a tab, also in a comment.
+
+  For a new parameter, add a member to `InputParameters` and a row to
+  `input_parameter_keys`. Then add the key to these files:
+  - `scripts/input-template.toml`;
+  - the input files of each test;
+  - the table of `docs/inputfiles.md`.
+
+  `scripts/convert_input_txt.py` gives the value of the template to a key that
+  an `input.txt` does not hold.
+
+  At the start of a new simulation, `sn3d` writes its rank count to
   `num_packet_files` of `input.toml`, and it writes the same content to
-  `input-newrun.toml`. At each restart point, it sets `timestep_start` and
-  `continue_from_saved`. Each other line stays as it is. If `input.toml` and `input.toml.zst` are both
-  absent at the start of a run, rank 0 restores `input.toml` from that copy. `exspec` does the same and changes no other
+  `input-newrun.toml`. At each restart point, it sets only `timestep_start`
+  and `continue_from_saved`. Each other line stays as it is. If `input.toml`
+  and `input.toml.zst` are both absent at the start of a run, rank 0 restores
+  `input.toml` from that copy. `exspec` does the same and changes no other
   input file.
 - The model files use a different helper. `model.txt`, `abundances.txt`, and
   `transitiondata.txt` take each number with `parse_next_token()`, which

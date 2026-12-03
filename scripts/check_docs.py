@@ -9,7 +9,8 @@ The script makes three checks:
 - the help text of the Makefile, MAKE_OPTION_NAMES of the Makefile, and the table of docs/makeoptions.md have the
   same options;
 - each log message that docs/troubleshooting.md quotes is in the source;
-- input_parameter_keys of input.cc, the table of docs/inputfiles.md, and scripts/input-template.toml have the same keys.
+- input_parameter_keys of input.cc, the table of docs/inputfiles.md, and scripts/input-template.toml have the same
+  keys, each one time, and the template gives each key a value that sn3d accepts.
 
 The script gives the status 0 when each check passes, 2 for an incorrect argument, and 1 otherwise.
 """
@@ -25,6 +26,16 @@ DOCS_PATH = REPO_ROOT / "docs"
 
 # a shorter part of a quoted message, e.g. "cell", also occurs by chance in the source
 MIN_QUOTED_FRAGMENT_LENGTH = 12
+
+# the form of a value of input.toml for each type of a member of InputParameters, as parse_toml_value() of input.h
+# accepts it
+TOML_INTEGER_PATTERN = r"-?(0|[1-9][0-9]*)"
+TOML_VALUE_PATTERNS = {
+    "bool": r"true|false",
+    "double": TOML_INTEGER_PATTERN + r"(\.[0-9]+)?([eE][-+]?[0-9]+)?",
+    "int": TOML_INTEGER_PATTERN,
+    "std::int64_t": TOML_INTEGER_PATTERN,
+}
 
 
 def find_make_option_differences() -> list[str]:
@@ -81,21 +92,49 @@ def find_quoted_messages_not_in_source(source: str) -> list[str]:
 
 
 def find_input_key_differences(source: str) -> list[str]:
-    """Give a message for each key of input.toml that input.cc, docs/inputfiles.md, and the template do not all hold."""
+    """Give a message for each key of input.toml that input.cc, docs/inputfiles.md, and the template do not all hold.
+
+    A second table row or a second template line for a key also gives a message. So does a value of the template that
+    sn3d does not accept.
+    """
     array_match = re.search(r"input_parameter_keys = .*?\(\{(.*?)\n\}\);", source, re.DOTALL)
-    if array_match is None:
-        return ["input.cc: the array input_parameter_keys is absent"]
-    keys_in_source = set(re.findall(r'\.key = "(\w+)"', array_match.group(1)))
+    struct_match = re.search(r"struct InputParameters \{(.*?)\n\};", source, re.DOTALL)
+    if array_match is None or struct_match is None:
+        return ["input.cc: the array input_parameter_keys or the struct InputParameters is absent"]
+    members_of_keys = dict(re.findall(r'\.key = "(\w+)",\s*\.member = &InputParameters::(\w+)', array_match.group(1)))
+    types_of_members = {
+        member: cpp_type
+        for cpp_type, member in re.findall(r"^ *([\w:]+) (\w+)\{\};$", struct_match.group(1), re.MULTILINE)
+    }
     page = (DOCS_PATH / "inputfiles.md").read_text(encoding="utf-8")
     input_section = page[page.index("## input.toml") : page.index("## model.txt")]
-    keys_on_page = set(re.findall(r"^\| `(\w+)` \| .* \| .* \|$", input_section, re.MULTILINE))
+    keys_on_page = re.findall(r"^\| `(\w+)` \| .* \| .* \|$", input_section, re.MULTILINE)
     template = (REPO_ROOT / "scripts" / "input-template.toml").read_text(encoding="utf-8")
-    keys_in_template = set(re.findall(r"^(\w+) *=", template, re.MULTILINE))
-    return [
-        f"the key {key} of input.toml: input.cc and {name} differ on whether it exists"
-        for name, keys in (("docs/inputfiles.md", keys_on_page), ("scripts/input-template.toml", keys_in_template))
-        for key in sorted(keys_in_source ^ keys)
+    values_in_template = [
+        (key, value_text.strip()) for key, value_text in re.findall(r"^(\w+) *=([^#\n]*)", template, re.MULTILINE)
     ]
+    keys_of_files = {
+        "docs/inputfiles.md": keys_on_page,
+        "scripts/input-template.toml": [key for key, _ in values_in_template],
+    }
+    errors = [
+        f"the key {key} of input.toml: input.cc and {name} differ on whether it exists"
+        for name, keys in keys_of_files.items()
+        for key in sorted(set(members_of_keys) ^ set(keys))
+    ]
+    errors += [
+        f"the key {key} of input.toml: {name} has it {keys.count(key)} times"
+        for name, keys in keys_of_files.items()
+        for key in sorted(set(keys))
+        if keys.count(key) > 1
+    ]
+    for key, value_text in values_in_template:
+        cpp_type = types_of_members.get(members_of_keys.get(key, ""), "")
+        if key in members_of_keys and cpp_type not in TOML_VALUE_PATTERNS:
+            errors.append(f"the key {key} of input.toml: check_docs.py has no value pattern for its type '{cpp_type}'")
+        elif key in members_of_keys and re.fullmatch(TOML_VALUE_PATTERNS[cpp_type], value_text) is None:
+            errors.append(f"scripts/input-template.toml: sn3d does not accept the value '{value_text}' of {key}")
+    return errors
 
 
 def main() -> int:

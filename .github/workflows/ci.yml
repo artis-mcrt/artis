@@ -246,8 +246,11 @@ jobs:
                   set -eo pipefail
                   # a failed comparison removes the final marker, so updatechecksums.yml does not take this artifact
                   trap 'rm -f ../${{ matrix.testname }}_inputfiles/results_md5_final.txt.complete' EXIT
-                  finish=$(awk '$1 == "timestep_finish" {print $3}' input-resume.toml)
+                  finish=$(sed -En 's/^timestep_finish *= *([0-9]+).*/\1/p' input-resume.toml)
                   sed -E "s/^(timestep_finish *= *)[0-9]+/\1${finish}/" input-newrun.toml > input.toml
+                  # a test file with a different form of this line must stop the step here
+                  [ -n "$finish" ]
+                  grep -Eq '^timestep_finish *= *'"$finish"'( |#|$)' input.toml
                   time mpirun -np 4 --oversubscribe --mca osc ^ucx --mca mpi_yield_when_idle 1 ./sn3d
                   rm -f ./*.tmp
                   mpirun -np 2 --oversubscribe --mca osc ^ucx ./exspec

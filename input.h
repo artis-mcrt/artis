@@ -8,7 +8,9 @@
 #include <charconv>
 #include <cmath>
 #include <concepts>
+#include <cstddef>
 #include <cstdlib>
+#include <format>
 #include <istream>
 #include <limits>
 #include <memory>
@@ -337,7 +339,8 @@ static_assert(!is_toml_number("inf") && !is_toml_number("nan") && !is_toml_numbe
 static_assert(!is_toml_number("03.5") && !is_toml_number("1_000.0") && !is_toml_number("1e5x"));
 
 // Read a value of input.toml: true or false for a bool, and a number for each other type. The file must stay valid
-// TOML, so a spelling that only stream extraction accepts gives false, e.g. 008, 3., and +1.
+// TOML, so a spelling of stream extraction that TOML forbids gives false, e.g. 008 and 3. A plus sign and an
+// underscore also give false, although TOML permits them.
 template <typename T>
 [[nodiscard]] inline auto parse_toml_value(std::string_view text, T& value) -> bool {
   if constexpr (std::same_as<T, bool>) {
@@ -347,6 +350,19 @@ template <typename T>
     const bool is_valid_toml = std::floating_point<T> ? is_toml_number(text) : is_toml_integer(text);
     return is_valid_toml && parse_next_token(text, value);
   }
+}
+
+// Return a `key = value` line of input.toml with a new value. The key and the comment stay, and the comment stays in
+// its column if the new value is short enough.
+[[nodiscard]] inline auto replace_toml_line_value(const std::string_view line, std::string new_value) -> std::string {
+  const auto equals_position = line.find('=');
+  const auto comment = line.substr(std::min(line.find('#'), line.size()));
+  const auto old_value_width =
+      std::ssize(line) - std::ssize(comment) - static_cast<std::ptrdiff_t>(equals_position) - 2;
+  if (!comment.empty()) {
+    new_value.resize(static_cast<size_t>(std::max(old_value_width, std::ssize(new_value) + 1)), ' ');
+  }
+  return std::format("{}= {}{}", line.substr(0, equals_position), new_value, comment);
 }
 
 #endif  // INPUT_H

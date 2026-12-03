@@ -44,15 +44,20 @@ with the tag that you select:
 
 ```sh
 git -C artis checkout v2026.11.9
+rm -f input.toml
 cp artis/scripts/input-template.txt input.txt
 ```
 
-The second command copies the template of the tag, because the input parameters can change between versions. The
-tags up to `v2026.11.9` read `input.txt`, which gives each value by the number of its line. A later tag reads
-`input.toml`, so copy `artis/scripts/input-template.toml` to `input.toml` for such a tag. The
-tags from `v2023.10` to `v2026.5.15` have no template. For such a tag, copy
-`artis/tests/classicmode_1d_3dgrid_inputfiles/input-newrun.txt` to `input.txt` instead. That file is the `input.txt`
-of a test of the tag, so its lines agree with the code of the tag. The tags before `v2023.10` have no template and no such file of the test.
+The tags up to `v2026.11.9` read `input.txt`, which gives each value by the number of its line. The second command
+removes the `input.toml` of the branch `release`. artistools otherwise reads that file and not the `input.txt` of the
+simulation. The third command copies the template of the tag, because the input parameters can change between
+versions.
+
+A later tag reads `input.toml`. For such a tag, replace the last two commands with
+`cp artis/scripts/input-template.toml input.toml`. The tags from `v2023.10` to `v2026.5.15` have no template. For such
+a tag, copy `artis/tests/classicmode_1d_3dgrid_inputfiles/input-newrun.txt` to `input.txt` instead. That file is the
+`input.txt` of a test of the tag, so its lines agree with the code of the tag. The tags before `v2023.10` have no
+template and no such file of the test.
 
 Next, go into the source folder:
 
@@ -82,8 +87,9 @@ cd ..
 ```
 
 Then make sure that the model folder holds a full set of input files: `model.txt`, `abundances.txt` (only for a
-`model.txt` of format version 1), an atomic database (see [Atomic and model data](data.md)), and `input.toml`. The `input.toml` of the template holds the values of
-a test model. Set these values for your model: the {term}`timesteps <timestep>`, the times, and the {term}`LTE` and grey
+`model.txt` of format version 1), an atomic database (see [Atomic and model data](data.md)), and `input.toml`. A tag
+up to `v2026.11.9` needs `input.txt` in place of `input.toml`. The file of the template holds the values of a test
+model. Set these values for your model: the {term}`timesteps <timestep>`, the times, and the {term}`LTE` and grey
 timesteps (see [Input files](inputfiles.md)).
 
 ## Submit the job

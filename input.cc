@@ -177,9 +177,9 @@ template <typename T>
     return "true or false";
   }
   if constexpr (std::floating_point<T>) {
-    return "a number of TOML, e.g. 3, 0.5, or 1e-6, and not 3. or +1";
+    return "a number of TOML with no plus sign in front, e.g. 3, 0.5, or 1e-6, and not 3. or +1";
   }
-  return "an integer of TOML, e.g. 8, and not 008 or 8.0";
+  return "an integer of TOML with no plus sign in front, e.g. 8, and not 008, 8.0, or +8";
 }
 
 // The key of a line of input.toml, or an empty text for a line without an equals sign before its comment.
@@ -192,16 +192,37 @@ template <typename T>
 }
 static_assert(get_input_parameter_key("timestep_start = 0   # the first timestep") == "timestep_start");
 static_assert(get_input_parameter_key("# num_timesteps = 10").empty());
+static_assert(get_input_parameter_key("\tnum_timesteps=10#c") == "num_timesteps");
+static_assert(get_input_parameter_key("num_timesteps 10  # the value needs an = sign").empty());
+static_assert(get_input_parameter_key("= 10").empty() && get_input_parameter_key("").empty());
 
 // Read input.toml. Each line that is not blank and not a comment is `key = value`, and a # starts a comment. The
-// value is true or false, an integer, or a float. These rules are a subset of TOML, so a TOML library can also read
-// the file. An unknown key, a second line for a key, an absent key, and an unreadable value each stop the run.
+// value is true or false, an integer, or a float. The file holds only printable ASCII characters and tabs. These rules
+// are a subset of TOML, so a TOML library can also read the file. Each of these stops the run:
+// - a character that the file must not hold;
+// - an unknown key;
+// - a second line for a key;
+// - an absent key;
+// - an unreadable value.
 auto read_input_parameters(const std::string_view filename) -> InputParameters {
   InputParameters parameters;
   std::array<bool, input_parameter_keys.size()> key_was_read{};
   auto file = istream_required(filename);
   std::string line;
-  while (get_noncommentline(file, line)) {
+  for (int line_number = 1; std::getline(file, line); line_number++) {
+    if (line.ends_with('\r')) {
+      line.pop_back();
+    }
+    for (const char character : line) {
+      const auto byte = static_cast<unsigned char>(character);
+      if ((byte < 0x20 && byte != '\t') || byte >= 0x7F) {
+        fatal_crash("{} has the byte 0x{:02X} in line {}, but it must hold only printable ASCII characters and tabs",
+                    filename, static_cast<int>(byte), line_number);
+      }
+    }
+    if (lineiscommentonly(line)) {
+      continue;
+    }
     const auto key = get_input_parameter_key(line);
     if (key.empty()) {
       fatal_crash("{} has the line '{}', but each line must be 'key = value'", filename, line);
@@ -217,12 +238,12 @@ auto read_input_parameters(const std::string_view filename) -> InputParameters {
     key_was_read[key_index] = true;
 
     const auto line_without_comment = std::string_view{line}.substr(0, line.find('#'));
-    const auto valuetext = trim_token_whitespace(line_without_comment.substr(line_without_comment.find('=') + 1));
+    const auto value_text = trim_token_whitespace(line_without_comment.substr(line_without_comment.find('=') + 1));
     std::visit(
         [&](const auto member) {
           auto& value = parameters.*member;
-          if (!parse_toml_value(valuetext, value)) {
-            fatal_crash("{} gives {} = '{}', but the value must be {}", filename, key, valuetext,
+          if (!parse_toml_value(value_text, value)) {
+            fatal_crash("{} gives {} = '{}', but the value must be {}", filename, key, value_text,
                         get_toml_value_form<std::remove_cvref_t<decltype(value)>>());
           }
         },
@@ -2167,18 +2188,23 @@ void setup_nlte_levels() {
 // istream_required() cannot find input.toml, e.g. after a cleanup of the model folder. inputfile_exists() searches the
 // same folders and the same plain and compressed forms as istream_required(), e.g. data/input.toml.zst. Otherwise an
 // input.toml that only the reader finds starts a new simulation, which removes the files of the previous simulation.
+// An input.txt can hold the state of a simulation of an older version, so it stops the run before input-newrun.toml
+// starts a new simulation.
 auto get_parameterfile_name() -> std::string_view {
   const std::filesystem::path modelfolder{globals::path_to_modelfolder};
   if (inputfile_exists("input.toml")) {
     return "input.toml";
   }
-  if (std::filesystem::exists(modelfolder / "input-newrun.toml")) {
+  const bool has_input_txt = inputfile_exists("input.txt");
+  if (!has_input_txt && std::filesystem::exists(modelfolder / "input-newrun.toml")) {
     return "input-newrun.toml";
   }
-  if (inputfile_exists("input.txt") || std::filesystem::exists(modelfolder / "input-newrun.txt")) {
+  if (has_input_txt || std::filesystem::exists(modelfolder / "input-newrun.txt")) {
     fatal_crash(
-        "The model folder has an input.txt, which gives each value by the number of its line. This version reads "
-        "input.toml, which gives each value by a key. Make input.toml with artis/scripts/convert_input_txt.py");
+        "The model folder has {} and no input.toml. That file gives each value by the number of its line. This "
+        "version reads only input.toml, which gives each value by a key. Make input.toml with "
+        "artis/scripts/convert_input_txt.py",
+        has_input_txt ? "input.txt" : "input-newrun.txt");
   }
   // istream_required() stops the run and names the folders of its search
   return "input.toml";
@@ -2230,10 +2256,7 @@ void read_parameterfile(std::span<Packet> packets) {
     printlnlog("{} specified random number seed is {}", filename, random_seed);
   } else {
 #if defined REPRODUCIBLE && REPRODUCIBLE
-    fatal_crash(
-        "REPRODUCIBLE mode requires a positive random_seed in input.toml "
-        "(found {})",
-        random_seed);
+    fatal_crash("REPRODUCIBLE mode requires a positive random_seed in {} (found {})", filename, random_seed);
 #endif
     // half of the range keeps the sum with the rank offset below inside the 32-bit range of the seed
     random_seed = get_rng_random_seed() / 2;
@@ -2252,7 +2275,8 @@ void read_parameterfile(std::span<Packet> packets) {
     const auto [firstpktindex_thisrank, npkts_thisrank] =
         get_range_chunk(NUM_PACKETS, globals::nprocs, globals::my_rank);
     assert_always(std::ssize(packets) <= npkts_thisrank);
-    const auto rank_seed_base = static_cast<std::uint64_t>(random_seed + firstpktindex_thisrank);
+    const auto rank_seed_base =
+        static_cast<std::uint64_t>(random_seed) + static_cast<std::uint64_t>(firstpktindex_thisrank);
     for (auto packetnumber = 0ZU; packetnumber < std::size(packets); packetnumber++) {
       get_rngstate(packets[packetnumber]).seed64(rank_seed_base + packetnumber);
     }
@@ -2262,15 +2286,16 @@ void read_parameterfile(std::span<Packet> packets) {
     // This runs on the main thread only; OpenMP/stdpar worker threads get their own randomly-seeded
     // thread_local generators on first use (see get_rngstate()), so multi-threaded runs are not
     // reproducible (they also accumulate to shared memory in a non-deterministic order)
-    const auto rngseed = random_seed + static_cast<std::int64_t>(13 * globals::my_rank * get_max_threads());
-    // the generator takes a 32-bit seed, so a larger seed stops the run instead of a silent truncation
-    if (!std::in_range<std::uint32_t>(rngseed)) {
+    const auto rank_seed_offset = std::int64_t{13} * globals::my_rank * get_max_threads();
+    // the generator takes a 32-bit seed, so a larger seed stops the run instead of a silent truncation. The first test
+    // keeps the sum inside the range of its type
+    if (!std::in_range<std::uint32_t>(random_seed) || !std::in_range<std::uint32_t>(random_seed + rank_seed_offset)) {
       fatal_crash(
-          "the random_seed {} of input.toml gives rank {} the seed {}, which is outside the 32-bit range of the "
-          "generator. "
-          "Give a smaller seed",
-          random_seed, globals::my_rank, rngseed);
+          "the random_seed {} of {} plus the offset {} of rank {} is outside the 32-bit range of the generator. Give a "
+          "smaller seed",
+          random_seed, filename, rank_seed_offset, globals::my_rank);
     }
+    const auto rngseed = random_seed + rank_seed_offset;
     get_rngstate().seed(static_cast<std::uint32_t>(rngseed));
     for (int n = 0; n < 100; n++) {
       rng_uniform(get_rngstate());
@@ -2313,9 +2338,9 @@ void read_parameterfile(std::span<Packet> packets) {
     // the bins are fitted only after the LTE timesteps, and radfield() reads them from this timestep
     if (globals::num_lte_timesteps > *MULTIBIN_RADFIELD_FIRST_TIMESTEP) {
       fatal_crash(
-          "input.toml gives num_lte_timesteps {}, but the multibin radiation field needs num_lte_timesteps <= "
+          "{} gives num_lte_timesteps {}, but the multibin radiation field needs num_lte_timesteps <= "
           "MULTIBIN_RADFIELD_FIRST_TIMESTEP = {}",
-          globals::num_lte_timesteps, *MULTIBIN_RADFIELD_FIRST_TIMESTEP);
+          filename, globals::num_lte_timesteps, *MULTIBIN_RADFIELD_FIRST_TIMESTEP);
     }
   }
   if constexpr (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value_or(0.F) > 0.F) {
@@ -2323,9 +2348,9 @@ void read_parameterfile(std::span<Packet> packets) {
     // exspec gives no packets and solves no thermal balance
     if (!packets.empty() && globals::num_lte_timesteps < globals::ntimesteps) {
       fatal_crash(
-          "input.toml gives num_lte_timesteps {} and num_timesteps {}, but a nonzero "
+          "{} gives num_lte_timesteps {} and num_timesteps {}, but a nonzero "
           "RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY needs num_lte_timesteps >= num_timesteps",
-          globals::num_lte_timesteps, globals::ntimesteps);
+          filename, globals::num_lte_timesteps, globals::ntimesteps);
     }
   }
   printlnlog("input: doing the first {} timesteps in LTE", globals::num_lte_timesteps);
@@ -2370,12 +2395,12 @@ void read_parameterfile(std::span<Packet> packets) {
       "approximation for the first {} timesteps",
       globals::optical_depth_is_thick, globals::num_grey_timesteps);
 
-  // the number of packet files, one for each sn3d rank
   globals::nprocs_exspec = parameters.num_packet_files;
 }
 
-// Write input.toml again with the number of packet files. For nts >= 0, input.toml makes the next job continue at
-// timestep nts. For nts < 0, a new simulation also writes the copy input-newrun.toml. Each other line stays as it is.
+// Write input.toml again. For nts >= 0, timestep_start and continue_from_saved make the next job continue at timestep
+// nts. For nts < 0, a new simulation sets num_packet_files and also writes the copy input-newrun.toml. Each other line
+// stays as it is.
 void update_parameterfile(const int nts) {
   assert_always(globals::my_rank == 0);
   if (nts >= 0) {
@@ -2384,7 +2409,8 @@ void update_parameterfile(const int nts) {
     printlog("Write input.toml again with the number of packet files, and copy it to input-newrun.toml...");
   }
 
-  auto file = istream_required(get_parameterfile_name());
+  const auto filename = get_parameterfile_name();
+  auto file = istream_required(filename);
 
   auto fileout = open_uncompressed_output_file("input.toml.tmp");
 
@@ -2396,28 +2422,19 @@ void update_parameterfile(const int nts) {
       new_value = std::format("{}", nts);
     } else if (nts >= 0 && key == "continue_from_saved") {
       new_value = "true";
-    } else if (key == "num_packet_files") {
+    } else if (nts < 0 && key == "num_packet_files") {
       new_value = std::format("{}", globals::nprocs_exspec);
     }
 
     if (!new_value.empty()) {
-      const std::string_view old_line{line};
-      const auto equals_position = old_line.find('=');
-      const auto comment = old_line.substr(std::min(old_line.find('#'), old_line.size()));
-      // the comment of the line stays in its column if the new value is short enough
-      const auto old_value_width =
-          std::ssize(old_line) - std::ssize(comment) - static_cast<std::ptrdiff_t>(equals_position) - 2;
-      if (!comment.empty()) {
-        new_value.resize(static_cast<size_t>(std::max(old_value_width, std::ssize(new_value) + 1)), ' ');
-      }
-      line = std::format("{}= {}{}", old_line.substr(0, equals_position), new_value, comment);
+      line = replace_toml_line_value(line, std::move(new_value));
     }
 
     std::println(fileout, "{}", line);
   }
 
   if (file.bad() || !file.eof()) {
-    fatal_crash("Could not read input.toml for the parameter file update.");
+    fatal_crash("Could not read {} for the parameter file update.", filename);
   }
   fileout.close();
   if (fileout.fail()) {

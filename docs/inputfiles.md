@@ -36,8 +36,19 @@ starts a comment, and the file can have blank lines. A value is an integer, a nu
 exponent, or `true` or `false`. These rules are a subset of [TOML](https://toml.io), so a TOML library can read the
 file.
 
-The file must give each key of this table one time. `sn3d` and `exspec` stop for an unknown key, for a second line
-of a key, for an absent key, and for a value that the key does not accept:
+`sn3d` and `exspec` stop for each of these conditions:
+
+- an unknown key;
+- a second line of a key;
+- an absent key;
+- a value that the key does not accept;
+- a character that is not a printable ASCII character or a tab.
+
+The last condition also applies to a comment, so a comment cannot hold an accented letter or a degree sign. TOML
+forbids some characters, and this rule makes sure that a TOML library can read each file that `sn3d` accepts. A line
+can end with a carriage return before the line feed.
+
+The file must give each key of this table one time:
 
 | Key | Value | Meaning |
 | --- | --- | --- |
@@ -49,22 +60,29 @@ of a key, for an absent key, and for a value that the key does not accept:
 | `time_end_days` | number | The end time of the model in days. |
 | `continue_from_saved` | `true` or `false` | `false` starts a new simulation. `true` continues from the restart files of a previous job. With `timestep_start` 0, the run is always a new simulation. |
 | `num_lte_timesteps` | integer | The number of timesteps at the start of the model that use LTE populations. The value must be 1 or more. |
-| `num_grey_timesteps` | integer | The number of timesteps at the start of the model that have grey cells (see below). |
-| `grey_optical_depth_threshold` | number | The grey optical depth that makes a cell a grey cell (see below). |
+| `num_grey_timesteps` | integer | The number of timesteps at the start of the model that have thick cells (see below). |
+| `grey_optical_depth_threshold` | number | The grey optical depth that makes a cell a thick cell (see below). |
 | `num_packet_files` | integer | The number of packet files that `exspec` reads, one for each `sn3d` rank. `sn3d` sets this value itself. |
 
 TOML has stricter rules for a number than the other input files. An integer has no leading zero, so write `8` and
-not `008`. A decimal point has a digit on each side, so write `3.0` and not `3.`. A number has no plus sign in front.
-A key of a number also accepts an integer, e.g. `time_start_days = 3`.
+not `008`. A decimal point has a digit on each side, so write `3.0` and not `3.`. `sn3d` also accepts no plus sign in
+front of a number and no underscore between two digits, although TOML permits them. A key of a number also accepts
+an integer, e.g. `time_start_days = 3`.
 
 Start from `scripts/input-template.toml`, or see
 [tests/classicmode_3d_inputfiles/input-newrun.toml](https://github.com/artis-mcrt/artis/blob/main/tests/classicmode_3d_inputfiles/input-newrun.toml)
 for an example.
 
 Versions of ARTIS before December 2026 read `input.txt`, which gives each value by the number of its line. `sn3d`
-stops if the model folder has only that file. To convert the file, run `artis/scripts/convert_input_txt.py` in the
-model folder. The script writes `input.toml` and `input-newrun.toml` from `input.txt` and `input-newrun.txt`, and it
-keeps the old files.
+stops if the model folder has `input.txt` and no `input.toml`. It also stops if `input-newrun.txt` is the only
+parameter file of the folder. To convert the files, run `artis/scripts/convert_input_txt.py` in the model folder. The
+script writes `input.toml` and `input-newrun.toml` from `input.txt` and `input-newrun.txt`. Then it adds `.converted`
+to the name of each old file, so that no program reads a file that is out of date. If one of the files has an error,
+the script changes no file.
+
+The script needs `python3` and no package. To use the model folder with the older version again, remove the two
+`.toml` files and remove `.converted` from the names of the old files. Do this only before the first job of the
+new version. The old files do not get the later restart points.
 
 The {term}`timesteps <timestep>`:
 
@@ -81,19 +99,19 @@ The {term}`timesteps <timestep>`:
 - `time_start_days` must be more than 0 and less than `time_end_days`. The snapshot time of `model.txt` must not be after
   `time_start_days`.
 
-The {term}`LTE` timesteps and the grey cells:
+The {term}`LTE` timesteps and the thick cells:
 
 - With a value for `MULTIBIN_RADFIELD_FIRST_TIMESTEP`, `num_lte_timesteps` must not be larger than that value.
 - With a nonzero `RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY`, `num_lte_timesteps` must be `num_timesteps` or larger.
 - With the Spencer-Fano solver (`NT_SCHEME`), the first solution comes at the timestep `num_lte_timesteps` + 1.
 - `sn3d` estimates the grey optical depth of each cell as its grey opacity, times its density, times the distance from
-  the cell to the outer boundary of the model. A cell with a depth of
-  `grey_optical_depth_threshold` or more gets the {term}`grey opacity` treatment. This applies to each timestep before the timestep
+  the cell to the outer boundary of the model. A cell with a depth of `grey_optical_depth_threshold` or more is a
+  thick cell and gets the {term}`grey opacity` treatment. This applies to each timestep before the timestep
   `num_grey_timesteps`.
 
 At the start of a new simulation, `sn3d` writes its rank count to `num_packet_files` of `input.toml`.
-It saves a copy in `input-newrun.toml`. At each restart point, it sets `timestep_start` and `continue_from_saved`
-only in `input.toml`. Each other line stays as it is, with its comment.
+It saves a copy in `input-newrun.toml`. At each restart point, it sets only `timestep_start` and
+`continue_from_saved`, and only in `input.toml`. Each other line stays as it is, with its comment.
 
 If the search for `input.toml` and `input.toml.zst` finds neither file, both programs look for a plain
 `input-newrun.toml` in the model folder. If they find it, they restore it to `input.toml`. The search covers the same

@@ -1577,6 +1577,17 @@ void test_parse_toml_value() {
   check(!parse_toml_value("1e400", number), "a float above the range of the type is rejected");
 }
 
+void test_replace_toml_line_value() {
+  std::println("replace_toml_line_value...");
+  check(replace_toml_line_value("key = 0    # c", "12") == "key = 12   # c", "the comment stays in its column");
+  check(replace_toml_line_value("key = false  # c", "true") == "key = true   # c", "a shorter value gets more spaces");
+  check(replace_toml_line_value("key = 0 # c", "1792") == "key = 1792 # c", "a longer value moves the comment");
+  check(replace_toml_line_value("key=0#c", "7") == "key= 7 #c", "a line without spaces gets them around the value");
+  check(replace_toml_line_value("key = 0", "7") == "key = 7", "a line without a comment gets no spaces at its end");
+  check(replace_toml_line_value("\tkey\t=\t0\t# c", "7") == "\tkey\t= 7 # c", "the text before the = sign stays");
+  check(replace_toml_line_value("key = 0 # c\r", "7") == "key = 7 # c\r", "the end of the comment stays");
+}
+
 void test_parse_next_token() {
   std::println("parse_next_token...");
   {
@@ -2433,6 +2444,7 @@ auto main() -> int {
   test_recombination_rate_rows();
   test_input_helpers();
   test_parse_toml_value();
+  test_replace_toml_line_value();
   test_parse_next_token();
   test_seed64_distinct_states();
   test_count_groundterm_levels();

@@ -41,5 +41,5 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
 - `make_options_docs.py`: write the [Compile-time options](options.md) page from `artisoptions_doc.md` and the {term}`presets <preset>`.
 - `check_docs.py`: compare the make options, the quoted log messages, and the `input.toml` table of `docs/` with the
   source.
-- `convert_input_txt.py`: write `input.toml` from an `input.txt` of a version of ARTIS before December 2026 (see
-  [Input files](inputfiles.md#inputtoml)).
+- `convert_input_txt.py`: write `input.toml` from the `input.txt` of a version of ARTIS before December 2026, and add
+  `.converted` to the name of the old file (see [Input files](inputfiles.md#inputtoml)).

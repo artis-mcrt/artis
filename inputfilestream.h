@@ -154,8 +154,8 @@ class InputFileStream : public std::istream {
   fatal_crash("Could not open file '{}'. The search tried {} in the folder '{}'.{}", filename, searched_paths,
               current_path_error ? std::format("unknown ({})", current_path_error.message()) : working_folder.string(),
               filename == "input.toml"
-                  ? " sn3d and exspec read input-newrun.toml only if input.toml is absent. Thus both files are absent, "
-                    "or the program cannot open input.toml."
+                  ? " sn3d and exspec use a plain input-newrun.toml of the model folder only if input.toml is absent. "
+                    "Thus neither file is there, or the program cannot open input.toml."
                   : "");
 }
 
