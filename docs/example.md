@@ -133,7 +133,7 @@ Two values of the preset are important for the timesteps of the next section:
 
 ## 5. Set the timesteps
 
-`input.toml` comes from the test, which runs 8 of 10 timesteps. Change the values of three keys, so that the run has
+`input.toml` comes from the test, which runs 8 of 10 timesteps. Change the values of three keys. The run then has
 50 timesteps from 170 to 250 days and runs all of them:
 
 ```toml

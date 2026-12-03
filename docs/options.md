@@ -208,7 +208,7 @@ The maximum width of a constant timestep in days. The code divides the constant 
 
 `std::optional<double> TIMESTEP_SIZE_TRANSITION_TIME_DAYS`
 
-The time of the change between the two schemes in days. The hybrid schemes need a value between tmin and tmax of input.toml. With the other schemes, a value gives a compile error.
+The time of the change between the two schemes in days. The hybrid schemes need a value between time_start_days and time_end_days of input.toml. With the other schemes, a value gives a compile error.
 
 **Every preset:** no value
 
