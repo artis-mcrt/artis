@@ -85,7 +85,7 @@ def find_input_key_differences(source: str) -> list[str]:
     array_match = re.search(r"input_parameter_keys = .*?\(\{(.*?)\n\}\);", source, re.DOTALL)
     if array_match is None:
         return ["input.cc: the array input_parameter_keys is absent"]
-    keys_in_source = set(re.findall(r'\{"(\w+)", &InputParameters::', array_match.group(1)))
+    keys_in_source = set(re.findall(r'\.key = "(\w+)"', array_match.group(1)))
     page = (DOCS_PATH / "inputfiles.md").read_text(encoding="utf-8")
     input_section = page[page.index("## input.toml") : page.index("## model.txt")]
     keys_on_page = set(re.findall(r"^\| `(\w+)` \| .* \| .* \|$", input_section, re.MULTILINE))

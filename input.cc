@@ -148,22 +148,26 @@ struct InputParameters {
   int num_packet_files{};
 };
 
-using InputParameterMember = std::variant<std::int64_t InputParameters::*, int InputParameters::*,
-                                          double InputParameters::*, bool InputParameters::*>;
+struct InputParameterKey {
+  std::string_view key;
+  std::variant<std::int64_t InputParameters::*, int InputParameters::*, double InputParameters::*,
+               bool InputParameters::*>
+      member;
+};
 
 // the keys of input.toml. The file must give each key one time.
-constexpr auto input_parameter_keys = std::to_array<std::pair<std::string_view, InputParameterMember>>({
-    {"random_seed", &InputParameters::random_seed},
-    {"num_timesteps", &InputParameters::num_timesteps},
-    {"timestep_start", &InputParameters::timestep_start},
-    {"timestep_finish", &InputParameters::timestep_finish},
-    {"time_start_days", &InputParameters::time_start_days},
-    {"time_end_days", &InputParameters::time_end_days},
-    {"continue_from_saved", &InputParameters::continue_from_saved},
-    {"num_lte_timesteps", &InputParameters::num_lte_timesteps},
-    {"num_grey_timesteps", &InputParameters::num_grey_timesteps},
-    {"grey_optical_depth_threshold", &InputParameters::grey_optical_depth_threshold},
-    {"num_packet_files", &InputParameters::num_packet_files},
+constexpr auto input_parameter_keys = std::to_array<InputParameterKey>({
+    {.key = "random_seed", .member = &InputParameters::random_seed},
+    {.key = "num_timesteps", .member = &InputParameters::num_timesteps},
+    {.key = "timestep_start", .member = &InputParameters::timestep_start},
+    {.key = "timestep_finish", .member = &InputParameters::timestep_finish},
+    {.key = "time_start_days", .member = &InputParameters::time_start_days},
+    {.key = "time_end_days", .member = &InputParameters::time_end_days},
+    {.key = "continue_from_saved", .member = &InputParameters::continue_from_saved},
+    {.key = "num_lte_timesteps", .member = &InputParameters::num_lte_timesteps},
+    {.key = "num_grey_timesteps", .member = &InputParameters::num_grey_timesteps},
+    {.key = "grey_optical_depth_threshold", .member = &InputParameters::grey_optical_depth_threshold},
+    {.key = "num_packet_files", .member = &InputParameters::num_packet_files},
 });
 
 // the form of a value of input.toml, for the message of an unreadable value
@@ -203,8 +207,7 @@ auto read_input_parameters(const std::string_view filename) -> InputParameters {
       fatal_crash("{} has the line '{}', but each line must be 'key = value'", filename, line);
     }
     const auto key_index = static_cast<size_t>(std::ranges::distance(
-        input_parameter_keys.begin(),
-        std::ranges::find(input_parameter_keys, key, [](const auto& key_and_member) { return key_and_member.first; })));
+        input_parameter_keys.begin(), std::ranges::find(input_parameter_keys, key, &InputParameterKey::key)));
     if (key_index == input_parameter_keys.size()) {
       fatal_crash("{} has the unknown key '{}'. scripts/input-template.toml shows the keys", filename, key);
     }
@@ -223,12 +226,12 @@ auto read_input_parameters(const std::string_view filename) -> InputParameters {
                         get_toml_value_form<std::remove_cvref_t<decltype(value)>>());
           }
         },
-        input_parameter_keys[key_index].second);
+        input_parameter_keys[key_index].member);
   }
   for (size_t key_index = 0; key_index < input_parameter_keys.size(); key_index++) {
     if (!key_was_read[key_index]) {
       fatal_crash("{} has no line for the key '{}'. scripts/input-template.toml shows the keys", filename,
-                  input_parameter_keys[key_index].first);
+                  input_parameter_keys[key_index].key);
     }
   }
   return parameters;
@@ -2405,7 +2408,8 @@ void update_parameterfile(const int nts) {
       const auto old_value_width =
           std::ssize(old_line) - std::ssize(comment) - static_cast<std::ptrdiff_t>(equals_position) - 2;
       const auto value_width = comment.empty() ? 0 : std::max(old_value_width, std::ssize(new_value) + 1);
-      line = std::format("{}= {:<{}}{}", old_line.substr(0, equals_position), new_value, value_width, comment);
+      line = std::format("{}= {:<{}}{}", old_line.substr(0, equals_position), new_value, static_cast<int>(value_width),
+                         comment);
     }
 
     std::println(fileout, "{}", line);
