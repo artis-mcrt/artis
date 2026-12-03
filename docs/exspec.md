@@ -41,10 +41,10 @@ to compare the two calculations.
 Use the model and atomic data files from the simulation. The line indices in the packet files refer to the
 original line list. Build `exspec` from the same source version as `sn3d`.
 Keep the values of `POL_ON` and `SAMPLE_RPKT_EMISSION`. These options select columns in the packet files.
-The `nprocs_exspec` line of `input.txt` gives the number of `sn3d` ranks that wrote the packet files.
+The key `num_packet_files` of `input.toml` gives the number of `sn3d` ranks that wrote the packet files.
 
 :::{warning}
-If `input.txt` and `input.txt.zst` are both absent, `exspec` copies a plain `input-newrun.txt` to `input.txt` when it
+If `input.toml` and `input.toml.zst` are both absent, `exspec` copies a plain `input-newrun.toml` to `input.toml` when it
 finds one.
 Before you resume `sn3d`, [check the mode and timestep](troubleshooting.md#the-run-starts-again-from-the-first-timestep)
 against your restart files. A new simulation [removes the previous output and restart files](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).

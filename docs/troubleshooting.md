@@ -50,7 +50,7 @@ Open MPI stops when the rank count is higher than the core count of the machine.
 ### The log has the line RESTART_NEEDED
 
 This is the clean end of a job, and not an error. `sn3d` writes that text when the job stops because too little wall time remains
-for another {term}`timestep`. The {term}`restart files <restart file>` and `input.txt` are then already current,
+for another {term}`timestep`. The {term}`restart files <restart file>` and `input.toml` are then already current,
 because `sn3d` writes them after the grid update of each timestep, except in the first timestep of a job. The next job continues the
 simulation. The job scripts of `scripts/` search the log for the text and submit the next job. See
 [Running sn3d](running.md).
@@ -80,14 +80,14 @@ submit no next job (see [Runs on a cluster](clusters.md#what-the-job-scripts-do)
 - `sacct -j <job ID> --format=JobID%20,State%20,MaxRSS`. It gives the end state of each step of the job. It also
   gives the largest memory of one task of the step. The state `OUT_OF_MEMORY` is a kill at the memory limit.
 
-`sn3d` writes the {term}`restart files <restart file>` and updates `input.txt` after the grid update of each
+`sn3d` writes the {term}`restart files <restart file>` and updates `input.toml` after the grid update of each
 {term}`timestep`, except the first timestep of a job. It removes the restart files of the timestep before only after
-each rank writes its new files. After a crash, `input.txt` thus names the timestep of the newest complete set of
-restart files. After a crash in the first timestep of a job, `input.txt` and the restart files are the same as at the
+each rank writes its new files. After a crash, `input.toml` thus names the timestep of the newest complete set of
+restart files. After a crash in the first timestep of a job, `input.toml` and the restart files are the same as at the
 start of that job.
 
 Correct the cause. Then submit the job again, e.g. with `artis/scripts/submit.sh`. The next job continues from
-the timestep that `input.txt` names. If that timestep is the start timestep of the crashed job, the next job uses the
+the timestep that `input.toml` names. If that timestep is the start timestep of the crashed job, the next job uses the
 same job folder and removes the logs of the crashed job. Copy these logs first if you need them.
 
 For a memory kill, read the `mem_usage` lines of the log (see
@@ -121,9 +121,9 @@ The `git version` and `git status` lines at the start of the log of each job giv
 
 ### The run starts again from the first timestep
 
-Keep the parameters for the saved timestep in `input.txt` or `input.txt.zst`.
-If both are absent, `sn3d` restores `input.txt` from `input-newrun.txt` and starts a new simulation.
-A plain `input.txt` takes priority over `input.txt.zst`. Remove a plain `input.txt` that holds older parameters.
+Keep the parameters for the saved timestep in `input.toml` or `input.toml.zst`.
+If both are absent, `sn3d` restores `input.toml` from `input-newrun.toml` and starts a new simulation.
+A plain `input.toml` takes priority over `input.toml.zst`. Remove a plain `input.toml` that holds older parameters.
 
 Run the [input check](running.md#check-the-input-before-a-job) with the rank count of the saved run.
 Read the selected mode and timestep in its log.
@@ -133,7 +133,7 @@ grep -E 'input: (resuming simulation|starting a new simulation)|sn3d stops befor
 ```
 
 For a restart, the log must show `resuming simulation from saved point` and the timestep of the restart files.
-If it shows a new simulation, correct `input.txt` before you run `sn3d`.
+If it shows a new simulation, correct `input.toml` before you run `sn3d`.
 A new simulation [removes the previous output and restart files](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).
 
 ## The results
@@ -253,16 +253,19 @@ Each of these messages stops the run. The page in the last column gives more inf
 | `Could not open file '...' for mode '...'.` | The mode `rb` says that a resumed run cannot read a restart file of its first timestep, e.g. `gridsave_ts<timestep>.tmp`. The file is absent, or it has no read permission. The mode `wb` says that `sn3d` cannot write a restart file, e.g. because the file system is full or the model folder has no write permission. For a packet restart file, `sn3d` first writes this text with the tag `[error]` and no source line, and tries again. The next row gives the message that then stops the run. | [Output files](outputfiles.md#the-files-of-the-whole-simulation) |
 | `The write of ... failed after ... attempts` | `sn3d` cannot write the packet restart file of a rank, e.g. because the file system is full. | [Output files](outputfiles.md#the-files-of-the-whole-simulation) |
 | `Found '...', but this build has no libzstd.` | The input file is zstd compressed, and the build has no libzstd. | [Make options](makeoptions.md) |
-| `... ends before line ...` | `input.txt` has fewer lines than the code reads. | [Input files](inputfiles.md#inputtxt) |
-| `... has the unreadable text '...' at line ...` | A line of `input.txt` has a value of the wrong type. | [Input files](inputfiles.md#inputtxt) |
-| `input.txt gives tmin_days ... and tmax_days ..., but they must obey 0 < tmin_days < tmax_days` | The time range of `input.txt` is not valid. | [Input files](inputfiles.md#inputtxt) |
-| `The model snapshot time ... d is after tmin ... d` | `tmin_days` is before the snapshot time of `model.txt`. | [Make your own model](ownmodel.md#4-select-the-options-and-the-times) |
+| `The model folder has ... and no input.toml. That file gives each value by the number of its line.` | The model folder has the input parameters of a version of ARTIS before December 2026, in `input.txt` or `input-newrun.txt`. Convert the files with `artis/scripts/convert_input_txt.py`. | [Input files](inputfiles.md#inputtoml) |
+| `... has the byte 0x... in line ..., but it must hold only printable ASCII characters and tabs` | `input.toml` has a character that is not a printable ASCII character or a tab, e.g. an accented letter in a comment, a no-break space, or the byte order mark of a text editor. The message gives the byte and the number of the line. | [Input files](inputfiles.md#inputtoml) |
+| `... has the unknown key '...'` | `input.toml` has a key that this version does not read. | [Input files](inputfiles.md#inputtoml) |
+| `... has no line for the key '...'` | `input.toml` does not give a key that the code reads. | [Input files](inputfiles.md#inputtoml) |
+| `... gives ... = '...', but the value must be ...` | A key of `input.toml` has a value of the wrong type, or a number in a form that `sn3d` does not accept, e.g. `008` or `+1`. | [Input files](inputfiles.md#inputtoml) |
+| `... gives time_start_days ... and time_end_days ..., but they must obey 0 < time_start_days < time_end_days` | The time range of `input.toml` is not valid. | [Input files](inputfiles.md#inputtoml) |
+| `The model snapshot time ... d is after tmin ... d` | `time_start_days` is before the snapshot time of `model.txt`. | [Make your own model](ownmodel.md#4-select-the-options-and-the-times) |
 | `model.txt: found only ... cells instead of ... expected.` | `model.txt` has fewer cells than its first line gives. | [Input files](inputfiles.md#modeltxt) |
 | `model.txt cell ... has vel_r_max_kmps ..., but it must be larger than ... of the cell before` | The outer velocities of a 1D model do not increase. | [Input files](inputfiles.md#modeltxt) |
 | `abundances.txt ends before cell ... of the ... cells of model.txt` | `abundances.txt` has fewer cells than `model.txt`. | [Input files](inputfiles.md#abundancestxt) |
 | `abundances.txt cell ... has element mass fractions that sum to ..., which is more than 1` | The element mass fractions of a cell sum to more than 1. | [Input files](inputfiles.md#abundancestxt) |
 | `compositiondata.txt has ... elements, but the row of element ... is absent or unreadable` | `compositiondata.txt` has fewer element rows than its first line gives, or a row has a value of the wrong type. | [Input files](inputfiles.md#compositiondatatxt) |
 | `... has ... timesteps and ... ranks, but this simulation has ... timesteps and ... ranks` | A resumed run has a different timestep count or rank count than the run that wrote the restart files. | [A resumed run stops at a restart file](#a-resumed-run-stops-at-a-restart-file) |
-| `the restart files have ... ranks (nprocs_exspec in input.txt), but this simulation has ... ranks` | A resumed run has a different rank count than the run that wrote the restart files. The line `nprocs_exspec` of `input.txt` gives the rank count of that run. | [A resumed run stops at a restart file](#a-resumed-run-stops-at-a-restart-file) |
+| `the restart files have ... ranks (num_packet_files in input.toml), but this simulation has ... ranks` | A resumed run has a different rank count than the run that wrote the restart files. The key `num_packet_files` of `input.toml` gives the rank count of that run. | [A resumed run stops at a restart file](#a-resumed-run-stops-at-a-restart-file) |
 | `NUM_PACKETS = ... is less than the ... ranks, but every rank needs a packet` | The run has more ranks than packets. | [Plan a simulation](planning.md#the-ranks) |
 | `invalid wall time hours '...' given with -w option` | The value of `-w` is not a positive number. | [Running sn3d](running.md#a-simulation-in-several-jobs) |

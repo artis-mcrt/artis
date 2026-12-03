@@ -82,7 +82,7 @@ flowchart TD
 2. **The exchange of the cell state.** The ranks send their cells to the other ranks. Every rank then holds the whole
    grid, because a packet of any rank can enter any cell.
 3. **The {term}`restart files <restart file>`.** From the second timestep of a job, `sn3d` writes the grid and the packets and updates
-   `input.txt`. A run with the `-w` option then tests the remaining wall time, and it stops cleanly when too little
+   `input.toml`. A run with the `-w` option then tests the remaining wall time, and it stops cleanly when too little
    time remains.
 4. **The propagation.** Each rank moves its own packets to the end of the timestep.
 5. **The estimators.** `sn3d` adds the estimators of all ranks, so that each rank holds the complete sums.

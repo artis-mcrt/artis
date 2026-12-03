@@ -8,7 +8,9 @@
 #include <charconv>
 #include <cmath>
 #include <concepts>
+#include <cstddef>
 #include <cstdlib>
+#include <format>
 #include <istream>
 #include <limits>
 #include <memory>
@@ -288,6 +290,79 @@ template <bool ALLOW_NAN = false, typename T>
   }
   remainder.remove_prefix(tokenend);
   return true;
+}
+
+// True if the text is an integer of TOML without a plus sign and without an underscore, e.g. 0, -12, and 1281360349.
+[[nodiscard]] constexpr auto is_toml_integer(std::string_view text) -> bool {
+  if (text.starts_with('-')) {
+    text.remove_prefix(1);
+  }
+  const bool has_only_digits = !text.empty() && text.find_first_not_of("0123456789") == std::string_view::npos;
+  return has_only_digits && (text.size() == 1 || text.front() != '0');
+}
+static_assert(is_toml_integer("0") && is_toml_integer("-12") && is_toml_integer("1281360349"));
+static_assert(!is_toml_integer("") && !is_toml_integer("-") && !is_toml_integer("008") && !is_toml_integer("+1"));
+static_assert(!is_toml_integer("1_000") && !is_toml_integer("1.0") && !is_toml_integer("0x10"));
+
+// True if the text is an integer or a float of TOML without a plus sign and without an underscore, e.g. 3, 0.5,
+// 1e-6, and -2.5E+10. A float of TOML has a digit on each side of its point, and TOML has no inf and no nan here.
+[[nodiscard]] constexpr auto is_toml_number(std::string_view text) -> bool {
+  constexpr std::string_view digits = "0123456789";
+  const auto integer_end = std::min(text.find_first_of(".eE"), text.size());
+  if (!is_toml_integer(text.substr(0, integer_end))) {
+    return false;
+  }
+  text.remove_prefix(integer_end);
+  if (text.starts_with('.')) {
+    const auto fraction_end = std::min(text.find_first_not_of(digits, 1), text.size());
+    if (fraction_end == 1) {
+      return false;
+    }
+    text.remove_prefix(fraction_end);
+  }
+  if (text.empty()) {
+    return true;
+  }
+  if (text.front() != 'e' && text.front() != 'E') {
+    return false;
+  }
+  text.remove_prefix(1);
+  if (text.starts_with('-') || text.starts_with('+')) {
+    text.remove_prefix(1);
+  }
+  return !text.empty() && text.find_first_not_of(digits) == std::string_view::npos;
+}
+static_assert(is_toml_number("3") && is_toml_number("0.5") && is_toml_number("1e-6") && is_toml_number("-2.5E+10"));
+static_assert(is_toml_number("-0.0") && is_toml_number("1.0e-10") && is_toml_number("170"));
+static_assert(!is_toml_number("3.") && !is_toml_number(".5") && !is_toml_number("+1.0") && !is_toml_number("1e"));
+static_assert(!is_toml_number("inf") && !is_toml_number("nan") && !is_toml_number("1.5.2") && !is_toml_number(""));
+static_assert(!is_toml_number("03.5") && !is_toml_number("1_000.0") && !is_toml_number("1e5x"));
+
+// Read a value of input.toml: true or false for a bool, and a number for each other type. The file must stay valid
+// TOML, so a spelling of stream extraction that TOML forbids gives false, e.g. 008 and 3. A plus sign and an
+// underscore also give false, although TOML permits them.
+template <typename T>
+[[nodiscard]] inline auto parse_toml_value(std::string_view text, T& value) -> bool {
+  if constexpr (std::same_as<T, bool>) {
+    value = (text == "true");
+    return value || text == "false";
+  } else {
+    const bool is_valid_toml = std::floating_point<T> ? is_toml_number(text) : is_toml_integer(text);
+    return is_valid_toml && parse_next_token(text, value);
+  }
+}
+
+// Return a `key = value` line of input.toml with a new value. The key and the comment stay, and the comment stays in
+// its column if the new value is short enough.
+[[nodiscard]] inline auto replace_toml_line_value(const std::string_view line, std::string new_value) -> std::string {
+  const auto equals_position = line.find('=');
+  const auto comment = line.substr(std::min(line.find('#'), line.size()));
+  const auto old_value_width =
+      std::ssize(line) - std::ssize(comment) - static_cast<std::ptrdiff_t>(equals_position) - 2;
+  if (!comment.empty()) {
+    new_value.resize(static_cast<size_t>(std::max(old_value_width, std::ssize(new_value) + 1)), ' ');
+  }
+  return std::format("{}= {}{}", line.substr(0, equals_position), new_value, comment);
 }
 
 #endif  // INPUT_H
