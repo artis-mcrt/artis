@@ -407,7 +407,7 @@ jobs:
 
             - name: Compile
               run: |
-                  cp tests/kilonova_1d_testrun/artisoptions.h .
+                  ln -s tests/kilonova_1d_testrun/artisoptions.h artisoptions.h
                   make OPENMP=ON TESTMODE=${{ inputs.testmode }} MAX_NODE_SIZE=2 FASTMATH=OFF -j$(nproc) sn3d
                   cp sn3d tests/kilonova_1d_testrun/
 
@@ -464,7 +464,7 @@ jobs:
 
             - name: Compile
               run: |
-                  cp tests/kilonova_1d_testrun/artisoptions.h .
+                  ln -s tests/kilonova_1d_testrun/artisoptions.h artisoptions.h
                   make STDPAR=ON TESTMODE=${{ inputs.testmode }} MAX_NODE_SIZE=2 FASTMATH=OFF -j$(nproc) sn3d
                   cp sn3d tests/kilonova_1d_testrun/
 

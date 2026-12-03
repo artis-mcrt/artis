@@ -18,7 +18,7 @@ rsync -av ../kilonova_3dspherical_mirror_inputfiles/ ./
 
 ln -s ../../ artis
 
-cp artis/artisoptions_kilonova_lte.h artisoptions.h
+copypreset artisoptions_kilonova_lte.h
 
 setoption NUM_PACKETS '3.2e5'
 

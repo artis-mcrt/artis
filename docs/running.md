@@ -20,9 +20,25 @@ The log of rank 0 starts with these lines:
 
 - the git version;
 - the {term}`preset` that the symlink `artisoptions.h` points to;
+- the uncommitted edits of the preset;
 - the compiler and the compile flags;
 - the MPI library;
 - the options of `artisoptions.h`.
+
+The log lines with the label `uncommitted preset edits` compare the preset with its committed version. The committed
+version is the version of the preset in the git commit of the build. The text after the label has one of these forms:
+
+- `-` and a line of the committed version;
+- `+` and a line of the preset that the build used;
+- `none` if the build used the committed version;
+- `unknown` and the reason, e.g. that the source folder is not a git checkout.
+
+A first line names the committed preset of the comparison if it is not the file of the `preset:` line, e.g. for a chain
+of symlinks. If git does not track the file that `artisoptions.h` points to, the symlink `artisoptions_base.h` in the
+same folder can name the committed preset that the file came from. The setup scripts of the tests in `tests/` make this
+symlink.
+
+Record the git version, the preset, and these lines with the results.
 
 After each {term}`timestep`, the log gives the progress of the model and an estimate of the
 time for the remaining requested timesteps. The estimate uses the duration of the last timestep. The same line gives

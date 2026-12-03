@@ -18,7 +18,7 @@ rsync -av ../classicmode_3d_inputfiles/ ./
 
 ln -s ../../ artis
 
-cp artis/artisoptions_classic.h artisoptions.h
+copypreset artisoptions_classic.h
 
 setoption NUM_PACKETS '6e4'
 
