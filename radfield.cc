@@ -290,6 +290,17 @@ auto partial_nu_planck_integral_x_to_inf(const double x, const double epsrel) ->
   return sum;
 }
 
+// Integral of x^3 / expm1(x), or x^4 / expm1(x) with times_nu, between x_low and x_high for x_high <= 0.1. The power
+// series x / expm1(x) = 1 - x/2 + x^2/12 - x^4/720 + ... then has a relative error below 4e-11.
+auto partial_planck_integral_small_x(const double x_low, const double x_high, const bool times_nu) -> double {
+  assert_testmodeonly(x_high <= 0.1);
+  const auto integral_zero_to_x = [times_nu](const double x) {
+    return times_nu ? pow4(x) * ((1. / 4.) - (x / 10.) + (pow2(x) / 72.) - (pow4(x) / 5760.))
+                    : pow3(x) * ((1. / 3.) - (x / 8.) + (pow2(x) / 60.) - (pow4(x) / 5040.));
+  };
+  return integral_zero_to_x(x_high) - integral_zero_to_x(x_low);
+}
+
 // Calculate the intensity-weighted mean frequency without allowing the common Wien-tail exponential to underflow.
 auto calculate_planck_mean_frequency(const double temperature, const double nu_low, const double nu_high) -> double {
   assert_testmodeonly(temperature > 0.);
@@ -502,19 +513,27 @@ auto calculate_planck_integral(const double temperature, const double nu_low, co
   const double x_low = (H * nu_low) / (KB * temperature);
   const double x_high = (H * nu_high) / (KB * temperature);
 
-  if (times_nu) {
-    const double constant_factor = (2.0 * pow5(KB) * pow5(temperature)) / (pow4(H) * pow2(CLIGHT));
-    const auto low_to_inf = partial_nu_planck_integral_x_to_inf(x_low, epsrel);
-    const auto high_to_inf = partial_nu_planck_integral_x_to_inf(x_high, epsrel);
+  const double constant_factor = times_nu ? (2.0 * pow5(KB) * pow5(temperature)) / (pow4(H) * pow2(CLIGHT))
+                                          : (2.0 * pow4(KB) * pow4(temperature)) / (pow3(H) * pow2(CLIGHT));
 
-    return constant_factor * (low_to_inf - high_to_inf);
+  const auto integral_to_x_high = [=](const double x) {
+    return times_nu
+               ? partial_nu_planck_integral_x_to_inf(x, epsrel) - partial_nu_planck_integral_x_to_inf(x_high, epsrel)
+               : partial_planck_integral_x_to_inf(x, epsrel) - partial_planck_integral_x_to_inf(x_high, epsrel);
+  };
+
+  // below this x, the sum to infinity needs more than its maximum of 999 terms. The bins of the presets have x > 0.014
+  constexpr double x_low_min_sum_to_inf = 0.013;
+  if (x_low < x_low_min_sum_to_inf) {
+    constexpr double x_max_power_series = 0.1;
+    if (x_high <= x_max_power_series) {
+      return constant_factor * partial_planck_integral_small_x(x_low, x_high, times_nu);
+    }
+    return constant_factor * (partial_planck_integral_small_x(x_low, x_max_power_series, times_nu) +
+                              integral_to_x_high(x_max_power_series));
   }
 
-  const double constant_factor = (2.0 * pow4(KB) * pow4(temperature)) / (pow3(H) * pow2(CLIGHT));
-  const auto low_to_inf = partial_planck_integral_x_to_inf(x_low, epsrel);
-  const auto high_to_inf = partial_planck_integral_x_to_inf(x_high, epsrel);
-
-  return constant_factor * (low_to_inf - high_to_inf);
+  return constant_factor * integral_to_x_high(x_low);
 }
 
 void init() {
