@@ -4,11 +4,13 @@
 #ifndef RANDOM_H
 #define RANDOM_H
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
 #include <limits>
 #include <type_traits>
+#include <vector>
 
 #ifdef GPU_ON
 #include <chrono>
@@ -186,6 +188,21 @@ constexpr auto generate_canonical_float(Gen& gen) noexcept(noexcept(gen())) -> f
 }
 
 using rngstate_type = utlrandom::Xoshiro128PP;
+
+// Xoshiro128PP::seed() makes the full state from the 32-bit _mix_seed(), which can be equal for two different seeds
+[[nodiscard]] inline auto ranks_have_distinct_rngstates(const std::int64_t seed_of_rank0,
+                                                        const std::int64_t seed_step_per_rank, const int nranks)
+    -> bool {
+  std::vector<std::uint32_t> mixed_seeds;
+  mixed_seeds.reserve(nranks);
+  auto rank_seed = static_cast<std::uint32_t>(seed_of_rank0);
+  for (int rank = 0; rank < nranks; rank++) {
+    mixed_seeds.push_back(utlrandom::_mix_seed(rank_seed));
+    rank_seed += static_cast<std::uint32_t>(seed_step_per_rank);
+  }
+  std::ranges::sort(mixed_seeds);
+  return std::ranges::adjacent_find(mixed_seeds) == mixed_seeds.end();
+}
 
 inline auto rng_uniform(rngstate_type& rngstate) -> float {
   while (true) {

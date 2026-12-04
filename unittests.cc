@@ -1654,6 +1654,27 @@ void test_seed64_distinct_states() {
         "seed64 gives distinct states to consecutive seeds");
 }
 
+void test_ranks_have_distinct_rngstates() {
+  std::println("generator states of the ranks...");
+  constexpr std::int64_t seed_step = 13;
+  // seeds that give rank_a and rank_b the same generator state, and no pair of lower ranks
+  for (const auto& [seed, rank_a, rank_b] : {
+           std::tuple{2084954900, 0, 1},
+           std::tuple{26849009, 0, 52},
+           std::tuple{26848879, 10, 62},
+           std::tuple{6078592, 0, 125},
+       }) {
+    const rngstate_type rngstate_a{static_cast<std::uint32_t>(seed + (seed_step * rank_a))};
+    const rngstate_type rngstate_b{static_cast<std::uint32_t>(seed + (seed_step * rank_b))};
+    check(rngstate_a == rngstate_b, std::format("seed {} gives ranks {} and {} the same state", seed, rank_a, rank_b));
+    check(!ranks_have_distinct_rngstates(seed, seed_step, rank_b + 1),
+          std::format("seed {} has a collision for {} ranks", seed, rank_b + 1));
+    check(ranks_have_distinct_rngstates(seed, seed_step, rank_b),
+          std::format("seed {} has no collision for {} ranks", seed, rank_b));
+  }
+  check(ranks_have_distinct_rngstates(1281360349, seed_step, 1792), "the seed of the tests has no collision");
+}
+
 void test_count_groundterm_levels() {
   std::println("ground term level count...");
   // The lowest levels of real ions, as (energies [eV], statistical weights). The static_asserts in input.h
@@ -2405,6 +2426,7 @@ auto main() -> int {
   test_input_helpers();
   test_parse_next_token();
   test_seed64_distinct_states();
+  test_ranks_have_distinct_rngstates();
   test_count_groundterm_levels();
   test_calculate_timesteps();
   test_rank_outfile_name();
