@@ -71,8 +71,10 @@ const double LZ_VGRID_DLOG = std::log(LZ_VGRID_MAX_CMS / LZ_VGRID_MIN_CMS) / (LZ
 // the temperature grid of the rate coefficient tables, the same grid as in ratecoeff.cc
 const double T_STEP_LOG = (std::log(MAXTEMP) - std::log(MINTEMP)) / (RATECOEFF_TABLESIZE - 1.);
 
-// nodes of the impact parameter integral and of the thermal average integral
-constexpr int LZ_BNODES = 48;
+// nodes of the impact parameter integral for one channel. The cross section then has an error of about 1% or less.
+constexpr int LZ_IMPACTPARAM_NODES = 24;
+
+// nodes of the thermal average integral
 constexpr int LZ_THERMALNODES = 48;
 
 // keep only the crossing channels inside this radius window [Bohr radii]. Outside the window the
@@ -205,38 +207,53 @@ auto sigma_lz_sorted_channels(const std::span<const LZChannel> channels, const d
     return 0.;
   }
   const double v_au = v_cms / V_ATOMIC_CMS;
-  const double bmax_au = channels.front().rx_au;
-  const double db_au = bmax_au / LZ_BNODES;
 
   std::vector<double> p_pass(channels.size());
   std::vector<double> captured(channels.size());
 
+  // The integrand has a singularity 1 / t at each crossing radius rx, with the radial velocity fraction
+  // t = sqrt(1 - b^2 / rx^2). Integrate between adjacent crossing radii over t of the outer one, with b db = rx^2 t dt.
   double integral_au2 = 0.;
-  for (int i = 0; i < LZ_BNODES; i++) {
-    const double b_au = (i + 0.5) * db_au;
-
-    // inbound: a crossing takes the fraction (1 - p) out of the entrance channel
-    double p_entrance = 1.;
-    std::size_t ncrossed = 0;
-    for (; ncrossed < channels.size() && channels[ncrossed].rx_au > b_au; ncrossed++) {
-      const auto& channel = channels[ncrossed];
-      const double t = std::sqrt(1. - ((b_au * b_au) / (channel.rx_au * channel.rx_au)));
-      const double p = std::exp(-channel.w_au / (v_au * t));
-      p_pass[ncrossed] = p;
-      captured[ncrossed] = p_entrance * (1. - p);
-      p_entrance *= p;
+  for (std::size_t outer = 0; outer < channels.size(); outer++) {
+    const double rx_outer_au = channels[outer].rx_au;
+    const double rx_inner_au = (outer + 1 < channels.size()) ? channels[outer + 1].rx_au : 0.;
+    const double rx_ratio = rx_inner_au / rx_outer_au;
+    const double t_outer_max = std::sqrt(1. - (rx_ratio * rx_ratio));
+    if (t_outer_max <= 0.) {
+      // levels with equal energies have equal crossing radii
+      continue;
     }
+    const int nnodes = static_cast<int>(std::ceil(LZ_IMPACTPARAM_NODES * t_outer_max));
+    const double dt_outer = t_outer_max / nnodes;
 
-    // outbound: the same crossings in reverse order mix the entrance channel with each capture channel
-    for (std::size_t k = 0; k < ncrossed; k++) {
-      const std::size_t j = ncrossed - 1 - k;
-      const double p = p_pass[j];
-      const double p_entrance_new = (p_entrance * p) + (captured[j] * (1. - p));
-      captured[j] = (captured[j] * p) + (p_entrance * (1. - p));
-      p_entrance = p_entrance_new;
+    for (int i = 0; i < nnodes; i++) {
+      const double t_outer = (i + 0.5) * dt_outer;
+      const double b_au = rx_outer_au * std::sqrt(1. - (t_outer * t_outer));
+
+      // inbound: a crossing takes the fraction (1 - p) out of the entrance channel. The crossings after
+      // the entrance channel is almost empty have a negligible effect.
+      double p_entrance = 1.;
+      std::size_t ncrossed = 0;
+      for (; ncrossed < channels.size() && channels[ncrossed].rx_au > b_au && p_entrance > 1e-3; ncrossed++) {
+        const auto& channel = channels[ncrossed];
+        const double t = std::sqrt(1. - ((b_au * b_au) / (channel.rx_au * channel.rx_au)));
+        const double p = std::exp(-channel.w_au / (v_au * t));
+        p_pass[ncrossed] = p;
+        captured[ncrossed] = p_entrance * (1. - p);
+        p_entrance *= p;
+      }
+
+      // outbound: the same crossings in reverse order mix the entrance channel with each capture channel
+      for (std::size_t k = 0; k < ncrossed; k++) {
+        const std::size_t j = ncrossed - 1 - k;
+        const double p = p_pass[j];
+        const double p_entrance_new = (p_entrance * p) + (captured[j] * (1. - p));
+        captured[j] = (captured[j] * p) + (p_entrance * (1. - p));
+        p_entrance = p_entrance_new;
+      }
+
+      integral_au2 += (1. - p_entrance) * rx_outer_au * rx_outer_au * t_outer * dt_outer;
     }
-
-    integral_au2 += (1. - p_entrance) * b_au * db_au;
   }
 
   return 2. * PI * integral_au2 * A_BOHR_CM * A_BOHR_CM;
