@@ -1548,6 +1548,43 @@ void test_input_helpers() {
   }
 }
 
+// read_input_parameters() removes a carriage return at the end of a line only if no end of file follows the line.
+// The test checks that istream_required() gives this end-of-file flag, for a plain file and for a zstd file.
+void test_input_stream_end_of_file_after_last_line() {
+  std::println("end of file flag after the last line of an input file...");
+  const std::string filename = "unittests_eof_flag.txt";
+  const auto zstfilename = filename + ".zst";
+  for (const auto& [text, last_line_has_line_feed] :
+       {std::pair<std::string_view, bool>{"a\r\nb\r\n", true}, std::pair<std::string_view, bool>{"a\r\nb\r", false}}) {
+    for (const bool compressed : {false, true}) {
+#ifndef USE_ZSTD
+      if (compressed) {
+        continue;
+      }
+#endif
+      std::string filecontent(text);
+#ifdef USE_ZSTD
+      if (compressed) {
+        filecontent.assign(ZSTD_compressBound(text.size()), '\0');
+        filecontent.resize(ZSTD_compress(filecontent.data(), filecontent.size(), text.data(), text.size(), 3));
+      }
+#endif
+      {
+        auto outfile = std::ofstream(compressed ? zstfilename : filename, std::ios::binary);
+        outfile.write(filecontent.data(), std::ssize(filecontent));
+      }
+
+      auto infile = istream_required(filename);
+      std::string line;
+      check(static_cast<bool>(std::getline(infile, line)) && !infile.eof(), "a line before the last line has no eof");
+      check(static_cast<bool>(std::getline(infile, line)) && line.starts_with('b'), "the last line is read");
+      check(infile.eof() == !last_line_has_line_feed,
+            "eof is set after the last line only if a line feed does not end it");
+      std::filesystem::remove(compressed ? zstfilename : filename);
+    }
+  }
+}
+
 void test_parse_toml_value() {
   std::println("parse_toml_value...");
   bool flag = false;
@@ -2443,6 +2480,7 @@ auto main() -> int {
   test_closest_transition_randomised();
   test_recombination_rate_rows();
   test_input_helpers();
+  test_input_stream_end_of_file_after_last_line();
   test_parse_toml_value();
   test_replace_toml_line_value();
   test_parse_next_token();
