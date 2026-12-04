@@ -34,7 +34,8 @@ enum class BoundaryType : std::uint8_t { LOWER, UPPER };
 //   R(d) = R_0 * (t_0 + d / packet_speed) / t_0, with R_0 = shell_radius_at_tstart and t_0 = tstart.
 // For an UPPER boundary, the result is the distance to the point where the packet leaves the shell from inside. For
 // a LOWER boundary, the result is the distance to the point where the shell overtakes a packet outside the shell.
-// The function returns -1 if no such crossing lies ahead of the packet.
+// The result is 0 for a packet that is at or past the shell and leaves its cell. The function returns -1 if no
+// crossing lies ahead of the packet.
 template <BoundaryType boundarytype, size_t VECDIM>
 [[gnu::pure]] [[nodiscard]] constexpr auto expanding_shell_intersection(const std::array<double, VECDIM>& pos,
                                                                         const std::array<double, VECDIM>& dir,
@@ -56,10 +57,23 @@ template <BoundaryType boundarytype, size_t VECDIM>
 
   const double discriminant = pow2(b) - (4 * a * c);
 
+  // Rounding can put a packet at the shell on the other side of it. Only a, b, and c decide about the crossing, because
+  // a second test with a different rounding error can disagree with them.
+  if constexpr (boundarytype == BoundaryType::UPPER) {
+    // The packet is at or outside the shell, and its path does not go into the shell again.
+    if (a > 0. && c >= 0. && (b > 0. || discriminant <= 0.)) {
+      return 0.;
+    }
+  } else if (c <= 0.) {
+    // The packet is at or inside the shell. If b is above this limit, the path goes only about 1e-15 * R_0 into the
+    // shell. That is a rounding error, and the packet stays outside.
+    return (b < -1e-7 * shell_radius_at_tstart) ? 0. : -1.;
+  }
+
   if (discriminant < 0) {
     // The path of the packet does not meet the shell. This occurs only for a packet that passes outside an inner shell.
     assert_testmodeonly(boundarytype == BoundaryType::LOWER);
-    assert_testmodeonly(shell_radius_at_tstart < vec_len(pos));
+    assert_testmodeonly(shell_radius_at_tstart <= vec_len(pos));
     return -1.;
   }
 
