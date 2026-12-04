@@ -864,9 +864,12 @@ auto get_xs_ionisation_vector(std::array<double, SFPTS>& xs_vec, const ShellPara
   }
   const int startindex = get_energyindex_ev_gteq(ionpot_ev);
   std::fill_n(xs_vec.begin(), startindex, 0.);
+  // below this energy difference, the rounding error of the normalisation of the distribution can be large
+  constexpr double min_en_above_ionpot_ev = 1e-6;
   for (int i = startindex; i < SFPTS; i++) {
     // a grid point at ionpot_ev has no matrix terms, because the normalisation of the distribution is zero there
-    xs_vec[i] = (engrid(i) > ionpot_ev) ? xs_impactionisation(engrid_mid(i), colliondata_ion) : 0.;
+    xs_vec[i] =
+        (engrid(i) - ionpot_ev > min_en_above_ionpot_ev) ? xs_impactionisation(engrid_mid(i), colliondata_ion) : 0.;
   }
   return startindex;
 }
