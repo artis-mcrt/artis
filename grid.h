@@ -65,9 +65,10 @@ template <BoundaryType boundarytype, size_t VECDIM>
       return 0.;
     }
   } else if (c <= 0.) {
-    // The packet is at or inside the shell. If b is above this limit, the path goes only about 1e-15 * R_0 into the
-    // shell. That is a rounding error, and the packet stays outside.
-    return (b < -1e-7 * shell_radius_at_tstart) ? 0. : -1.;
+    // The packet is at or inside the shell. A packet that is faster than the shell (a > 0) goes to the relative depth
+    // b^2 / (8 * a * R_0^2) and then out again. If that depth is only a rounding error of about 1e-15, the packet stays
+    // outside. A packet that is not faster than the shell does not come out again.
+    return (b <= 0. && pow2(b) > 1e-14 * a * pow2(shell_radius_at_tstart)) ? 0. : -1.;
   }
 
   if (discriminant < 0) {
