@@ -720,7 +720,8 @@ Do the text edits first. They can make a finished compile out of date.
    `artisoptions_doc.md`. Put it under the same heading and at the same
    position in each file. Then run `scripts/make_options_docs.py`, which writes
    `docs/options.md` again. The pre-commit hook runs the script and stops when
-   a preset holds an option that `artisoptions_doc.md` does not describe.
+   a preset declares an option that `artisoptions_doc.md` does not describe,
+   or with a different type or parameter list.
 2. Search `tests/setup_*.sh`, `.github/workflows/ci.yml`, and `docs/` for the
    name of an option that you renamed or removed, or whose type or form you
    changed. The test files change options with `setoption` from
