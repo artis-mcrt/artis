@@ -14,7 +14,7 @@ A model folder after two jobs has this layout:
 ```text
 mymodel/                              the model folder
 ├── artis/                            the source code and the programs
-├── input.toml, input-newrun.toml     the run parameters
+├── input.toml, input-newrun.toml     the run-time parameters
 ├── model.txt, abundances.txt         the model of the ejecta
 ├── adata.txt, transitiondata.txt, phixsdata_v2.txt, compositiondata.txt
 ├── spec.out.zst, light_curve.out.zst, deposition.out.zst, ...
