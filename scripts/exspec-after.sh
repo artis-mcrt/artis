@@ -12,7 +12,10 @@ if grep -qs "No need for restart" output_0-0.txt && grep -qs "sn3d finished" out
   rm -f packets_*.tmp gridsave_*.tmp vspecpol_*.tmp vpkt_grid_*.tmp vpackets_*.tmp
 
   # join 3D direction files, if they exist
-  python3 ./artis/scripts/mergeangleres.py
+  # the script needs python3 3.6 or later
+  if ! python3 ./artis/scripts/mergeangleres.py; then
+    echo "ERROR: mergeangleres.py failed, so the files of the direction bins are not merged. Load a newer python3 and run the script again." >&2
+  fi
 
   # remove empty directories, but keep the artis folder
   find . -maxdepth 1 -type d -empty ! -name artis -delete

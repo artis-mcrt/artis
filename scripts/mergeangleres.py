@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.6"
 # ///
 """Merge the files of the direction bins into light_curve_res.out, spec_res.out, and specpol_res.out."""
 
@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 
-def resfilepath(basefolder: Path | str, fileprefix: str, abin: int) -> Path:
+def resfilepath(basefolder: "Path | str", fileprefix: str, abin: int) -> Path:
     """Return the path of the file of one direction bin. The .zst file is the fallback of the plain file."""
     plainpath = Path(basefolder, f"{fileprefix}_res_{abin:02d}.out")
     zstpath = plainpath.with_name(plainpath.name + ".zst")
@@ -49,8 +49,9 @@ def main() -> None:
                 if any((input_file.suffix == ".zst") != compressed for input_file in input_files):
                     print(f"The {fileprefix}_res_??.out files in {basefolder} mix plain and .zst files. No merge.")
                     continue
-                Path(f"{fileprefix}_res.out").unlink(missing_ok=True)
-                Path(f"{fileprefix}_res.out.zst").unlink(missing_ok=True)
+                for stale_outfile in [Path(f"{fileprefix}_res.out"), Path(f"{fileprefix}_res.out.zst")]:
+                    if stale_outfile.exists():
+                        stale_outfile.unlink()
                 outfile = Path(f"{fileprefix}_res.out.zst" if compressed else f"{fileprefix}_res.out")
                 print(f"Merging {fileprefix}_res_??.out into {outfile}")
                 with outfile.open("wb") as fout:
