@@ -2187,6 +2187,21 @@ void test_chargetransfer_helpers() {
   check(chargetransfer::sigma_lz_channel(2, 15. * EV, ip_donor, 1e7) < sigma_mid,
         "sigma_lz_channel is smaller for a large energy defect");
 
+  // in the weak coupling limit, the cross section of a channel is 4 pi w rx^2 / v, and the channels add
+  const auto sigma_weak_coupling = [ip_donor](const double deltae_erg, const double v_cms) {
+    const double rx_au = E_HARTREE / deltae_erg;
+    const double splitting_au = rx_au * rx_au * std::exp(-std::sqrt(2. * ip_donor / E_HARTREE) * rx_au);
+    const double w_au = PI / 2. * splitting_au * splitting_au * rx_au * rx_au;
+    return 4. * PI * w_au * rx_au * rx_au * A_BOHR_CM * A_BOHR_CM * V_ATOMIC_CMS / v_cms;
+  };
+  check_close(chargetransfer::sigma_lz_channel(2, deltae, ip_donor, 1e9), sigma_weak_coupling(deltae, 1e9), 2e-3,
+              "sigma_lz_channel gives the weak coupling limit of one channel");
+  const auto deltae_weak = std::array{2. * EV, 2.1 * EV, 2.2 * EV};
+  check_close(chargetransfer::sigma_lz_channels(2, deltae_weak, ip_donor, 1e9),
+              sigma_weak_coupling(deltae_weak[0], 1e9) + sigma_weak_coupling(deltae_weak[1], 1e9) +
+                  sigma_weak_coupling(deltae_weak[2], 1e9),
+              2e-3, "sigma_lz_channels gives the sum of the weak coupling limits of the channels");
+
   // many capture channels: the sequential crossings keep the total transfer probability below one,
   // so the cross section stays below the geometric limit of the outermost crossing, and the set
   // transfers at least as much as its outermost channel alone
