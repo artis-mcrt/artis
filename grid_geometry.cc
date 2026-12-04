@@ -496,7 +496,7 @@ auto get_cellradialposmeansquared(const int cellindex) -> double {
 
 // Get the index of the cell of a 2D spherical or a 3D spherical model that holds a position at tmin, or -1 for a
 // position outside the outermost shell. The index is i_r + n_r * (i_costheta + n_costheta * i_phi).
-[[nodiscard]] auto get_spherical_model_cellindex_tmin(const Vec3d& pos_tmin) -> int {
+[[nodiscard]] auto get_spherical_model_mgi_from_pos_tmin(const Vec3d& pos_tmin) -> int {
   const double vel_r = vec_len(pos_tmin) / globals::tmin;
   if (vel_r > model_vel_r_edges.back()) {
     return -1;
