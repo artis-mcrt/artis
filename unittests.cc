@@ -250,6 +250,37 @@ void test_expanding_shell_intersection() {
   check(grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(std::array{0., 2.}, outward_dir, 2., 1., 1.) < 0.,
         "a packet that passes outside the inner shell has no crossing");
 
+  // Rounding puts a packet at the shell on the other side of it.
+  const auto pos_past_outer_shell = std::array{1. + 1e-15, 0.};
+  const auto pos_past_inner_shell = std::array{1. - 1e-15, 0.};
+  check(grid::expanding_shell_intersection<grid::BoundaryType::UPPER>(pos_past_outer_shell, outward_dir, 2., 1., 1.) ==
+            0.,
+        "an outward packet that is past the outer shell by rounding leaves its cell at once");
+  check(
+      grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(pos_past_inner_shell, inward_dir, 2., 1., 1.) == 0.,
+      "an inward packet that is past the inner shell by rounding leaves its cell at once");
+  check(grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(pos_past_outer_shell, outward_dir, 2., 1., 1.) <
+                0. &&
+            grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(pos_past_inner_shell, outward_dir, 2., 1.,
+                                                                          1.) < 0.,
+        "an outward packet that is faster than the shell does not go back through it");
+  // With speed 2, this direction gives the packet the radial speed of the shell. The radial speed then increases.
+  const auto dir_with_shell_speed = std::array{0.5, std::sqrt(0.75)};
+  check(grid::expanding_shell_intersection<grid::BoundaryType::UPPER>(std::array{1., 0.}, dir_with_shell_speed, 2., 1.,
+                                                                      1.) == 0. &&
+            grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(std::array{1., 0.}, dir_with_shell_speed, 2.,
+                                                                          1., 1.) < 0.,
+        "a packet at the shell with the radial speed of the shell goes outward");
+  // The shell overtakes a slightly slower packet, and the packet then stays inside it.
+  for (const double packet_speed_minus_shell_speed : {-1e-12, -1e-8, -4e-8, -1e-4, -0.5}) {
+    const double packet_speed = 1. + packet_speed_minus_shell_speed;
+    check(grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(std::array{1., 0.}, outward_dir, packet_speed,
+                                                                        1., 1.) == 0. &&
+              grid::expanding_shell_intersection<grid::BoundaryType::UPPER>(std::array{1., 0.}, outward_dir,
+                                                                            packet_speed, 1., 1.) < 0.,
+          "an outward packet at the shell that is slower than the shell goes into it and stays inside");
+  }
+
   // Compare random paths with a reference that calculates both roots of the quadratic equation. The reference selects
   // the nearest root ahead of the packet where the radial speed of the packet agrees with the boundary type: greater
   // than the shell speed for a packet that leaves an outer shell, less for a packet that an inner shell overtakes.
