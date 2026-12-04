@@ -1084,6 +1084,30 @@ void test_planck() {
   constexpr double zeta5 = 1.03692775514337;
   check_close(nu_bar, KB * temperature / H * 4. * zeta5 / zeta4, 1e-6,
               "intensity-weighted mean frequency of the full Planck spectrum");
+
+  // the integrals of x^3 / expm1(x) and x^4 / expm1(x) between x_low and x_high, from a quadrature with 30 digits
+  struct PlanckBin {
+    double x_low;
+    double x_high;
+    double integral_x3;
+    double integral_x4;
+  };
+  const double nu_over_x = KB * temperature / H;
+  const double planck_factor = 2. * H * pow4(nu_over_x) / pow2(CLIGHT);
+  constexpr auto planck_bins = std::to_array<PlanckBin>({
+      {.x_low = 0.002, .x_high = 0.004, .integral_x3 = 1.8636683199996775e-8, .integral_x4 = 5.9900855999988667e-11},
+      {.x_low = 0.002, .x_high = 2., .integral_x3 = 1.1763425939423306, .integral_x4 = 1.6475709468675444},
+      {.x_low = 2., .x_high = 2.1, .integral_x3 = 0.12727031645485118, .integral_x4 = 0.26093763302268627},
+  });
+  for (const auto& [x_low, x_high, integral_x3, integral_x4] : planck_bins) {
+    const double nu_low = x_low * nu_over_x;
+    const double nu_high = x_high * nu_over_x;
+    check_close(radfield::calculate_planck_integral(temperature, nu_low, nu_high, false), planck_factor * integral_x3,
+                1e-10, "Planck integral of a bin matches the quadrature");
+    check_close(radfield::calculate_planck_integral(temperature, nu_low, nu_high, true),
+                planck_factor * nu_over_x * integral_x4, 1e-10,
+                "Planck integral of a bin with the factor nu matches the quadrature");
+  }
 }
 
 void test_nuclide_names() {
