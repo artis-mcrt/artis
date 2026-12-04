@@ -12,9 +12,11 @@ group, with the first sentence and the preset values of each option. In the desc
 the name of another option is a link to its subsection.
 
 The script reads the presets that the repository tracks, so an untracked preset of your own stays out of the page.
-It also checks that the presets and artisoptions_doc.md name the same options, in both directions. An option that the
-doc does not describe, and an option that a preset does not declare, both stop the script. Both checks cover every
-tracked preset, also a preset that PRESETS_NOT_ON_PAGE keeps off the page.
+It also checks that the presets and artisoptions_doc.md declare the same options, in both directions. An option that
+the doc does not describe, an option that a preset does not declare, and an option that the doc declares two times all
+stop the script. So does a declaration of a preset with a type or a parameter list that differs from the doc, and a
+line of a preset that starts with constexpr but does not declare an option in the form of the doc. These checks cover
+every tracked preset, also a preset that PRESETS_NOT_ON_PAGE keeps off the page.
 
 The script gives the status 0 when it wrote the page or when the page was already current, 2 for an incorrect
 argument, and 1 for all other errors. The pre-commit hook fails when the script changes the page, so that the commit
@@ -43,8 +45,10 @@ PRESETS_NOT_ON_PAGE = ("kilonova_nlte",)
 GROUP_PATTERN = re.compile(r"^// --- (.+?) ---$")
 COMMENT_PATTERN = re.compile(r"^\s*//(.*)$")
 DECLARATION_PATTERN = re.compile(r"^constexpr\s+(.+?)\s*\b([A-Z][A-Z0-9_]*)\b\s*(\([^)]*\))?\s*;$")
-# the name of an option of a preset, before its value, its body, or its semicolon
-PRESET_OPTION_PATTERN = re.compile(r"^constexpr\s+.*?\b([A-Z][A-Z0-9_]*)\b\s*[(;={]", re.MULTILINE)
+# a line of a preset that starts at the left margin with constexpr, also with inline or static before it
+PRESET_CONSTEXPR_LINE_PATTERN = re.compile(r"^(?:\w+[ \t]+)*constexpr\b.*$", re.MULTILINE)
+# the type, the name, and the parameters of an option of a preset, before its value, its body, or its semicolon
+PRESET_DECLARATION_PATTERN = re.compile(r"^constexpr\s+(.+?)\s*\b([A-Z][A-Z0-9_]*)\b\s*(\([^)]*\))?\s*[;={]")
 # the full stop that ends the first sentence of a description, but not the full stop of "e.g.", "i.e.", or "et al."
 END_OF_SENTENCE_PATTERN = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<!\bet al)\.(?=\s+[A-Z(])")
 
@@ -384,13 +388,39 @@ def read_presets() -> dict[str, str]:
     return presets
 
 
-def check_every_option_documented(presets: dict[str, str], documented: set[str]) -> None:
-    """Stop when a preset holds an option that artisoptions_doc.md does not describe."""
-    for preset, text in presets.items():
-        undocumented = sorted(set(PRESET_OPTION_PATTERN.findall(text)) - documented)
-        if undocumented:
-            message = f"{DOC_PATH.name} describes no option {', '.join(undocumented)} of {preset}"
+def declaration_form(type_name: str, name: str, parameters: str) -> str:
+    """Give the declaration of an option without its value, with one space between the words.
+
+    The attribute [[maybe_unused]] of a parameter has no place in the documentation.
+    """
+    return " ".join(f"{type_name} {name}{parameters}".replace("[[maybe_unused]] ", "").split())
+
+
+def check_presets_match_doc(presets: dict[str, str], groups: list[Group]) -> None:
+    """Stop when a preset declares an option in a form that artisoptions_doc.md does not hold.
+
+    The doc declares each option once. The type and the parameters of each preset declaration must equal the doc.
+    """
+    doc_forms: dict[str, str] = {}
+    for option in (option for group in groups for option in group.options):
+        if option.name in doc_forms:
+            message = f"{DOC_PATH.name} declares the option {option.name} two times"
             raise ValueError(message)
+        doc_forms[option.name] = declaration_form(option.type_name, option.name, option.parameters)
+    for preset, text in presets.items():
+        for line in PRESET_CONSTEXPR_LINE_PATTERN.findall(text):
+            match = PRESET_DECLARATION_PATTERN.match(line)
+            if match is None:
+                message = f"{preset} has a line with constexpr that does not declare an option: {line}"
+                raise ValueError(message)
+            name = match.group(2)
+            preset_form = declaration_form(match.group(1), name, match.group(3) or "")
+            if name not in doc_forms:
+                message = f"{DOC_PATH.name} describes no option {name} of {preset}"
+                raise ValueError(message)
+            if preset_form != doc_forms[name]:
+                message = f"{preset} declares '{preset_form}', but {DOC_PATH.name} declares '{doc_forms[name]}'"
+                raise ValueError(message)
 
 
 def build_pages() -> tuple[str, str, int, int]:
@@ -398,7 +428,7 @@ def build_pages() -> tuple[str, str, int, int]:
     presets = read_presets()
     groups = parse_doc(DOC_PATH.read_text(encoding="utf-8"))
     documented = {option.name for group in groups for option in group.options}
-    check_every_option_documented(presets, documented)
+    check_presets_match_doc(presets, groups)
     untracked = sorted(set(PRESETS_NOT_ON_PAGE) - presets.keys())
     if untracked:
         message = f"PRESETS_NOT_ON_PAGE names {', '.join(untracked)}, which the repository does not track"
