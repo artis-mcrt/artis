@@ -114,9 +114,8 @@ constexpr auto engrid(int index) -> double { return SF_EMIN + (index * DELTA_E);
 
 // The energy at the middle of grid interval index [eV]. The code takes the loss function and each cross section of
 // column j at engrid_mid(j), and the solution y of column j is at that energy. The rows, the source, the
-// secondary-electron distribution, and the energy of each matrix term use engrid(). With the inputs at engrid(j), the
-// left end of the interval, the grid error of the deposition fractions and of the rate coefficients was larger. For
-// the first solution of the test nebular_1d_3dgrid on 4096 points, it was 1.0% to 2.4%, and it is now 0.4% or less.
+// secondary-electron distribution, and the energy of each matrix term use engrid(). The middle of the interval gives
+// a smaller grid error of the deposition fractions and of the rate coefficients than the left end.
 constexpr auto engrid_mid(int index) -> double { return engrid(index) + (0.5 * DELTA_E); }
 
 const auto logengrid_mid = [] {
@@ -982,9 +981,6 @@ constexpr auto electron_loss_rate(const double energy, const double nne) -> doub
 // it is the third term of equation 8. With SF_EMIN = 0.1 eV and DELTA_E = 3.9 eV, the electrons of the lowest grid
 // interval give about 40 times the energy of the electrons below SF_EMIN. The term is then at most 6e-4 of the
 // deposition energy in the first job of the test nebular_1d_3dgrid.
-//
-// The code has no check of the vector against N(E). In a test for this change, a numerical quadrature of the terms of
-// N(E) times that energy gave the same third term to 3e-9. That test was the first job of nebular_1d_3dgrid.
 auto calculate_frac_heating(const int nonemptymgi, const std::array<double, SFPTS>& yfunc,
                             std::span<const double> en_below_emin_ev_per_y) -> float {
   // frac_heating multiplied by E_init, which will be divided out at the end
