@@ -344,6 +344,11 @@ case $step in
         sed 's/^costheta_edges 0.0 0.3 1.0$/costheta_edges 0.0 0.999999995 1.0/' "$modelspherical2dmirror" \
             > "$checkroot/thinpolarcell.txt"
         run_formatcheck_case thinpolarcell "$checkroot/thinpolarcell.txt" "are the edges of a cell that is too thin"
+        # two polar edges near the plane z = 0, which sn3d takes as exactly 0
+        sed 's/^costheta_edges -1.0 -0.3 0.0 0.3 1.0$/costheta_edges -1.0 -6e-9 6e-9 0.3 1.0/' "$modelspherical2dtwin" \
+            > "$checkroot/edgesnearequator.txt"
+        run_formatcheck_case edgesnearequator "$checkroot/edgesnearequator.txt" \
+            "the values of costheta_edges must increase, but 0 follows 0"
         # the polar axis of a mirrored spherical model starts at the plane z = 0
         sed 's/^costheta_edges 0.0 0.3 1.0$/costheta_edges -1.0 0.3 1.0/' "$modelspherical2dmirror" \
             > "$checkroot/mirrorfullpolaraxis.txt"
