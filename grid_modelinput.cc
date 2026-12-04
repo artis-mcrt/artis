@@ -29,6 +29,7 @@
 #include <mpi.h>
 #pragma clang unsafe_buffer_usage end
 
+#include "artisoptions.h"
 #include "atomic.h"
 #include "constants.h"
 #include "decay.h"
@@ -797,6 +798,20 @@ auto read_model_keyword_header(ModelFileReader& fmodel) -> GridType {
       if (detected_model_type == GridType::SPHERICAL3D) {
         model_phi_edges = get_numbers_of_key("phi_edges_radians");
         require_valid_edges(model_phi_edges, "phi_edges_radians", 0., 2 * PI, model_angle_edge_tolerance);
+        // Near the z axis, a packet is within the position tolerance of each azimuthal boundary. In a cell of 3 pi / 2
+        // or wider, it can then change between two cells without end (see boundary_distance).
+        if (GRID_TYPE_OVERRIDE != GridType::CARTESIAN3D && model_phi_edges.size() > 2) {
+          constexpr double max_phi_cell_width = (1.5 * PI) - model_angle_edge_tolerance;
+          for (auto i = 1Z; i < std::ssize(model_phi_edges); i++) {
+            if (!(model_phi_edges[i] - model_phi_edges[i - 1] < max_phi_cell_width)) {
+              fatal_crash(
+                  "model.txt: the values {:.17g} and {:.17g} of phi_edges_radians are the edges of a cell that is too "
+                  "wide. In a model with two or more cells in phi, each cell must be narrower than {:.9g} rad, i.e. "
+                  "3 pi / 2. Divide this cell into two or more cells in phi",
+                  model_phi_edges[i - 1], model_phi_edges[i], max_phi_cell_width);
+            }
+          }
+        }
       } else {
         model_phi_edges = {0., 2 * PI};
       }

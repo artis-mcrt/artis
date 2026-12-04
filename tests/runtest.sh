@@ -344,6 +344,29 @@ case $step in
         sed 's/^costheta_edges 0.0 0.3 1.0$/costheta_edges 0.0 0.999999995 1.0/' "$modelspherical2dmirror" \
             > "$checkroot/thinpolarcell.txt"
         run_formatcheck_case thinpolarcell "$checkroot/thinpolarcell.txt" "are the edges of a cell that is too thin"
+        # $2 is a list of inner azimuthal edges. The model has the same cell values at each azimuthal angle
+        write_spherical3d_model() {
+            awk -v inner_phi_edges="$2" '
+                BEGIN { num_phi = split(inner_phi_edges, inner_phi_edge) + 1 }
+                /^coordinates/ { print "coordinates spherical3d"; next }
+                /^cells_per_axis/ { print "cells_per_axis 5 2 " num_phi; next }
+                /^costheta_edges/ { print; print "phi_edges_radians 0.0 " inner_phi_edges " 6.283185307179586"; next }
+                /^[0-9]/ { cell_id[++num_lines] = $1; $1 = ""; cell_values[num_lines] = $0; next }
+                { print }
+                END {
+                    for (i_phi = 0; i_phi < num_phi; i_phi++)
+                        for (i = 1; i <= num_lines; i++) print cell_id[i] + 10 * i_phi cell_values[i]
+                }' "$modelspherical2dmirror" > "$1"
+        }
+        # an azimuthal cell that is too wide next to another azimuthal cell, and the permitted widths
+        write_spherical3d_model "$checkroot/widephicell.txt" "1.0"
+        run_formatcheck_case widephicell "$checkroot/widephicell.txt" "are the edges of a cell that is too wide"
+        write_spherical3d_model "$checkroot/limitphicell.txt" "1.5707963267948966"
+        run_formatcheck_case limitphicell "$checkroot/limitphicell.txt" "are the edges of a cell that is too wide"
+        write_spherical3d_model "$checkroot/permittedphicell.txt" "1.6"
+        run_formatcheck_case permittedphicell "$checkroot/permittedphicell.txt" complete
+        write_spherical3d_model "$checkroot/onephicell.txt" ""
+        run_formatcheck_case onephicell "$checkroot/onephicell.txt" complete
         # the polar axis of a mirrored spherical model starts at the plane z = 0
         sed 's/^costheta_edges 0.0 0.3 1.0$/costheta_edges -1.0 0.3 1.0/' "$modelspherical2dmirror" \
             > "$checkroot/mirrorfullpolaraxis.txt"
