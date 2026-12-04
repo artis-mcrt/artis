@@ -1,5 +1,5 @@
 // Reading of the main input files: the atomic dataset (adata.txt, compositiondata.txt,
-// transitiondata.txt, phixsdata_v2.txt) and the run parameters (input.toml), plus the setup of the simulation
+// transitiondata.txt, phixsdata_v2.txt) and the run-time parameters (input.toml), plus the setup of the simulation
 // timesteps.
 
 #include "input.h"
@@ -2184,7 +2184,7 @@ void setup_nlte_levels() {
   printlnlog("[info] Total NLTE levels: {}, of which {} are superlevels", globals::total_nlte_levels, n_super_levels);
 }
 
-// The name of the file with the input parameters. This is input-newrun.toml if the model folder has that file and
+// The name of the file with the run-time parameters. This is input-newrun.toml if the model folder has that file and
 // istream_required() cannot find input.toml, e.g. after a cleanup of the model folder. inputfile_exists() searches the
 // same folders and the same plain and compressed forms as istream_required(), e.g. data/input.toml.zst. Otherwise an
 // input.toml that only the reader finds starts a new simulation, which removes the files of the previous simulation.
@@ -2230,7 +2230,7 @@ auto read_start_timestep_and_continue_flag() -> std::pair<int, bool> {
   return {timestep_initial, continue_flag == 1 && timestep_initial > 0};
 }
 
-// read input parameters from input.toml
+// read run-time parameters from input.toml
 void read_parameterfile(std::span<Packet> packets) {
   // A new run writes a copy of input.toml to input-newrun.toml. If input.toml is missing, for example after
   // a cleanup of the model folder, restore it from that copy so that the run can start again without manual steps.
