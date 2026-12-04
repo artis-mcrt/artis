@@ -483,12 +483,26 @@ Python has no numpy, run the script with uv, e.g. `uv run --with numpy read_spec
 
 ## A new simulation removes the files of the previous one
 
-A new simulation removes the restart files and the `job_from_ts*` folders. At the top level of the model folder,
-`sn3d` also removes files that match `*.out` or `*.out.*`. This includes personal files such as `analysis.out.zst`.
-It also removes the job folders of older job scripts, which have the name of the Slurm job ID, e.g. `12411848.slurm`.
-A submission script such as `submit.slurm` stays.
+At the top level of the model folder, a new simulation removes each file and folder with one of these names:
+
+- `gridsave*.tmp`, `packets*.tmp`, `vspecpol*.tmp`, `vpackets*.tmp`, and `vpkt_grid*.tmp`;
+- `input.txt.tmp` and `input-newrun.txt.tmp`;
+- `*.out` and `*.out.*`;
+- `out.txt` and `out.txt.zst`;
+- `output_<rank>-<thread>.txt`, with the optional suffix `.zst`, `.gz`, or `.xz`;
+- `exspec*.txt*`;
+- `bflist.dat`, `ratecoeff.dat`, `line_list.txt`, and `syn_dir.txt`;
+- `logfiles.tar*`;
+- the folders `job_from_ts<number>`, `inputcheck`, `packets`, `vspecpol`, `vpackets`, `vpkt_grid`, and
+  `speclc_angle_res`;
+- the job folders of older job scripts, which have the name of the Slurm job ID, e.g. `12411848.slurm`.
+
+A personal file can match one of these patterns, e.g. `analysis.out.zst` or `exspec_notes.txt`. Move such a file to
+another folder before you start a simulation. A submission script such as `submit.slurm` stays.
+
 `sn3d` keeps the default Slurm output files that match `slurm-*.out`.
-`scripts/clean.sh` also removes those output files and the core files.
+`scripts/clean.sh` also removes those output files, the files that match `machine.file.*`, and the core files that match
+`core.*`.
 
 ## Plotting and analysis
 
