@@ -1477,17 +1477,24 @@ auto nltepop_solve_matrix_with_ion_reduction(const int element, const int nonemp
       balance_vector[0] = nnelement;
 
       if (FORCE_SAHA_ION_BALANCE(atomic_number)) {
-        // the Saha rows need the ion range of the Saha balance, not the range of the previous matrix solution
+        // the Saha rows need the ion range of the Saha balance, not the stored range
         const double nne_hi = grid::get_rho(nonemptymgi) / MH;
         grid::set_elements_uppermost_ion(nonemptymgi, element, find_uppermost_ion(nonemptymgi, element, nne_hi, true));
         THREADLOCALONHOST std::vector<double> ionfractions;
         calculate_ionfractions(element, nonemptymgi, grid::get_nne(nonemptymgi), true, ionfractions);
         // ssize() to avoid unsigned wraparound to a huge positive value when the vector is empty
         const int uppermost_ion = static_cast<int>(std::ssize(ionfractions)) - 1;
+        // the ions outside the matrix get no population, so normalise the Saha fractions over the matrix ions
+        double saha_ionfrac_sum_of_matrix_ions = 0.;
+        for (int ion = first_ion_used; ion <= std::min(uppermost_ion, max_ion_used); ion++) {
+          saha_ionfrac_sum_of_matrix_ions += ionfractions[ion];
+        }
         for (int ion = first_ion_used + 1; ion <= max_ion_used; ion++) {
           // replace matrix row for ion's ground state with:
           // sum of this ion's level populations is equal to the ion population
-          const double nnion = (ion <= uppermost_ion) ? nnelement * ionfractions[ion] : 0.;
+          const double nnion = (ion <= uppermost_ion && saha_ionfrac_sum_of_matrix_ions > 0.)
+                                   ? nnelement * ionfractions[ion] / saha_ionfrac_sum_of_matrix_ions
+                                   : 0.;
           const int index_ion_ground = get_nlte_vector_index(element, ion, 0, first_ion_used);
           const int index_ion_toplevel =
               get_nlte_vector_index(element, ion, get_nlevels(element, ion) - 1, first_ion_used);

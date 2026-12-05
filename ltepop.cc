@@ -505,7 +505,8 @@ auto calculate_ion_balance_nne(const int nonemptymgi) -> void {
   for (int element = 0; element < get_nelements(); element++) {
     if (grid::get_elem_massfrac(nonemptymgi, element) > 0) {
       // A code path that reads the NLTE solution range must keep the range from the last matrix solution.
-      // The Saha rows of the NLTE matrix do not use this range, because the NLTE solver sets the range for them.
+      // The Saha balance and the rate balance do not read this range.
+      // The NLTE solver sets the range of its Saha rows.
       const bool keep_nlte_range =
           grid::NLTE_TRACK_SOLUTION_RANGES && !force_saha && elem_has_nlte_solution(nonemptymgi, element);
       const auto uppermost_ion = keep_nlte_range ? grid::get_elements_uppermost_ion(nonemptymgi, element)
