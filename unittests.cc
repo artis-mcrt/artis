@@ -1131,6 +1131,18 @@ void test_planck() {
           .integral_x4_over_expm1_x = 0.26093763302268627,
       },
       {
+          .x_low = 5.,
+          .x_high = 6.,
+          .integral_x3_over_expm1_x = 0.68596322250035561,
+          .integral_x4_over_expm1_x = 3.7467987344922095,
+      },
+      {
+          .x_low = 99.,
+          .x_high = 100.,
+          .integral_x3_over_expm1_x = 6.2813361936692392e-38,
+          .integral_x4_over_expm1_x = 6.2449307820043470e-36,
+      },
+      {
           .x_low = 0.002,
           .x_high = 4.,
           .integral_x3_over_expm1_x = 3.8770541588665274,

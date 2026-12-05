@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <format>
+#include <initializer_list>
 #include <iterator>
 #include <optional>
 #include <print>
@@ -306,7 +307,7 @@ constexpr double max_x_width_narrow_bin = 2.;
 // The integral from x_low to x_high of x^3 / expm1(x), or of x^4 / expm1(x) with times_nu, with the 8-point
 // Gauss-Legendre rule. The nearest poles of the integrand are at x = +-2 pi i, so for x_high - x_low <=
 // max_x_width_narrow_bin the error of the rule is smaller than the rounding error. The series expansion of a narrow bin
-// is a difference of two nearly equal sums, and this rule has no such cancellation.
+// is a difference of two almost equal sums, and this rule has no such cancellation.
 auto partial_planck_integral_narrow_bin(const double x_low, const double x_high, const bool times_nu) -> double {
   assert_testmodeonly(x_low >= 0 && x_high > x_low && x_high - x_low <= max_x_width_narrow_bin);
   // the positive roots of the Legendre polynomial P_8 on [-1, 1], and their weights
