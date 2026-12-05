@@ -404,7 +404,7 @@ def check_presets_match_doc(presets: dict[str, str], groups: list[Group]) -> Non
             raise ValueError(message)
         doc_forms[option.name] = f"{option.type_name} {option.name}{option.parameters}"
     for preset, text in presets.items():
-        text_without_comments = re.sub(r"//.*", "", text)
+        text_without_comments = re.sub(r"//[^\n]*|/\*.*?\*/[ \t]*", "", text, flags=re.DOTALL)
         undocumented: set[str] = set()
         for line_match in PRESET_CONSTEXPR_LINE_PATTERN.finditer(text_without_comments):
             match = PRESET_DECLARATION_PATTERN.match(text_without_comments, line_match.start())
