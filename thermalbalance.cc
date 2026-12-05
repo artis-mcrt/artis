@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <vector>
@@ -191,13 +192,83 @@ void calculate_heating_rates(const int nonemptymgi, const float T_e, const float
   heatingcoolingrates.heating_ff = globals::ffheatingestimator[nonemptymgi];
 }
 
+THREADLOCALONHOST CellWarningMarker ionisation_rates_max_passes_warned;
+
+// Set the ionisation rates per ground level population of the elements without NLTE levels and without
+// FORCE_SAHA_ION_BALANCE, at the T_e, the nne, and the populations that the cell holds now. Return the largest
+// relative change of a rate, or no value if the function sets no rate.
+auto set_gammaestimator_of_elements_without_nlte_levels(const int nonemptymgi) -> std::optional<double> {
+  std::optional<double> max_relative_change_of_rates;
+  for (int element = 0; element < get_nelements(); element++) {
+    if (elem_has_nlte_levels(element) || FORCE_SAHA_ION_BALANCE(get_atomicnumber(element))) {
+      continue;
+    }
+    const int nions = get_nions(element);
+    for (int ion = 0; ion < nions - 1; ion++) {
+      const auto groundcontindex = get_groundcontindex(element, ion);
+      if (groundcontindex < 0) {
+        continue;
+      }
+      const ptrdiff_t ionestimindex =
+          (static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) + groundcontindex;
+      const double previous_ionisation_rate_per_gspop = globals::gammaestimator[ionestimindex];
+      const double ionisation_rate_per_gspop = calculate_iongamma_per_gspop(nonemptymgi, element, ion);
+      globals::gammaestimator[ionestimindex] = ionisation_rate_per_gspop;
+      const double larger_ionisation_rate_per_gspop =
+          std::max(std::abs(ionisation_rate_per_gspop), std::abs(previous_ionisation_rate_per_gspop));
+      const double relative_change_of_rate =
+          larger_ionisation_rate_per_gspop > 0.
+              ? std::abs(ionisation_rate_per_gspop - previous_ionisation_rate_per_gspop) /
+                    larger_ionisation_rate_per_gspop
+              : 0.;
+      max_relative_change_of_rates = std::max(max_relative_change_of_rates.value_or(0.), relative_change_of_rate);
+    }
+  }
+  return max_relative_change_of_rates;
+}
+
+// Solve the ion balance and nne of the cell at the T_e that the cell holds. The ionisation rates of an element without
+// NLTE levels depend on nne and on the ion populations, and the ion balance gives nne and the ion populations. The
+// function therefore repeats the rates and the ion balance until no rate changes by more than the accuracy of the nne
+// solver. After max_ion_balance_passes passes, it keeps the last rates and writes a warning.
+void calculate_ion_balance_nne_with_ionisation_rates(const int nonemptymgi) {
+  // the same fractional accuracy as the nne solver find_converged_nne() in ltepop.cc
+  constexpr double rates_fractional_accuracy = 1e-3;
+  constexpr int max_ion_balance_passes = 10;
+
+  for (int ion_balance_pass = 1;; ion_balance_pass++) {
+    const auto max_relative_change_of_rates = set_gammaestimator_of_elements_without_nlte_levels(nonemptymgi);
+    // The first pass needs an ion balance, because the populations of the cell belong to the previous T_e.
+    if (ion_balance_pass > 1 && max_relative_change_of_rates.value_or(0.) <= rates_fractional_accuracy) {
+      return;
+    }
+    calculate_ion_balance_nne(nonemptymgi);
+    if (!max_relative_change_of_rates.has_value()) {
+      // the ion balance uses no ionisation rate, so one pass is sufficient
+      return;
+    }
+    if (ion_balance_pass >= max_ion_balance_passes) {
+      if (ionisation_rates_max_passes_warned.is_first_occurrence(nonemptymgi)) {
+        printlnlog(
+            "[warning] T_e finder: cell {} timestep {}: the ionisation rates did not converge within {} passes of the "
+            "ion balance (T_e {:g} [K], largest relative change of a rate {:g}; repeats suppressed)",
+            grid::get_mgi_of_nonemptymgi(nonemptymgi), globals::timestep, max_ion_balance_passes,
+            grid::Te_allcells[nonemptymgi], *max_relative_change_of_rates);
+      }
+      return;
+    }
+  }
+}
+
 // Residual (total heating minus total cooling) of the thermal balance equation, as a function of T_e.
 // NB: this is not a pure function of T_e. Evaluating it stores T_e in the grid and re-solves the cell's
 // ionisation balance, populations and nne at that temperature, so the cell is left in the state belonging
 // to the last T_e passed in. call_T_e_finder() relies on this and re-evaluates at the final T_e.
 // With LTEPOP_EXCITATION_USE_TJ false, the ionisation rates and the partition functions of the elements without
 // NLTE levels depend on T_e. The function calculates both at every T_e, so the residual is a function of T_e only.
-// An element with FORCE_SAHA_ION_BALANCE needs only the partition functions.
+// The rates also depend on nne and on the ion populations, so the function repeats the rates and the ion balance
+// (see calculate_ion_balance_nne_with_ionisation_rates()). An element with FORCE_SAHA_ION_BALANCE needs only the
+// partition functions.
 auto T_e_eqn_heating_minus_cooling(const double T_e, int nonemptymgi, const double t_current,
                                    HeatingCoolingRates& heatingcoolingrates, const std::span<double> bfheatingcoeffs)
     -> double {
@@ -206,27 +277,17 @@ auto T_e_eqn_heating_minus_cooling(const double T_e, int nonemptymgi, const doub
   // Set new T_e guess for the current cell and update populations
   grid::Te_allcells[nonemptymgi] = T_e_float;
 
-  if constexpr (!LTEPOP_EXCITATION_USE_TJ) {
+  if constexpr (LTEPOP_EXCITATION_USE_TJ) {
+    calculate_ion_balance_nne(nonemptymgi);
+  } else {
     for (int element = 0; element < get_nelements(); element++) {
-      if (elem_has_nlte_levels(element)) {
-        continue;
+      if (!elem_has_nlte_levels(element)) {
+        calculate_cellpartfuncts(nonemptymgi, element);
       }
-      if (!FORCE_SAHA_ION_BALANCE(get_atomicnumber(element))) {
-        // the ionisation rates from the current level populations
-        const int nions = get_nions(element);
-        for (int ion = 0; ion < nions - 1; ion++) {
-          const auto groundcontindex = get_groundcontindex(element, ion);
-          if (groundcontindex >= 0) {
-            globals::gammaestimator[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) +
-                                    groundcontindex] = calculate_iongamma_per_gspop(nonemptymgi, element, ion);
-          }
-        }
-      }
-      calculate_cellpartfuncts(nonemptymgi, element);
     }
+    calculate_ion_balance_nne_with_ionisation_rates(nonemptymgi);
   }
 
-  calculate_ion_balance_nne(nonemptymgi);
   const auto nne = grid::get_nne(nonemptymgi);
   const float clumpfactor = grid::get_clumpfactor(nonemptymgi);
 
