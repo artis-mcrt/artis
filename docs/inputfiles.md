@@ -356,8 +356,9 @@ both cells, and the output files give the model cells of the file. With
 [GRID_TYPE_OVERRIDE](options.md#grid_type_override), each Cartesian cell with z < 0 takes the model cell of its mirror
 position.
 
-A version of `sn3d` without this key gives a warning for the unknown key. It then stops at the edge rules above, because
-it needs a z axis from -`vmax` and a polar axis to pi. Format version 1 has no mirror symmetry.
+A version of `sn3d` that does not know the key `mirror_plane` gives a warning for that key. That version then stops at
+the edge rules above, because it needs a z axis from -`vmax` and a polar axis to pi. Format version 1 has no mirror
+symmetry.
 
 ### The element mass fractions
 

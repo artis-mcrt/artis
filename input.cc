@@ -1,6 +1,5 @@
-// Reading of the main input files: the atomic dataset (adata.txt, compositiondata.txt,
-// transitiondata.txt, phixsdata_v2.txt) and the run-time parameters (input.toml), plus the setup of the simulation
-// timesteps.
+// This file reads the main input files: the atomic dataset (adata.txt, compositiondata.txt, transitiondata.txt,
+// phixsdata_v2.txt) and the run-time parameters (input.toml). It also sets up the simulation timesteps.
 
 #include "input.h"
 
@@ -2230,7 +2229,7 @@ auto read_start_timestep_and_continue_flag() -> std::pair<int, bool> {
   return {timestep_initial, continue_flag == 1 && timestep_initial > 0};
 }
 
-// read run-time parameters from input.toml
+// read the run-time parameters from input.toml
 void read_parameterfile(std::span<Packet> packets) {
   // A new run writes a copy of input.toml to input-newrun.toml. If input.toml is missing, for example after
   // a cleanup of the model folder, restore it from that copy so that the run can start again without manual steps.
