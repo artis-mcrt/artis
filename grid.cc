@@ -507,8 +507,8 @@ void read_grid_restart_data(const int timestep) {
   }
   // the saved per-timestep energies belong to the time grid of the run that wrote the file
   if (tmin_in != globals::tmin || tmax_in != globals::tmax) {
-    fatal_crash("{} was written with tmin {:g} tmax {:g} but input.txt gives tmin {:g} tmax {:g}", filename, tmin_in,
-                tmax_in, globals::tmin, globals::tmax);
+    fatal_crash("{} was written with time_start_days {:g} and time_end_days {:g}, but input.toml gives {:g} and {:g}",
+                filename, tmin_in / DAY, tmax_in / DAY, globals::tmin / DAY, globals::tmax / DAY);
   }
   if (timestep_in != timestep) {
     fatal_crash("{} holds timestep {}, but the expected timestep is {}", filename, timestep_in, timestep);

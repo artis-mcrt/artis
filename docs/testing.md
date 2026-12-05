@@ -127,8 +127,8 @@ commit is correct only if the later commits do not change the results.
 A new test needs these parts:
 
 - a setup script `tests/setup_<name>.sh`;
-- a folder `tests/<name>_inputfiles/` with the input files of the model, e.g. `input-newrun.txt` and
-  `input-resume.txt`, or with only the files that are different from the folder of another test;
+- a folder `tests/<name>_inputfiles/` with the input files of the model, e.g. `input-newrun.toml` and
+  `input-resume.toml`, or with only the files that are different from the folder of another test;
 - the entry `<name>` in the `testname` matrix of `.github/workflows/ci.yml`;
 - the atomic data archive in the release that `tests/atomic_data_release.txt` names;
 - a row in the table of the tests on this page, if no row names the test.

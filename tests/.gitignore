@@ -8,7 +8,7 @@ ratecoeff.dat
 transitiondata.txt
 *.tar.*
 atomic_data_logs
-input.txt
+input.toml
 auger*.txt
 *_lines.txt
 collion*.txt

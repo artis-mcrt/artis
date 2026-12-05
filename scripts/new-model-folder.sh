@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Make a model folder for a new simulation.
-# The folder gets the ARTIS source in the subfolder artis, and an input.txt from scripts/input-template.txt.
+# The folder gets the ARTIS source in the subfolder artis, and an input.toml from scripts/input-template.toml.
+# A source from before December 2026 reads input.txt, so the folder then gets that file from input-template.txt.
+# A folder that has an input.txt of such a source gets no input.toml, because that file must come from the input.txt.
 
 set -euo pipefail
 
@@ -40,10 +42,20 @@ else
     git -C "$artis_source" clone --branch release "$(git -C "$artis_source" remote get-url origin)" "$model_folder_absolute/artis"
 fi
 
-if [ -e "$model_folder/input.txt" ] || [ -L "$model_folder/input.txt" ]; then
-    echo "The script keeps the input.txt of '$model_folder'."
+input_suffix=toml
+if [ ! -e "$model_folder/artis/scripts/input-template.toml" ]; then
+    input_suffix=txt
+fi
+input_step="  3. In '$model_folder/input.$input_suffix', set the timesteps, the times, and the LTE and grey timesteps for your model."
+if [ -e "$model_folder/input.$input_suffix" ] || [ -L "$model_folder/input.$input_suffix" ]; then
+    echo "The script keeps the input.$input_suffix of '$model_folder'."
+elif [ "$input_suffix" = toml ] && { [ -e "$model_folder/input.txt" ] || [ -e "$model_folder/input.txt.zst" ] || [ -e "$model_folder/input-newrun.txt" ]; }; then
+    # a template input.toml beside these files hides them from sn3d, which then runs with the values of the template
+    input_step="  3. '$model_folder' has an input.txt or an input-newrun.txt, and this version of sn3d reads only input.toml.
+     Convert the files:
+       cd '$model_folder' && artis/scripts/convert_input_txt.py"
 else
-    cp "$model_folder/artis/scripts/input-template.txt" "$model_folder/input.txt"
+    cp "$model_folder/artis/scripts/input-template.$input_suffix" "$model_folder/input.$input_suffix"
 fi
 
 if [ -e "$model_folder/artis/artisoptions.h" ] || [ -L "$model_folder/artis/artisoptions.h" ]; then
@@ -60,6 +72,5 @@ The model folder '$model_folder' is ready. The next steps:
 $build_step
   2. Put model.txt, abundances.txt (only for a model.txt of format version 1), and an atomic database into
      '$model_folder'.
-  3. In '$model_folder/input.txt', set the lines with the labels 1 to 3, 18, and 19 for your model.
-     They hold the timesteps, the times, and the LTE and grey timesteps.
+$input_step
 EOF

@@ -9,15 +9,15 @@ model. [Example: a nebular spectrum](example.md) shows the effect of some of the
 | Value | Where | What it sets |
 | --- | --- | --- |
 | `NUM_PACKETS` | `artisoptions.h` | the memory of the packets, the work of the propagation, and the noise |
-| `ntimesteps`, `tmin_days`, `tmax_days` | `input.txt`, lines `# 1:` and `# 3:` | the time grid |
-| `timestep_start`, `timestep_finish` | `input.txt`, line `# 2:` | the timesteps of this job |
-| `num_lte_timesteps` | `input.txt`, line `# 18:` | the timesteps that solve the gas state in LTE |
-| `optical_depth_is_thick`, `num_grey_timesteps` | `input.txt`, line `# 19:` | the grey treatment of the first timesteps |
+| `num_timesteps`, `time_start_days`, `time_end_days` | `input.toml` | the time grid |
+| `timestep_start`, `timestep_finish` | `input.toml` | the timesteps of this job |
+| `num_lte_timesteps` | `input.toml` | the timesteps that solve the gas state in LTE |
+| `grey_optical_depth_threshold`, `num_grey_timesteps` | `input.toml` | the grey treatment of the first timesteps |
 | the rank count | `mpirun -np` or the job script | the share of the packets and of the cells of each rank |
 | the level limits | `compositiondata.txt` and `ION_NLEVELS_EXCITED_NLTE` | the memory of the atomic data and the size of the NLTE solution |
 | the grid | `model.txt` and `CUBOID_NCOORDGRID_X`, `_Y`, `_Z` | the number of cells |
 
-[Input files](inputfiles.md) describes `input.txt`, and [Compile-time options](options.md) describes each option.
+[Input files](inputfiles.md) describes `input.toml`, and [Compile-time options](options.md) describes each option.
 
 ## The packets
 
@@ -50,7 +50,7 @@ During timestep 33 on MPI process 0, 47523 pellets decayed and 49411 packets esc
 
 ## The time grid
 
-`tmin_days` and `tmax_days` give the time range, and `ntimesteps` divides it. With the default
+`time_start_days` and `time_end_days` give the time range, and `num_timesteps` divides it. With the default
 [TIMESTEP_SIZE_METHOD](options.md#timestep_size_method), the timesteps are equal in the logarithm of the time, so
 each timestep is wider than the timestep before it by the same factor. The other schemes use a constant width for
 all or for a part of the range. `timesteps.out` lists the start, the midpoint, and the width of each timestep.
@@ -75,8 +75,8 @@ The time range also sets how the packets divide over the time:
   [UNIFORM_PELLET_ENERGIES](options.md#uniform_pellet_energies)). A longer time range thus gives each interval of
   time a smaller share of the packets.
 - [INITIAL_PACKETS_ON](options.md#initial_packets_on) gives a share of the packets to the energy that the ejecta
-  hold at `tmin_days`. With this option, the decay times of the pellets start at the snapshot time of `model.txt`,
-  and not at `tmin_days`. A pellet that decays before `tmin_days` becomes a packet of that initial energy.
+  hold at `time_start_days`. With this option, the decay times of the pellets start at the snapshot time of `model.txt`,
+  and not at `time_start_days`. A pellet that decays before `time_start_days` becomes a packet of that initial energy.
 
 artistools plots only the observer times that have light from the whole model, and that range is shorter than the
 time range of the run (see [Troubleshooting](troubleshooting.md#the-results)). For the model of
@@ -89,7 +89,7 @@ The first timesteps of a run use approximations:
 - The first `num_lte_timesteps` timesteps solve the ionisation balance in LTE. The value must be 1 or more. With the
   Spencer-Fano solver, the first solution is at timestep `num_lte_timesteps` + 1.
 - In the first `num_grey_timesteps` timesteps, a cell is thick when its grey optical depth to the outer boundary is
-  at or above `optical_depth_is_thick`. A thick cell gets a {term}`grey opacity`, and its {term}`k-packets <k-packet>` emit from a Planck
+  at or above `grey_optical_depth_threshold`. A thick cell gets a {term}`grey opacity`, and its {term}`k-packets <k-packet>` emit from a Planck
   function (see [Methods and references](methods.md#the-grey-opacity-of-a-thick-cell)). The log of the rank names
   each thick cell at each timestep.
 - [MULTIBIN_RADFIELD_FIRST_TIMESTEP](options.md#multibin_radfield_first_timestep) and
@@ -186,8 +186,8 @@ The log gives these values:
 
 `artistools corehours <model folder>` sums the core hours of all the jobs of a model folder.
 
-To continue after the short run, set `timestep_finish` in `input.txt` to the number of timesteps, and start `sn3d`
-again. `input.txt` already holds the start timestep and the continuation flag. The new job propagates the last
+To continue after the short run, set `timestep_finish` in `input.toml` to the number of timesteps, and start `sn3d`
+again. `input.toml` already holds the start timestep and `continue_from_saved = true`. The new job propagates the last
 timestep of the short run again (see [Input files](inputfiles.md)).
 
 For a run in several jobs, `sn3d -w WALLTIMELIMITHOURS` tests the remaining wall time at each timestep (see
