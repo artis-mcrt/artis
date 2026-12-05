@@ -848,11 +848,12 @@ constexpr auto xs_impactionisation(const double energy_ev, const ShellParams& co
 }
 
 // Set xs_vec to the impact ionisation cross section [cm2] of each column of the Spencer-Fano matrix. The cross section
-// of column i is at the middle of its grid interval, engrid_mid(i). It is zero for each interval that starts at or
-// below ionpot_ev, also where the middle of the interval is above ionpot_ev. The matrix terms of a column use the
-// primary energy engrid(i) in the secondary-electron distribution, so the ionisation starts at the first grid point
-// above ionpot_ev. sfmatrix_add_ionisation() and the analysis of the solution both read this vector, so they use the
-// same columns.
+// of column i is at the middle of its grid interval, engrid_mid(i). The matrix terms of a column use the primary energy
+// engrid(i) in the secondary-electron distribution. The cross section is thus zero for each interval that starts at or
+// below ionpot_ev, also where the middle of the interval is above ionpot_ev. It is also zero for an interval that
+// starts at most 1e-9 * ionpot_ev above ionpot_ev. There, rounding can make the two expressions of the normalisation
+// of the distribution in sfmatrix_add_ionisation() differ by a large factor. sfmatrix_add_ionisation() and the
+// analysis of the solution both read this vector, so they use the same columns.
 // Return the index of the first energy point >= ionpot_ev, or SFPTS (one past the last index, with xs_vec
 // all zeros) when ionpot_ev is above the top of the energy grid
 auto get_xs_ionisation_vector(std::array<double, SFPTS>& xs_vec, const ShellParams& colliondata_ion) -> int {
@@ -864,9 +865,11 @@ auto get_xs_ionisation_vector(std::array<double, SFPTS>& xs_vec, const ShellPara
   }
   const int startindex = get_energyindex_ev_gteq(ionpot_ev);
   std::fill_n(xs_vec.begin(), startindex, 0.);
+  const double min_en_above_ionpot_ev = 1e-9 * ionpot_ev;
   for (int i = startindex; i < SFPTS; i++) {
     // a grid point at ionpot_ev has no matrix terms, because the normalisation of the distribution is zero there
-    xs_vec[i] = (engrid(i) > ionpot_ev) ? xs_impactionisation(engrid_mid(i), colliondata_ion) : 0.;
+    xs_vec[i] =
+        (engrid(i) - ionpot_ev > min_en_above_ionpot_ev) ? xs_impactionisation(engrid_mid(i), colliondata_ion) : 0.;
   }
   return startindex;
 }
