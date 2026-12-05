@@ -205,15 +205,13 @@ using rngstate_type = utlrandom::Xoshiro128PP;
   return std::ranges::adjacent_find(mixed_seeds) == mixed_seeds.end();
 }
 
-// The first seed from seed_of_rank0 to seed_of_rank0 + seed_step_per_rank - 1 that gives each rank a different
-// generator state and a seed inside the 32-bit range. Each later seed gives almost the same rank seeds as one of these
-// seeds, so the search stops there. A seed_of_rank0 that gives a rank a seed outside the 32-bit range stops the run, so
-// the search gives it back unchanged.
+// a seed larger by seed_step_per_rank gives the same rank seeds moved by one rank, so the search stops there
 [[nodiscard]] inline auto get_seed_with_distinct_rank_rngstates(const std::int64_t seed_of_rank0,
                                                                 const std::int64_t seed_step_per_rank, const int nranks)
     -> std::optional<std::int64_t> {
   const auto max_seed_of_rank0 =
       std::int64_t{std::numeric_limits<std::uint32_t>::max()} - (seed_step_per_rank * (nranks - 1));
+  // the caller stops the run for a seed that gives a rank a seed outside the 32-bit range
   if (seed_of_rank0 > max_seed_of_rank0) {
     return seed_of_rank0;
   }
