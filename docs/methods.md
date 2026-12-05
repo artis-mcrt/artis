@@ -205,9 +205,10 @@ the tolerance.
 
 The usual limit is [NLTE_TE_NNE_MAXITER](options.md#nlte_te_nne_maxiter) + 1 passes. With the Spencer-Fano solver and
 [COLLISIONAL_HEATING_FROM_LEVELPOPS](options.md#collisional_heating_from_levelpops), a new fallback to {term}`LTE`
-in the last pass permits another pass. The solver then updates the list of non-thermal excitations to exclude the
-element. The number of extra passes cannot exceed the number of elements. If the solution fails to converge by the
-final pass, the cell keeps that solution and the rank logs `failed to converge`.
+in the last pass permits another pass, and so does an element that leaves the fallback. The solver then makes the
+list of non-thermal excitations again, because the list holds no transition of an element in the fallback. The number
+of extra passes cannot exceed the number of elements. If the solution fails to converge by the final pass, the cell
+keeps that solution and the rank logs `failed to converge`.
 
 From the timestep of [NLTE_TIME_DEPENDENT_FIRST_TIMESTEP](options.md#nlte_time_dependent_first_timestep), the
 equations of the ion populations have a time term. The ion populations are then not in a statistical equilibrium,
