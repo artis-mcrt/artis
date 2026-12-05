@@ -449,11 +449,12 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
         // the test comes before the injection, so a converged cell keeps the plain map output and the
         // heating and cooling rates of its T_e. The charge transfer tests are from the previous pass.
         // A change of the map makes the estimate of the remaining error useless, because the two
-        // contraction ratios then compare two different maps. The changes that this pass measured stay
-        // valid, so a pass with a changed map converges on those changes alone. Without this, a cell
-        // where the set of solved ions oscillates but the populations stay constant always reaches
-        // NLTE_TE_NNE_MAXITER. A ratio of at least 0.5 keeps the error estimate at or above every
-        // change, so the test below is the previous test when the map is the same.
+        // contraction ratios then compare two different maps. Except after a new non-thermal solution
+        // (see below), the changes that this pass measured stay valid, so a pass with a changed map
+        // converges on those changes alone. Without this, a cell where the set of solved ions oscillates
+        // but the populations stay constant always reaches NLTE_TE_NNE_MAXITER. A ratio of at least 0.5
+        // keeps the error estimate at or above every change, so the test below is the previous test when
+        // the map is the same.
         const bool changes_converged = change[0] <= NLTE_TE_NNE_RELTOL && change[1] <= NLTE_TE_NNE_RELTOL &&
                                        fracdiff_nnion_prev <= NLTE_TE_NNE_RELTOL;
         // The charge transfer rates of an element read the solved ion range of a partner element from
@@ -471,10 +472,17 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
               "solution range changed. The solver makes one more sweep for the charge transfer rates.",
               mgi, nts, nlte_iter);
         }
-        // The changes of nne and of the ion populations are from element solves with the previous non-thermal
-        // solution. After a new solution for a different nne per ion, the test comes after the element solves.
+        // the changes of nne and of the ion populations are from the previous non-thermal solution, so a new
+        // solution for a different nne per ion moves the test after the element solves
         test_convergence_after_element_solves =
             !hold_for_range_sweep && changes_converged && spencerfano_nne_per_ion_changed;
+        if (test_convergence_after_element_solves) {
+          printlnlog(
+              "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: the changes converged, but the "
+              "new Spencer-Fano solution is for a different nne per ion. The convergence test comes after the NLTE "
+              "solutions of this pass.",
+              mgi, nts, nlte_iter);
+        }
         if (!hold_for_range_sweep && !test_convergence_after_element_solves && changes_converged &&
             (map_changed || error_estimate <= NLTE_TE_NNE_RELTOL)) {
           printlnlog(
@@ -627,34 +635,37 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
                                                           COLLISIONAL_HEATING_FROM_LEVELPOPS &&
                                                           lte_fallback_started_after_spencerfano;
     if constexpr (NLTE_TE_NNE_USE_ANDERSON_ACCEL) {
-      // with acceleration, the convergence test and the estimated error are before the injection
-      // (see NLTE_TE_NNE_RELTOL). This pass keeps its results for that test.
+      // with acceleration, the test before the element solves of the next pass uses these results
       fracdiff_nne_prev = fracdiff_nne;
       fracdiff_nnion_prev = fracdiff_nnion;
       map_changed = nlte_solution_changed;
       range_changed_prev = nlte_solution_changed;
     }
     if (test_convergence_after_element_solves) {
-      // without the charge transfer option, the ion population test always passes. A change of the
-      // solved ion range is not a test of its own: a change that moves no population is a change of
-      // the equations only, and the ion population test measures every change that it makes.
+      // without the charge transfer option and without the acceleration, the ion population test always
+      // passes. A change of the solved ion range is not a test of its own: a change that moves no
+      // population is a change of the equations only, and the ion population test measures every change
+      // that it makes.
       const bool changes_converged = fracdiff_nne <= NLTE_TE_NNE_RELTOL && fracdiff_T_e <= NLTE_TE_NNE_RELTOL &&
                                      fracdiff_nnion <= NLTE_TE_NNE_RELTOL;
       if (changes_converged && !excitation_list_has_lte_fallback_element) {
         // The charge transfer rates of an element read the solved ion range of a partner element
         // from the last solve of that partner (see sum_reaction_list() in chargetransfer.cc). The
         // elements solve in order, so a pass that changed the range of a later element gave the
-        // earlier elements the previous range. One more sweep gives those elements the new range,
-        // as the accelerated branch does. Only the first such pass of the cell holds the
-        // convergence, because a range that oscillates would otherwise use every pass.
+        // earlier elements the previous range. One more sweep gives those elements the new range.
+        // Only the first such pass of the cell holds the convergence, because a range that
+        // oscillates would otherwise use every pass.
         const bool hold_for_range_sweep =
             ENABLE_CHARGE_TRANSFER_REACTIONS && nlte_solution_changed && !extra_range_sweep_used;
         if (hold_for_range_sweep) {
-          extra_range_sweep_used = true;
-          printlnlog(
-              "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: the changes converged, but a "
-              "solution range changed. The solver makes one more sweep for the charge transfer rates.",
-              mgi, nts, nlte_iter);
+          // with acceleration, the test before the element solves of the next pass holds for the sweep
+          if constexpr (!NLTE_TE_NNE_USE_ANDERSON_ACCEL) {
+            extra_range_sweep_used = true;
+            printlnlog(
+                "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: the changes converged, but a "
+                "solution range changed. The solver makes one more sweep for the charge transfer rates.",
+                mgi, nts, nlte_iter);
+          }
         } else {
           printlnlog(
               "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: nne converged to tolerance {:g} <= "
