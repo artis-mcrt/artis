@@ -244,12 +244,17 @@ error status. To run only one step, give its name as the second argument.
   from `input-newrun.txt` and runs no timestep. The step fails if the check
   changes a file or a folder of the model folder outside the folder
   `inputcheck`.
-- `formatcheck` runs `sn3d -c` on the small models of the folder
-  `formatcheck_models` in `tests/<testname>_inputfiles/`. Each case runs
-  in its own folder outside the model folder. `sn3d` must read each model, and
-  it must stop with the correct message for each damaged copy.
-  Only `classicmode_3d_formatversion2` has such a folder. For each other test,
-  the step checks nothing.
+- `formatcheck` checks the reader of `model.txt` of format version 2 with
+  `sn3d -c`, in folders outside the model folder. `tests/runtest.sh` uses the
+  1D model and the 2D model of the folder `formatcheck_models` in
+  `tests/<testname>_inputfiles/` by their file names. From them, it makes
+  damaged copies, mirrored models, and a full model for each mirrored model.
+  `sn3d` must read each model except the damaged copies, and it must log the
+  same masses for a mirrored model and its full model. It must stop with the
+  correct message for each damaged copy, and for the 2D model next to a
+  `Ye.txt` or an `abundances.txt`. Only `classicmode_3d_formatversion2` has
+  the folder `formatcheck_models`, so the step checks nothing for each other
+  test.
 - `job0` removes `input.txt` and starts a new simulation. `sn3d` then restores
   `input.txt` from `input-newrun.txt`. After a run, `input.txt` holds the
   values that continue that run.
