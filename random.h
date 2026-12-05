@@ -205,7 +205,7 @@ using rngstate_type = utlrandom::Xoshiro128PP;
   return std::ranges::adjacent_find(mixed_seeds) == mixed_seeds.end();
 }
 
-// a seed larger by seed_step_per_rank gives the same rank seeds moved by one rank, so the search stops there
+// a seed larger by seed_step_per_rank gives almost the same rank seeds moved by one rank, so the search stops there
 [[nodiscard]] inline auto get_seed_with_distinct_rank_rngstates(const std::int64_t seed_of_rank0,
                                                                 const std::int64_t seed_step_per_rank, const int nranks)
     -> std::optional<std::int64_t> {
