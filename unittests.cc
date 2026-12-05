@@ -2248,16 +2248,17 @@ void test_toms748_and_gauss_kronrod() {
 }
 
 #ifdef USE_ZSTD
-// A folder below the temporary folder, with a name that is unique for the process, so that two runs of the unit
-// tests at the same time use different files. istream_required() searches the model folder of the globals, so
-// the model folder is this folder while the object exists. The destructor removes the folder.
+// a new folder below the temporary folder, which is the working folder while the object exists
 class ZstdTestFolder {
  public:
   ZstdTestFolder()
       : folder(std::filesystem::temp_directory_path() / std::format("artis_unittests_zstd_{}", getpid())),
-        previous_path_to_modelfolder(globals::path_to_modelfolder) {
-    std::filesystem::create_directories(folder);
-    globals::path_to_modelfolder = std::format("{}/", folder.string());
+        previous_working_folder(std::filesystem::current_path()) {
+    if (!std::filesystem::create_directory(folder)) {
+      fatal_crash("The folder '{}' exists already. Remove it if no other run of the unit tests uses it.",
+                  folder.string());
+    }
+    std::filesystem::current_path(folder);
   }
 
   ZstdTestFolder(const ZstdTestFolder&) = delete;
@@ -2266,14 +2267,16 @@ class ZstdTestFolder {
   auto operator=(ZstdTestFolder&&) -> ZstdTestFolder& = delete;
 
   ~ZstdTestFolder() {
-    globals::path_to_modelfolder = previous_path_to_modelfolder;
     std::error_code ec;
+    std::filesystem::current_path(previous_working_folder, ec);
+    check(!ec, "the unit tests go back to the working folder");
     std::filesystem::remove_all(folder, ec);
+    check(!ec, "the unit tests remove the temporary folder");
   }
 
  private:
   std::filesystem::path folder;
-  std::string previous_path_to_modelfolder;
+  std::filesystem::path previous_working_folder;
 };
 
 // istream_required() opens the compressed file when the plain file is absent. The test writes the
@@ -2296,7 +2299,7 @@ void test_zstd_input_stream() {
   }
 
   const std::string filename = "unittests_zstd_input.txt";
-  const auto zstfilename = std::format("{}{}.zst", globals::path_to_modelfolder, filename);
+  const auto zstfilename = filename + ".zst";
   {
     auto outfile = std::ofstream(zstfilename, std::ios::binary);
     outfile.write(compressed.data(), std::ssize(compressed));
@@ -2321,9 +2324,10 @@ void test_zstd_input_stream() {
 void test_zstd_output_stream() {
   std::println("zstd compressed output file...");
   const std::string filename = "unittests_zstd_output.txt";
+  const auto zstfilename = output_filepath(filename);
   std::string text;
   {
-    auto outfile = open_output_file(globals::path_to_modelfolder + filename);
+    auto outfile = open_output_file(filename);
     check(outfile.good(), "the compressed output file opens");
     for (int linenum = 0; linenum < 300000; linenum++) {
       const auto line =
@@ -2341,6 +2345,7 @@ void test_zstd_output_stream() {
   auto infile = istream_required(filename);
   const auto readback = std::string(std::istreambuf_iterator<char>(infile), std::istreambuf_iterator<char>());
   check(readback == text, "the compressed output file reads back as the written text");
+  std::filesystem::remove(zstfilename);
 }
 
 // A per-rank estimator file has an empty header. Its first flush must write a frame, so that the file is a valid
@@ -2348,9 +2353,9 @@ void test_zstd_output_stream() {
 void test_zstd_output_empty_first_flush() {
   std::println("zstd output file with an empty first flush...");
   const std::string filename = "unittests_zstd_empty_flush.txt";
-  const auto zstfilename = output_filepath(globals::path_to_modelfolder + filename);
+  const auto zstfilename = output_filepath(filename);
   {
-    auto outfile = open_output_file(globals::path_to_modelfolder + filename);
+    auto outfile = open_output_file(filename);
     outfile << "" << std::flush;
     const auto size_after_first_flush = std::filesystem::file_size(zstfilename);
     check(size_after_first_flush > 0, "the first empty flush writes a frame");
@@ -2367,6 +2372,7 @@ void test_zstd_output_empty_first_flush() {
   auto infile = istream_required(filename);
   const auto readback = std::string(std::istreambuf_iterator<char>(infile), std::istreambuf_iterator<char>());
   check(readback == "timestep 0 modelgridindex 0\n", "the text after the empty frame reads back");
+  std::filesystem::remove(zstfilename);
 }
 
 // The combined estimator file starts with one empty zstd frame, and then holds one frame from each rank with
@@ -2374,7 +2380,7 @@ void test_zstd_output_empty_first_flush() {
 void test_zstd_frame_sequence() {
   std::println("zstd frame sequence...");
   const std::string filename = "unittests_zstd_frames.txt";
-  const auto zstfilename = output_filepath(globals::path_to_modelfolder + filename);
+  const auto zstfilename = output_filepath(filename);
   std::string text;
   {
     std::ofstream outfile(zstfilename, std::ios::out | std::ios::trunc | std::ios::binary);
@@ -2394,6 +2400,7 @@ void test_zstd_frame_sequence() {
   auto infile = istream_required(filename);
   const auto readback = std::string(std::istreambuf_iterator<char>(infile), std::istreambuf_iterator<char>());
   check(readback == text, "the sequence of frames reads back as the texts in their order");
+  std::filesystem::remove(zstfilename);
 }
 #endif
 
