@@ -27,11 +27,14 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 #ifdef USE_ZSTD
+#include <unistd.h>
+
 #pragma clang unsafe_buffer_usage begin
 #include <zstd.h>
 #pragma clang unsafe_buffer_usage end
@@ -2245,6 +2248,37 @@ void test_toms748_and_gauss_kronrod() {
 }
 
 #ifdef USE_ZSTD
+// a new folder below the temporary folder, which is the working folder while the object exists
+class ZstdTestFolder {
+ public:
+  ZstdTestFolder()
+      : folder(std::filesystem::temp_directory_path() / std::format("artis_unittests_zstd_{}", getpid())),
+        previous_working_folder(std::filesystem::current_path()) {
+    if (!std::filesystem::create_directory(folder)) {
+      fatal_crash("The folder '{}' exists already. Remove it if no other run of the unit tests uses it.",
+                  folder.string());
+    }
+    std::filesystem::current_path(folder);
+  }
+
+  ZstdTestFolder(const ZstdTestFolder&) = delete;
+  auto operator=(const ZstdTestFolder&) -> ZstdTestFolder& = delete;
+  ZstdTestFolder(ZstdTestFolder&&) = delete;
+  auto operator=(ZstdTestFolder&&) -> ZstdTestFolder& = delete;
+
+  ~ZstdTestFolder() {
+    std::error_code ec;
+    std::filesystem::current_path(previous_working_folder, ec);
+    check(!ec, "the unit tests go back to the working folder");
+    std::filesystem::remove_all(folder, ec);
+    check(!ec, "the unit tests remove the temporary folder");
+  }
+
+ private:
+  std::filesystem::path folder;
+  std::filesystem::path previous_working_folder;
+};
+
 // istream_required() opens the compressed file when the plain file is absent. The test writes the
 // file in two zstd frames, so the stream must continue over a frame boundary. The text is larger
 // than the decompression buffer.
@@ -2417,10 +2451,13 @@ auto main() -> int {
   // cppcheck-suppress throwInEntryPoint
   test_toms748_and_gauss_kronrod();
 #ifdef USE_ZSTD
-  test_zstd_input_stream();
-  test_zstd_output_stream();
-  test_zstd_output_empty_first_flush();
-  test_zstd_frame_sequence();
+  {
+    const ZstdTestFolder zstd_test_folder;
+    test_zstd_input_stream();
+    test_zstd_output_stream();
+    test_zstd_output_empty_first_flush();
+    test_zstd_frame_sequence();
+  }
 #endif
 
   std::println("unit tests: {} of {} checks passed", checks_total - checks_failed, checks_total);
