@@ -210,8 +210,8 @@ auto read_input_parameters(const std::string_view filename) -> InputParameters {
   auto file = istream_required(filename);
   std::string line;
   for (int line_number = 1; std::getline(file, line); line_number++) {
-    // A carriage return is the first byte of a CRLF line end only if std::getline found a line feed after it.
-    if (!file.eof() && line.ends_with('\r')) {
+    const bool line_ended_with_line_feed = !file.eof();
+    if (line_ended_with_line_feed && line.ends_with('\r')) {
       line.pop_back();
     }
     for (const char character : line) {
