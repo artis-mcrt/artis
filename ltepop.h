@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <span>
 #include <vector>
 
 #include "artisoptions.h"
@@ -49,14 +50,19 @@ void calculate_ion_balance_nne(int nonemptymgi);
 
 void calculate_cellpartfuncts(int nonemptymgi, int element);
 
-// Fractional ion abundances indexed by ion index, normally normalised to sum to one. use_phi_saha selects the
-// Saha balance rather than the photoionisation/recombination balance. Derive the upper bound from the
-// vector's own size, not from the cell's uppermost_ion: the result is empty when uppermost_ion is negative, and
-// non-finite entries are zeroed, after which it no longer sums to one.
+// Calculate the ion fractions with the sums of the logarithms of the ion population ratios, so that no product
+// overflows. Element i of pop_ratios_to_next_ion is the population of ion i divided by the population of ion i + 1.
+void calculate_ionfractions_from_pop_ratios(std::span<const double> pop_ratios_to_next_ion,
+                                            std::span<double> ionfractions);
+
+// The ion fractions, indexed by ion index and normalised to sum to one. use_phi_saha selects the
+// Saha balance rather than the photoionisation/recombination balance. Use the size of the vector as the upper
+// bound, not the uppermost_ion of the cell. The result is empty when uppermost_ion is negative.
 // The caller gives the buffer, so a loop over many evaluations does no heap allocation. The function
-// resizes it.
+// resizes it. If the product of the ion population ratios overflows, the function calculates the fractions with
+// calculate_ionfractions_from_pop_ratios(). With zero_fractions_after_overflow, it gives zero fractions instead.
 void calculate_ionfractions(int element, int nonemptymgi, double nne, bool use_phi_saha,
-                            std::vector<double>& ionfractions);
+                            std::vector<double>& ionfractions, bool zero_fractions_after_overflow = false);
 
 // Set ground level populations from Saha LTE or photoionisation equilibrium. Writes every ion of the element
 // unconditionally, so callers must themselves skip elements whose populations the NLTE solver owns (or call it
