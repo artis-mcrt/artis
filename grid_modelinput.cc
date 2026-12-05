@@ -533,7 +533,7 @@ auto read_model_columns(ModelFileReader& fmodel) -> std::tuple<std::vector<std::
 // exact angle. Each cell of cos(theta) and each cell of phi must also be wider than this number. The first polar edge
 // away from the z axis is then more than 1.4e-4 rad from the axis. Near the axis, a cosine gives the position of its
 // cone to approximately 1.1e-16 / theta of the radius, and the position tolerance of a cell boundary is 1e-12 of the
-// radius. The reader replaces an inner edge of cos(theta) by 0 if its absolute value is not above this number.
+// radius. The reader replaces an inner edge of cos(theta) by 0 if its absolute value is this number or less.
 constexpr double model_angle_edge_tolerance = 1e-8;
 
 // the largest difference of a cylindrical or a Cartesian cell edge from its place on a grid with cells of equal width,
@@ -790,14 +790,21 @@ auto read_model_keyword_header(ModelFileReader& fmodel) -> GridType {
       model_vel_r_edges = get_velocity_edges("vel_r_edges_kmps", true);
       globals::vmax = model_vel_r_edges.back();
 
-      // the polar axis of a model with a mirror plane starts at the plane z = 0
       model_costheta_edges = get_numbers_of_key("costheta_edges");
       // costheta_cone_intersection() can miss the crossing of a cone that is almost the plane z = 0
       for (auto i = 1Z; i < std::ssize(model_costheta_edges) - 1; i++) {
         if (std::abs(model_costheta_edges[i]) <= model_angle_edge_tolerance) {
+          if (model_costheta_edges[i - 1] == 0.) {
+            fatal_crash(
+                "model.txt: the value {:.17g} at index {} of costheta_edges and the value before it both have an "
+                "absolute value of {:g} or less. sn3d takes such an inner value as 0, thus the cell between the two "
+                "values has no width",
+                model_costheta_edges[i], i, model_angle_edge_tolerance);
+          }
           model_costheta_edges[i] = 0.;
         }
       }
+      // the polar axis of a model with a mirror plane starts at the plane z = 0
       require_valid_edges(model_costheta_edges, "costheta_edges", model_mirror_z ? 0. : -1., 1.);
 
       if (detected_model_type == GridType::SPHERICAL3D) {
