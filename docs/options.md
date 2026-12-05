@@ -44,6 +44,7 @@ description.
 | [SINGLE_LEVEL_TOP_ION](#single_level_top_ion) | Keep only one level, and no transition, for the highest ion stage of each element. | classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false` |
 | [PHIXS_CLASSIC_NO_INTERPOLATION](#phixs_classic_no_interpolation) | Take the photoionisation cross section from the table point at or below the frequency, as classic ARTIS did, instead of a linear interpolation. | classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false` |
 | [RATECOEFF_TABLESIZE](#ratecoeff_tablesize) | The number of temperature points of the rate coefficient tables, spaced in log T between [MINTEMP](#mintemp) and [MAXTEMP](#maxtemp). | classic `100`, kilonova_lte `200`, nltenebular `100`, nltephotospheric `100` |
+| [RATECOEFF_INTEGRALS_USE_SIMPSON_RULE](#ratecoeff_integrals_use_simpson_rule) | Select the quadrature of the rate coefficient integrals over the frequency range of a photoionisation cross-section table. | every preset: `false` |
 | [MINTEMP](#mintemp) | The limits [K] of T_e, T_J, the initial temperature, and the T_R of the whole spectrum. | classic `3500.`, kilonova_lte `500.`, nltenebular `1000.`, nltephotospheric `3500.` |
 | [MAXTEMP](#maxtemp) | The limits [K] of T_e, T_J, the initial temperature, and the T_R of the whole spectrum. | classic `140000.`, kilonova_lte `150000.`, nltenebular `30000.`, nltephotospheric `140000.` |
 | [RECOMBCALIBRATION_T_ELEC](#recombcalibration_t_elec) | The temperature [K] at which the code calibrates the total recombination rate of each ion to recombrates.txt, if that file exists. | every preset: `6000.` |
@@ -315,6 +316,20 @@ Take the photoionisation cross section from the table point at or below the freq
 The number of temperature points of the rate coefficient tables, spaced in log T between [MINTEMP](#mintemp) and [MAXTEMP](#maxtemp).
 
 **Preset values:** classic `100`, kilonova_lte `200`, nltenebular `100`, nltephotospheric `100`
+
+### RATECOEFF_INTEGRALS_USE_SIMPSON_RULE
+
+`bool RATECOEFF_INTEGRALS_USE_SIMPSON_RULE`
+
+Select the quadrature of the rate coefficient integrals over the frequency range of a photoionisation cross-section table. These are the spontaneous recombination coefficient, the bound-free cooling coefficient, the photoionisation coefficient, and the bound-free heating coefficient.
+
+- false: one 61-point Gauss-Kronrod rule over the full range of the table. The rule is adaptive, but it compares its error estimate with a tolerance on the scale of the frequency interval in Hz, so it never divides the interval. A table has NPHIXSPOINTS points, usually more than 61, so the rule does not resolve the structure of the cross section. For the Fe I ground state of a test data set with 500 points, the recombination coefficient is 9% too low at 10000 K.
+
+- true: the composite Simpson rule with a sample at each table point and at the middle of each table interval, so each interval of the table has its own Simpson rule. For all continua of the same data set, the recombination coefficient at 6000 K is within 0.05% of the integral over each table interval. The rule needs about 16 times more evaluations of the integrand for 500 points. With [PHIXS_CLASSIC_NO_INTERPOLATION](#phixs_classic_no_interpolation), the cross section is a step function with a step at each table point, and the error of the rule is then up to 33% for the same data set.
+
+A GPU build uses the Simpson rule for both values. For false, it has 2 * NPHIXSPOINTS + 1 equally spaced samples, which do not lie on the table points. Neither rule has a break point at an edge of a radiation field bin, so the integrals with the binned radiation field keep an error from the steps of the field.
+
+**Every preset:** `false`
 
 ### MINTEMP
 

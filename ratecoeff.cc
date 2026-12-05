@@ -195,7 +195,7 @@ void precalculate_rate_coefficient_integrals() {
             // Spontaneous recombination and bf-cooling coefficient don't depend on the radiation field
             const auto alpha_sp =
                 FOURPI * modified_sahafact * phixstargetprobability *
-                integrator(
+                ratecoeff_integrator(
                     [&](const double nu_minus_nu_edge) {
                       return alpha_sp_integrand(nu_minus_nu_edge, nu_threshold, temperature, photoion_xs);
                     },
@@ -205,7 +205,7 @@ void precalculate_rate_coefficient_integrals() {
             spontrecombcoeffs[bflutindex] = alpha_sp;
 
             if constexpr (USE_LUT_PHOTOION) {
-              auto gammacorr = integrator(
+              auto gammacorr = ratecoeff_integrator(
                   [&](const double nu) { return gammacorr_integrand(nu, nu_threshold, temperature, photoion_xs); },
                   nu_threshold, nu_max_phixs, RATECOEFF_INTEGRAL_ACCURACY, &error);
               gammacorr *= FOURPI * phixstargetprobability;
@@ -214,7 +214,7 @@ void precalculate_rate_coefficient_integrals() {
             }
             const auto this_bfcooling_coeff =
                 FOURPI * modified_sahafact * phixstargetprobability *
-                integrator(
+                ratecoeff_integrator(
                     [&](const double nu_minus_nu_edge) {
                       return bfcooling_integrand(nu_minus_nu_edge, nu_threshold, temperature, photoion_xs);
                     },
@@ -468,7 +468,7 @@ auto calculate_corrphotoioncoeff_integral(const int element, const int ion, cons
 
   const auto gammacorr =
       FOURPI * get_phixsprobability(loweruniquelevelindex, phixstargetindex) *
-      integrator(
+      ratecoeff_integrator(
           [&](const double nu_minus_nu_edge) {
             return integrand_corrphotoioncoeff_custom_radfield(nu_minus_nu_edge, nu_threshold, modified_departure_ratio,
                                                                photoion_xs, T_e, nonemptymgi);
