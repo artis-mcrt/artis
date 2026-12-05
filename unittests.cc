@@ -867,6 +867,37 @@ void test_spherical_grid_polar_sense() {
   check(next_cellindex == 1, "an upward path goes from the first polar cell into the last polar cell");
 }
 
+void test_cylindrical_grid_path_along_z_axis() {
+  if (GRID_TYPE_OVERRIDE.has_value() || FORCE_SPHERICAL_ESCAPE_SURFACE) {
+    return;
+  }
+  std::println("paths along the z axis through a cylindrical grid...");
+  globals::tmin = 2e4;
+  globals::max_path_step = 1e35;
+  constexpr int num_rcyl_cells = 9;
+  grid::setup_cylindrical_grid(num_rcyl_cells, 4, 0.2 * CLIGHT);
+  const double rcyl_inner_tmin = globals::rmax / num_rcyl_cells;
+  const int cellindex =
+      grid::get_cellindex_from_pos(Vec3d{1.5 * rcyl_inner_tmin, 0., 0.25 * globals::rmax}, globals::tmin);
+  const int inner_cellindex =
+      grid::get_cellindex_from_pos(Vec3d{0.5 * rcyl_inner_tmin, 0., 0.25 * globals::rmax}, globals::tmin);
+
+  // The packet is 1 ulp outside the inner cylinder of its cell. The cylinder expands, and the packet keeps its radius.
+  bool inner_cylinder_overtakes_packet = true;
+  for (int i = 0; i < 2000; i++) {
+    const double tstart = globals::tmin * (1. + (0.01 * i));
+    const double rcyl = std::nextafter(rcyl_inner_tmin / globals::tmin * tstart, INFINITY);
+    for (const double dir_z : {1., -1.}) {
+      const auto [distance, next_cellindex] = grid::boundary_distance(
+          Vec3d{0., 0., dir_z}, Vec3d{rcyl, 0., 0.25 * globals::vmax * tstart}, tstart, cellindex);
+      inner_cylinder_overtakes_packet =
+          inner_cylinder_overtakes_packet && next_cellindex == inner_cellindex && distance < 1e-12 * rcyl;
+    }
+  }
+  check(inner_cylinder_overtakes_packet,
+        "a path along the z axis just outside the inner cylinder goes into the inner cell after a short distance");
+}
+
 void test_escapedirectionbin() {
   std::println("get_escapedirectionbin...");
   rngstate_type rngstate{5501};
@@ -2428,6 +2459,7 @@ auto main() -> int {
   test_spherical_grid_polar_sense();
   test_spherical_grid_grazing_paths();
   test_spherical_grid_paths_near_centre_and_axis();
+  test_cylindrical_grid_path_along_z_axis();
   test_escapedirectionbin();
   test_frame_transform();
   test_zero_polarisation_intensity();

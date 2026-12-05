@@ -305,6 +305,9 @@ void read_ejecta_model();
 // have its value. A 2D spherical grid ignores phi_edges. The unit tests of the cell geometry use this function.
 void setup_spherical_grid_from_edges(GridType spherical_grid_type, std::span<const double> vel_r_edges,
                                      std::span<const double> costheta_edges, std::span<const double> phi_edges);
+// Set up a 2D cylindrical propagation grid with uniform cells up to the speed vmax [cm/s], with no model.txt.
+// globals::tmin must have its value. The unit tests of the cell geometry use this function.
+void setup_cylindrical_grid(int num_rcyl_cells, int num_z_cells, double vmax);
 void write_grid_restart_data(int timestep);
 // init_grid() sets up the rank ranges of the grid update and the output files
 [[nodiscard]] auto get_nstart(int rank) -> int;
