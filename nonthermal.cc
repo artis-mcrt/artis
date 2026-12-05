@@ -113,10 +113,13 @@ static_assert(NT_MAX_AUGER_ELECTRONS == 0 || !NT_USE_VALENCE_IONPOTENTIAL,
 constexpr auto engrid(int index) -> double { return SF_EMIN + (index * DELTA_E); }
 
 // The energy at the middle of grid interval index [eV]. The code takes the loss function and each cross section of
-// column j at engrid_mid(j), and the solution y of column j is at that energy. The rows, the source, the
-// secondary-electron distribution, and the energy of each matrix term use engrid(). With the inputs at engrid(j), the
-// left end of the interval, the grid error of the deposition fractions and of the rate coefficients was larger. For
-// the first solution of the test nebular_1d_3dgrid on 4096 points, it was 1.0% to 2.4%, and it is now 0.4% or less.
+// column j at engrid_mid(j), and the solution y of column j is at that energy. The grid error of the deposition
+// fractions and of the rate coefficients is smaller with these inputs at engrid_mid(j) than at engrid(j). The code
+// uses engrid() for these quantities:
+// - the rows;
+// - the source;
+// - the secondary-electron distribution;
+// - the energy of each matrix term.
 constexpr auto engrid_mid(int index) -> double { return engrid(index) + (0.5 * DELTA_E); }
 
 const auto logengrid_mid = [] {
@@ -961,9 +964,9 @@ constexpr auto electron_loss_rate(const double energy, const double nne) -> doub
 //
 // This form has two advantages. First, the vector and the matrix count each collision with the same weights. The three
 // terms and the ionisation and excitation fractions of the ions in the matrix then sum to the deposition energy. The
-// difference is rounding (about 3e-8) on each energy grid. A separate quadrature of N(E) gave a sum with an error of
-// as much as 5e-3. Second, the form needs no sub-grid. SF_EMIN (0.1 eV) is much smaller than DELTA_E (3.9 eV for
-// 4096 points), so the grid of the solution cannot resolve the energies from 0 to E_0.
+// difference is rounding (about 3e-8) on each energy grid. Second, the form needs no sub-grid. SF_EMIN (0.1 eV) is
+// much smaller than DELTA_E (3.9 eV for 4096 points), so the grid of the solution cannot resolve the energies from 0
+// to E_0.
 //
 // The lowest grid interval
 // ------------------------
@@ -980,11 +983,7 @@ constexpr auto electron_loss_rate(const double energy, const double nne) -> doub
 //
 // The third term of this code is the integral of N(E) times that energy. For a DELTA_E much smaller than SF_EMIN,
 // it is the third term of equation 8. With SF_EMIN = 0.1 eV and DELTA_E = 3.9 eV, the electrons of the lowest grid
-// interval give about 40 times the energy of the electrons below SF_EMIN. The term is then at most 6e-4 of the
-// deposition energy in the first job of the test nebular_1d_3dgrid.
-//
-// The code has no check of the vector against N(E). In a test for this change, a numerical quadrature of the terms of
-// N(E) times that energy gave the same third term to 3e-9. That test was the first job of nebular_1d_3dgrid.
+// interval give about 40 times the energy of the electrons below SF_EMIN.
 auto calculate_frac_heating(const int nonemptymgi, const std::array<double, SFPTS>& yfunc,
                             std::span<const double> en_below_emin_ev_per_y) -> float {
   // frac_heating multiplied by E_init, which will be divided out at the end
