@@ -269,6 +269,10 @@ The header:
   is a cone with the cosine of the edge. A cell at the z axis with this minimum width has its cone 1.4e-4 rad from
   the axis. Nearer to the axis, a cosine does not give the position of the cone to the position tolerance of a cell
   boundary.
+- If a 3D spherical model has two or more cells in phi, each of them must be narrower than 3 pi / 2 by more than
+  1e-8 rad. `sn3d` stops for a wider cell, because a packet near the z axis can change cell without end. Divide
+  such a cell into two or more cells in phi. This limit does not apply to a model with one cell in phi. It also does not
+  apply if [GRID_TYPE_OVERRIDE](options.md#grid_type_override) is `GridType::CARTESIAN3D`.
 - Write each edge with sufficient digits to give the same number again, i.e. a maximum of 17 significant digits.
 - theta is the angle from the +z axis. phi is the angle atan2(y, x) in the range from 0 to 2 pi. Thus
   x = r sin(theta) cos(phi), y = r sin(theta) sin(phi), and z = r cos(theta). A cell holds its lower edge of

@@ -250,6 +250,52 @@ void test_expanding_shell_intersection() {
   check(grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(std::array{0., 2.}, outward_dir, 2., 1., 1.) < 0.,
         "a packet that passes outside the inner shell has no crossing");
 
+  // Rounding puts a packet at the shell on the other side of it.
+  const auto pos_just_outside_shell = std::array{1. + 1e-15, 0.};
+  const auto pos_just_inside_shell = std::array{1. - 1e-15, 0.};
+  check(grid::expanding_shell_intersection<grid::BoundaryType::UPPER>(pos_just_outside_shell, outward_dir, 2., 1.,
+                                                                      1.) == 0.,
+        "an outward packet that is past the outer shell by rounding leaves its cell at once");
+  check(grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(pos_just_inside_shell, inward_dir, 2., 1., 1.) ==
+            0.,
+        "an inward packet that is past the inner shell by rounding leaves its cell at once");
+  check(grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(pos_just_outside_shell, outward_dir, 2., 1., 1.) <
+                0. &&
+            grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(pos_just_inside_shell, outward_dir, 2., 1.,
+                                                                          1.) < 0.,
+        "an outward packet that is faster than the shell does not go back through it");
+  // With speed 2, the radial speed of the packet is equal to the shell speed. The radial speed then increases.
+  const auto dir_60_degrees_from_radial = std::array{0.5, std::sqrt(0.75)};
+  check(grid::expanding_shell_intersection<grid::BoundaryType::UPPER>(std::array{1., 0.}, dir_60_degrees_from_radial,
+                                                                      2., 1., 1.) == 0. &&
+            grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(std::array{1., 0.},
+                                                                          dir_60_degrees_from_radial, 2., 1., 1.) < 0.,
+        "a packet at the shell with the radial speed of the shell goes outward");
+  // With speed 2 (a = 0.75), the path goes into the shell to the relative depth b^2 / 6 and leaves it at d = -b / a.
+  // Only a depth above the rounding limit gives a zero step in the outer cell. The inner cell always gives d > 0.
+  const auto dir_into_shell_below_rounding_limit = std::array{0.5 - 4e-8, std::sqrt(1. - pow2(0.5 - 4e-8))};
+  const auto dir_into_shell_above_rounding_limit = std::array{0.5 - 1e-7, std::sqrt(1. - pow2(0.5 - 1e-7))};
+  check(grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(
+            std::array{1., 0.}, dir_into_shell_below_rounding_limit, 2., 1., 1.) < 0. &&
+            grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(
+                std::array{1., 0.}, dir_into_shell_above_rounding_limit, 2., 1., 1.) == 0.,
+        "a path into the inner shell gives a zero step only if it goes deeper than the rounding limit");
+  check_close(grid::expanding_shell_intersection<grid::BoundaryType::UPPER>(
+                  std::array{1., 0.}, dir_into_shell_below_rounding_limit, 2., 1., 1.),
+              8e-8 / 0.75, 1e-6, "a shallow path leaves the shell at the analytic distance");
+  check_close(grid::expanding_shell_intersection<grid::BoundaryType::UPPER>(
+                  std::array{1., 0.}, dir_into_shell_above_rounding_limit, 2., 1., 1.),
+              2e-7 / 0.75, 1e-6, "a deeper path leaves the shell at the analytic distance");
+  // The shell overtakes a slower packet, and the packet then stays inside it.
+  for (const double packet_speed_minus_shell_speed : {-1e-12, -1e-8, -4e-8, -1e-4, -0.5}) {
+    const double packet_speed = 1. + packet_speed_minus_shell_speed;
+    check(grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(std::array{1., 0.}, outward_dir, packet_speed,
+                                                                        1., 1.) == 0. &&
+              grid::expanding_shell_intersection<grid::BoundaryType::UPPER>(std::array{1., 0.}, outward_dir,
+                                                                            packet_speed, 1., 1.) < 0.,
+          "an outward packet at the shell that is slower than the shell goes into it and stays inside");
+  }
+
   // Compare random paths with a reference that calculates both roots of the quadratic equation. The reference selects
   // the nearest root ahead of the packet where the radial speed of the packet agrees with the boundary type: greater
   // than the shell speed for a packet that leaves an outer shell, less for a packet that an inner shell overtakes.
@@ -819,6 +865,37 @@ void test_spherical_grid_polar_sense() {
       grid::boundary_distance(Vec3d{0., 0., 1.}, Vec3d{0.1 * rmax, 0., -0.5 * rmax}, globals::tmin, 0);
   check_close(distance, (0.5 * rmax) + z_at_cone, 1e-12, "an upward path from the first polar cell meets its cone");
   check(next_cellindex == 1, "an upward path goes from the first polar cell into the last polar cell");
+}
+
+void test_cylindrical_grid_path_along_z_axis() {
+  if (GRID_TYPE_OVERRIDE.has_value() || FORCE_SPHERICAL_ESCAPE_SURFACE) {
+    return;
+  }
+  std::println("paths along the z axis through a cylindrical grid...");
+  globals::tmin = 2e4;
+  globals::max_path_step = 1e35;
+  constexpr int num_rcyl_cells = 9;
+  grid::setup_cylindrical_grid(num_rcyl_cells, 4, 0.2 * CLIGHT);
+  const double rcyl_inner_tmin = globals::rmax / num_rcyl_cells;
+  const int cellindex =
+      grid::get_cellindex_from_pos(Vec3d{1.5 * rcyl_inner_tmin, 0., 0.25 * globals::rmax}, globals::tmin);
+  const int inner_cellindex =
+      grid::get_cellindex_from_pos(Vec3d{0.5 * rcyl_inner_tmin, 0., 0.25 * globals::rmax}, globals::tmin);
+
+  // The packet is 1 ulp outside the inner cylinder of its cell. The cylinder expands, and the packet keeps its radius.
+  bool inner_cylinder_overtakes_packet = true;
+  for (int i = 0; i < 2000; i++) {
+    const double tstart = globals::tmin * (1. + (0.01 * i));
+    const double rcyl = std::nextafter(rcyl_inner_tmin / globals::tmin * tstart, INFINITY);
+    for (const double dir_z : {1., -1.}) {
+      const auto [distance, next_cellindex] = grid::boundary_distance(
+          Vec3d{0., 0., dir_z}, Vec3d{rcyl, 0., 0.25 * globals::vmax * tstart}, tstart, cellindex);
+      inner_cylinder_overtakes_packet =
+          inner_cylinder_overtakes_packet && next_cellindex == inner_cellindex && distance < 1e-12 * rcyl;
+    }
+  }
+  check(inner_cylinder_overtakes_packet,
+        "a path along the z axis just outside the inner cylinder goes into the inner cell after a short distance");
 }
 
 void test_escapedirectionbin() {
@@ -2382,6 +2459,7 @@ auto main() -> int {
   test_spherical_grid_polar_sense();
   test_spherical_grid_grazing_paths();
   test_spherical_grid_paths_near_centre_and_axis();
+  test_cylindrical_grid_path_along_z_axis();
   test_escapedirectionbin();
   test_frame_transform();
   test_zero_polarisation_intensity();
