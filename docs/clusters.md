@@ -31,7 +31,7 @@ the commits of git.
 ## Make the model folder
 
 `scripts/new-model-folder.sh` of a clone makes the model folder. It clones the branch `release` into the subfolder
-`artis` of the new folder, and it copies the template of the input parameters of that source. Make a first clone if you have none:
+`artis` of the new folder, and it copies the template of the run-time parameters of that source. Make a first clone if you have none:
 
 ```sh
 git clone https://github.com/artis-mcrt/artis.git ~/artis
@@ -39,7 +39,7 @@ git clone https://github.com/artis-mcrt/artis.git ~/artis
 cd mymodel
 ```
 
-To use a tag, run these commands in the model folder before you change the input parameters. Replace `v2026.11.9`
+To use a tag, run these commands in the model folder before you change the run-time parameters. Replace `v2026.11.9`
 with the tag that you select:
 
 ```sh
@@ -50,7 +50,7 @@ cp artis/scripts/input-template.txt input.txt
 
 The tags up to `v2026.11.9` read `input.txt`, which gives each value by the number of its line. The second command
 removes the `input.toml` of the branch `release`. artistools otherwise reads that file and not the `input.txt` of the
-simulation. The third command copies the template of the tag, because the input parameters can change between
+simulation. The third command copies the template of the tag, because the run-time parameters can change between
 versions.
 
 A later tag reads `input.toml`. For such a tag, replace the last two commands with
