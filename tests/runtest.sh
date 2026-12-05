@@ -344,6 +344,11 @@ case $step in
         sed 's/^costheta_edges 0.0 0.3 1.0$/costheta_edges 0.0 0.999999995 1.0/' "$modelspherical2dmirror" \
             > "$checkroot/thinpolarcell.txt"
         run_formatcheck_case thinpolarcell "$checkroot/thinpolarcell.txt" "are the edges of a cell that is too thin"
+        # two polar edges near the plane z = 0, which sn3d takes as exactly 0
+        sed 's/^costheta_edges -1.0 -0.3 0.0 0.3 1.0$/costheta_edges -1.0 -6e-9 6e-9 0.3 1.0/' "$modelspherical2dtwin" \
+            > "$checkroot/edgesnearequator.txt"
+        run_formatcheck_case edgesnearequator "$checkroot/edgesnearequator.txt" \
+            "at index 2 of costheta_edges and the value before it both have an absolute value of 1e-08 or less"
         # Write the 3D model $1 with the inner edges in phi $2. Each cell in phi has the cell values of the 2D model
         write_spherical3d_model() {
             awk -v inner_phi_edges="$2" '
