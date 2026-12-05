@@ -221,8 +221,7 @@ auto get_poscoordpointnum(const double pos, const double time, const int axis) -
 // is moving towards relative to the boundary's homologous motion. In that case the
 // intersection calculation finds no forward crossing (a slightly negative distance), and the
 // caller uses the distance 0. Without this check, the packet keeps its cell, and its position
-// error increases until the outside-boundary check fails. The Cartesian axes and the
-// cylindrical radius of a path along the z axis use this check.
+// error increases until the outside-boundary check fails. The Cartesian axes use this check.
 template <BoundaryType boundarytype>
 [[nodiscard]] constexpr auto is_boundary_overshoot_within_tolerance(const double pktposgridcoord,
                                                                     const double pktvelgridcoord,
@@ -790,6 +789,16 @@ void setup_spherical_grid_from_edges(const GridType spherical_grid_type, const s
   setup_grid_spherical();
 }
 
+void setup_cylindrical_grid(const int num_rcyl_cells, const int num_z_cells, const double vmax) {
+  model_type = GridType::CYLINDRICAL2D;
+  model_mirror_z = false;
+  ncoord_model = {num_rcyl_cells, num_z_cells, 0};
+  npts_model = static_cast<ptrdiff_t>(num_rcyl_cells) * num_z_cells;
+  globals::vmax = vmax;
+  globals::rmax = vmax * globals::tmin;
+  setup_grid_cylindrical_2d();
+}
+
 // identify the cell index from an (x,y,z) position and a time.
 [[nodiscard]] DEVICE_FUNC auto get_cellindex_from_pos(const Vec3d& pos, const double time) -> int {
   const auto prop_gridtype = get_propgridtype();
@@ -1049,14 +1058,12 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
       // packet to an observer at costheta = +/-1), so the
       // general-direction code above would divide by zero. The packet's cylindrical radius stays
       // constant while the grid expands: the receding outer r_cyl boundary can never be crossed, and
-      // the expanding inner boundary catches up to the packet at t_cross = rcyl / (rcyl_inner_tmin / tmin)
+      // the expanding inner boundary catches up to the packet. The constant radius acts as a Cartesian coordinate with
+      // the velocity 0. A packet at or past the inner boundary gets a negative distance and changes cell with no step.
       const double rcyl_inner_tmin = cellcoordmin[0];
       if (rcyl_inner_tmin > 0.) {
         const double d_coordminboundary_rcyl =
-            is_boundary_overshoot_within_tolerance<BoundaryType::LOWER>(pktposgridcoord[0], pktvelgridcoord[0],
-                                                                        cellcoordmin[0], tstart)
-                ? 0.
-                : ((pktposgridcoord[0] * globals::tmin / rcyl_inner_tmin) - tstart) * CLIGHT_PROP;
+            std::max(0., distance_cartesian_boundary(pktposgridcoord[0], pktvelgridcoord[0], rcyl_inner_tmin, tstart));
         if ((d_coordminboundary_rcyl >= 0.) && (d_coordminboundary_rcyl < distance)) {
           distance = d_coordminboundary_rcyl;
           next_cellindex = (cellcoordidx[0] == 0) ? -99 : cellindex - get_coordcellindexstride(0);
