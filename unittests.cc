@@ -1666,13 +1666,28 @@ void test_ranks_have_distinct_rngstates() {
        }) {
     const rngstate_type rngstate_a{static_cast<std::uint32_t>(seed + (seed_step * rank_a))};
     const rngstate_type rngstate_b{static_cast<std::uint32_t>(seed + (seed_step * rank_b))};
-    check(rngstate_a == rngstate_b, std::format("seed {} gives ranks {} and {} the same state", seed, rank_a, rank_b));
+    check(rngstate_a == rngstate_b,
+          std::format("the seed {} gives ranks {} and {} the same generator state", seed, rank_a, rank_b));
     check(!ranks_have_distinct_rngstates(seed, seed_step, rank_b + 1),
-          std::format("seed {} has a collision for {} ranks", seed, rank_b + 1));
+          std::format("the seed {} gives two of {} ranks the same generator state", seed, rank_b + 1));
     check(ranks_have_distinct_rngstates(seed, seed_step, rank_b),
-          std::format("seed {} has no collision for {} ranks", seed, rank_b));
+          std::format("the seed {} gives {} ranks different generator states", seed, rank_b));
   }
-  check(ranks_have_distinct_rngstates(1281360349, seed_step, 1792), "the seed of the tests has no collision");
+  check(ranks_have_distinct_rngstates(1281360349, seed_step, 1792),
+        "the seed of the tests gives 1792 ranks different generator states");
+
+  check(get_seed_with_distinct_rank_rngstates(1281360349, seed_step, 1792) == 1281360349,
+        "the seed of the tests stays the same");
+  check(get_seed_with_distinct_rank_rngstates(2084954900, seed_step, 2) == 2084954901,
+        "the seed 2084954900 with 2 ranks changes to the next seed");
+  // the next seed gives the last of the 61583 ranks a seed outside the 32-bit range
+  check(!get_seed_with_distinct_rank_rngstates(4294166729, seed_step, 61583).has_value(),
+        "the search tests no seed that gives a rank a seed outside the 32-bit range");
+  check(get_seed_with_distinct_rank_rngstates(4294166730, seed_step, 61583) == 4294166730,
+        "a seed that gives a rank a seed outside the 32-bit range comes back unchanged");
+  // with a step of 1, the 14 rank seeds hold 2084954900 and 2084954913, and the search tests only one seed
+  check(!get_seed_with_distinct_rank_rngstates(2084954900, 1, 14).has_value(),
+        "the search gives no seed if each tested seed gives two ranks the same generator state");
 }
 
 void test_count_groundterm_levels() {

@@ -2216,15 +2216,18 @@ void read_parameterfile(std::span<Packet> packets) {
     // This runs on the main thread only; OpenMP/stdpar worker threads get their own randomly-seeded
     // thread_local generators on first use (see get_rngstate()), so multi-threaded runs are not
     // reproducible (they also accumulate to shared memory in a non-deterministic order)
-    const auto seed_before_collision_check = pre_zseed;
-    while (!ranks_have_distinct_rngstates(pre_zseed, std::int64_t{13} * get_max_threads(), globals::nprocs)) {
-      pre_zseed++;
+    const auto rank_seed_step = std::int64_t{13} * get_max_threads();
+    const auto seed_with_distinct_rank_rngstates =
+        get_seed_with_distinct_rank_rngstates(pre_zseed, rank_seed_step, globals::nprocs);
+    if (!seed_with_distinct_rank_rngstates.has_value()) {
+      printlnlog(
+          "[warning] the search found no seed that gives each rank a different generator state. sn3d keeps the seed {}",
+          pre_zseed);
+    } else if (*seed_with_distinct_rank_rngstates != pre_zseed) {
+      printlnlog("the seed {} gives two ranks the same generator state, so sn3d uses the seed {}", pre_zseed,
+                 *seed_with_distinct_rank_rngstates);
     }
-    if (pre_zseed != seed_before_collision_check) {
-      printlnlog("random number seed {} gives two ranks the same generator state. Changed the seed to {}",
-                 seed_before_collision_check, pre_zseed);
-    }
-    const auto rngseed = pre_zseed + static_cast<std::int64_t>(13 * globals::my_rank * get_max_threads());
+    const auto rngseed = seed_with_distinct_rank_rngstates.value_or(pre_zseed) + (rank_seed_step * globals::my_rank);
     // the generator takes a 32-bit seed, so a larger seed stops the run instead of a silent truncation
     if (!std::in_range<std::uint32_t>(rngseed)) {
       fatal_crash(
