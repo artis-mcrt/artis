@@ -1154,8 +1154,8 @@ void test_planck() {
                 "the integral of nu times the Planck function over a bin matches the reference");
   }
 
-  // bin 0 of the presets. Above 90000 K, its mean frequency changes by less than 1e-5 of its value for a change of 1
-  // in ln(T_R), so the fit of T_R needs a mean frequency that increases with T_R
+  // bin 0 of the presets. From 90000 K to 250000 K, its mean frequency changes by only 1e-5 to 3e-5 of its value for a
+  // change of 1 in ln(T_R), so the fit of T_R needs a mean frequency that increases with T_R
   constexpr double nu_low_bin0 = CLIGHT / 40000e-8;
   constexpr double nu_high_bin0 = nu_low_bin0 + (((CLIGHT / 1085e-8) - nu_low_bin0) / 255);
   double previous_nu_bar_bin0 = 0.;

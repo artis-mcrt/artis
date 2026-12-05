@@ -304,9 +304,9 @@ auto partial_planck_integral_zero_to_x(const double x, const bool times_nu) -> d
 constexpr double max_x_width_narrow_bin = 2.;
 
 // The integral from x_low to x_high of x^3 / expm1(x), or of x^4 / expm1(x) with times_nu, with the 8-point
-// Gauss-Legendre rule. The nearest poles of the integrand are at x = +-2 pi i, so the relative error is below 1e-15 for
-// x_high - x_low <= max_x_width_narrow_bin. The series expansion of a narrow bin is a difference of two nearly equal
-// sums, and this rule has no such cancellation.
+// Gauss-Legendre rule. The nearest poles of the integrand are at x = +-2 pi i, so for x_high - x_low <=
+// max_x_width_narrow_bin the error of the rule is smaller than the rounding error. The series expansion of a narrow bin
+// is a difference of two nearly equal sums, and this rule has no such cancellation.
 auto partial_planck_integral_narrow_bin(const double x_low, const double x_high, const bool times_nu) -> double {
   assert_testmodeonly(x_low >= 0 && x_high > x_low && x_high - x_low <= max_x_width_narrow_bin);
   // the positive roots of the Legendre polynomial P_8 on [-1, 1], and their weights
@@ -554,13 +554,11 @@ auto calculate_planck_integral(const double temperature, const double nu_low, co
 
   // below this x, the series expansion needs more than its maximum of 999 terms
   constexpr double x_low_min_series_expansion = 0.013;
+  // a bin wider than max_x_width_narrow_bin has x_high > x_max_power_series
+  static_assert(max_x_width_narrow_bin > x_max_power_series);
   if (x_low < x_low_min_series_expansion) {
-    const double power_series_integral =
-        partial_planck_integral_zero_to_x(std::min(x_high, x_max_power_series), times_nu) -
-        partial_planck_integral_zero_to_x(x_low, times_nu);
-    if (x_high <= x_max_power_series) {
-      return constant_factor * power_series_integral;
-    }
+    const double power_series_integral = partial_planck_integral_zero_to_x(x_max_power_series, times_nu) -
+                                         partial_planck_integral_zero_to_x(x_low, times_nu);
     return constant_factor * (power_series_integral + (partial_integral_x_to_inf(x_max_power_series, epsrel) -
                                                        partial_integral_x_to_inf(x_high, epsrel)));
   }
