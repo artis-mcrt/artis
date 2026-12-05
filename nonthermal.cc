@@ -1974,7 +1974,7 @@ void sfmatrix_add_ionisation(std::span<double> sfmatrixuppertri, std::span<doubl
       // For the first integral, the interval of the lower limit is all below epsilon_upper if and only if
       // (j - 2i + 2) * DELTA_E <= SF_EMIN + ionpot_ev. For the second integral, this is true if and only if
       // (j - 2i - 2) * DELTA_E >= SF_EMIN + ionpot_ev. The columns between these limits have epsilon_upper inside the
-      // interval. The two crossover values are the ceiling and the floor of (SF_EMIN + ionpot_ev) / DELTA_E.
+      // interval.
       const int crossover_j_minus_2i_ceil = static_cast<int>(std::ceil((SF_EMIN + ionpot_ev) / DELTA_E));
       const int crossover_j_minus_2i_floor = static_cast<int>(std::floor((SF_EMIN + ionpot_ev) / DELTA_E));
 
@@ -1988,27 +1988,28 @@ void sfmatrix_add_ionisation(std::span<double> sfmatrixuppertri, std::span<doubl
         const double atan_integral_row = atan_integral(en + ionpot_ev);
         const double atan_mean_row = (atan_integral(en + ionpot_ev + DELTA_E) - atan_integral_row) / DELTA_E;
 
-        const int jstart = std::max(i, xsstartindex);
-        const int column_crossover = std::clamp((2 * i) + crossover_j_minus_2i_ceil, jstart, SFPTS);
-        const int column_end_first_integral_below_upper =
-            std::clamp((2 * i) + crossover_j_minus_2i_floor - 1, jstart, column_crossover);
-        const int column_start_second_integral_below_upper =
+        const int column_start_at_or_above_ionpot = std::max(i, xsstartindex);
+        const int column_crossover =
+            std::clamp((2 * i) + crossover_j_minus_2i_ceil, column_start_at_or_above_ionpot, SFPTS);
+        const int column_start_first_integral_across_upper =
+            std::clamp((2 * i) + crossover_j_minus_2i_floor - 1, column_start_at_or_above_ionpot, column_crossover);
+        const int column_end_second_integral_across_upper =
             std::clamp((2 * i) + crossover_j_minus_2i_ceil + 2, column_crossover, SFPTS);
 
         // j is the matrix column index which corresponds to the piece of the integral at y(E') where
         // E' >= E and E' = engrid(j)
-        for (int j = jstart; j < column_end_first_integral_below_upper; j++) {
+        for (int j = column_start_at_or_above_ionpot; j < column_start_first_integral_across_upper; j++) {
           sfmatrixuppertri[rowoffset + j] += prefactors[j] * (int_eps_upper[j] - atan_mean_offset[j - i]);
         }
-        for (int j = column_end_first_integral_below_upper; j < column_crossover; j++) {
+        for (int j = column_start_first_integral_across_upper; j < column_crossover; j++) {
           const double atan_mean = atan_mean_across_upper(j, (j - i) * DELTA_E, atan_integral_offset[j - i]);
           sfmatrixuppertri[rowoffset + j] += prefactors[j] * (int_eps_upper[j] - atan_mean);
         }
-        for (int j = column_crossover; j < column_start_second_integral_below_upper; j++) {
+        for (int j = column_crossover; j < column_end_second_integral_across_upper; j++) {
           const double atan_mean = atan_mean_across_upper(j, en + ionpot_ev, atan_integral_row);
           sfmatrixuppertri[rowoffset + j] += prefactors[j] * (atan_mean - int_eps_upper[j]);
         }
-        for (int j = column_start_second_integral_below_upper; j < SFPTS; j++) {
+        for (int j = column_end_second_integral_across_upper; j < SFPTS; j++) {
           sfmatrixuppertri[rowoffset + j] += prefactors[j] * (atan_mean_row - int_eps_upper[j]);
         }
       }
@@ -2078,8 +2079,8 @@ void sfmatrix_add_ionisation(std::span<double> sfmatrixuppertri, std::span<doubl
       const int augerstopindex = get_auger_rowstopindex(collionrow);
       for (int i = 0; i < augerstopindex; i++) {
         const int rowoffset = uppertriangular(i, 0);
-        const int jstart = std::max(i, xsstartindex);
-        for (int j = jstart; j < SFPTS; j++) {
+        const int column_start_at_or_above_ionpot = std::max(i, xsstartindex);
+        for (int j = column_start_at_or_above_ionpot; j < SFPTS; j++) {
           // the Auger electron source is an integral of the ionisation rate over E', so each column
           // carries a DELTA_E integration weight like the other ionisation integrals above
           const double xs = vec_xs_ionisation[j];
