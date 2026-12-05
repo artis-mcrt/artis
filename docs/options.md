@@ -498,7 +498,7 @@ The accelerator forgets its history when an element falls back to LTE or changes
 
 - a step away from the map output that is larger than twice the residual.
 
-The convergence test comes before the injection, so a converged cell keeps the output of a plain pass. A cell that reaches [NLTE_TE_NNE_MAXITER](#nlte_te_nne_maxiter) also ends with a plain pass.
+The convergence test comes before the injection, so a converged cell keeps the output of a plain pass. A cell that reaches [NLTE_TE_NNE_MAXITER](#nlte_te_nne_maxiter) also ends with a plain pass. A pass with a new non-thermal solution makes no injection. If nne per ion changed by more than [NLTE_TE_NNE_RELTOL](#nlte_te_nne_reltol) since the previous non-thermal solution, the loop tests the convergence after the NLTE solutions of that pass. These NLTE solutions are the first with the new non-thermal solution.
 
 **Preset values:** classic `false`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `false`
 

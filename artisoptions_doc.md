@@ -150,7 +150,10 @@ constexpr int NLTE_TE_NNE_MAXITER;
 // - a step with an ion population below MINPOP or above the population of its element;
 // - a step away from the map output that is larger than twice the residual.
 // The convergence test comes before the injection, so a converged cell keeps the output of a plain pass. A cell
-// that reaches NLTE_TE_NNE_MAXITER also ends with a plain pass.
+// that reaches NLTE_TE_NNE_MAXITER also ends with a plain pass. A pass with a new non-thermal solution makes no
+// injection. If nne per ion changed by more than NLTE_TE_NNE_RELTOL since the previous non-thermal solution, the
+// loop tests the convergence after the NLTE solutions of that pass. These NLTE solutions are the first with the
+// new non-thermal solution.
 constexpr bool NLTE_TE_NNE_USE_ANDERSON_ACCEL;
 
 // The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. Without the acceleration, the
