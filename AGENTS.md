@@ -719,8 +719,10 @@ Do the text edits first. They can make a finished compile out of date.
 1. Add a new compile-time option to every `artisoptions_*.h` preset and to
    `artisoptions_doc.md`. Put it under the same heading and at the same
    position in each file. Then run `scripts/make_options_docs.py`, which writes
-   `docs/options.md` again. The pre-commit hook runs the script and stops when
-   a preset holds an option that `artisoptions_doc.md` does not describe.
+   `docs/options.md` again. The pre-commit hook runs the script. The script
+   stops when a preset declares an option that `artisoptions_doc.md` does not
+   describe. It also stops when the type or the parameter list of a preset
+   declaration differs from `artisoptions_doc.md`.
 2. Search `tests/setup_*.sh`, `.github/workflows/ci.yml`, and `docs/` for the
    name of an option that you renamed or removed, or whose type or form you
    changed. The test files change options with `setoption` from
