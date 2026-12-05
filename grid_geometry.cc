@@ -219,11 +219,10 @@ auto get_poscoordpointnum(const double pos, const double time, const int axis) -
 
 // Check if the packet is at or (within rounding-error tolerance) past a cell boundary that it
 // is moving towards relative to the boundary's homologous motion. In that case the
-// intersection calculation finds no forward crossing (a slightly negative distance, or no
-// intersection at all for the curved boundaries), and the crossing must instead be treated as
-// immediate (zero distance). If it were silently dropped, the crossing could never be
-// detected again (the packet is outrunning the boundary), and the out-of-cell position error
-// would grow without bound along the rest of the path until the outside-boundary check fails.
+// intersection calculation finds no forward crossing (a slightly negative distance), and the
+// caller uses the distance 0. Without this check, the packet keeps its cell, and its position
+// error increases until the outside-boundary check fails. The Cartesian axes and the
+// cylindrical radius of a path along the z axis use this check.
 template <BoundaryType boundarytype>
 [[nodiscard]] constexpr auto is_boundary_overshoot_within_tolerance(const double pktposgridcoord,
                                                                     const double pktvelgridcoord,
@@ -964,10 +963,7 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
 
     const double r_outer = cellcoordmax[0] * tstart / globals::tmin;
     const double d_coordmaxboundary =
-        is_boundary_overshoot_within_tolerance<BoundaryType::UPPER>(pktposgridcoord[0], pktvelgridcoord[0],
-                                                                    cellcoordmax[0], tstart)
-            ? 0.
-            : expanding_shell_intersection<BoundaryType::UPPER>(pos, dir, speed, r_outer, tstart);
+        expanding_shell_intersection<BoundaryType::UPPER>(pos, dir, speed, r_outer, tstart);
 
     // upper d coordinate of the current cell
     if ((d_coordmaxboundary >= 0.) && (d_coordmaxboundary < distance)) {
@@ -978,10 +974,7 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
     const double r_inner = cellcoordmin[0] * tstart / globals::tmin;
     if (r_inner > 0.) {
       const double d_coordminboundary =
-          is_boundary_overshoot_within_tolerance<BoundaryType::LOWER>(pktposgridcoord[0], pktvelgridcoord[0],
-                                                                      cellcoordmin[0], tstart)
-              ? 0.
-              : expanding_shell_intersection<BoundaryType::LOWER>(pos, dir, speed, r_inner, tstart);
+          expanding_shell_intersection<BoundaryType::LOWER>(pos, dir, speed, r_inner, tstart);
       // lower d coordinate of the current cell
       if ((d_coordminboundary >= 0.) && (d_coordminboundary < distance)) {
         distance = d_coordminboundary;
@@ -1022,10 +1015,7 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
 
       const double r_outer = cellcoordmax[0] * tstart / globals::tmin;
       const double d_rcyl_coordmaxboundary =
-          is_boundary_overshoot_within_tolerance<BoundaryType::UPPER>(pktposgridcoord[0], pktvelgridcoord[0],
-                                                                      cellcoordmax[0], tstart)
-              ? 0.
-              : expanding_shell_intersection<BoundaryType::UPPER>(posnoz, dirnoz, xyspeed, r_outer, tstart);
+          expanding_shell_intersection<BoundaryType::UPPER>(posnoz, dirnoz, xyspeed, r_outer, tstart);
       if (d_rcyl_coordmaxboundary >= 0.) {
         // how far did the packet travel in the z direction during this time?
         const double d_z_coordmaxboundary = d_rcyl_coordmaxboundary / xyspeed * dir[2] * CLIGHT_PROP;
@@ -1042,10 +1032,7 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
       if (r_inner > 0) {
         // calculate the distance in the xy plane to the inner boundary
         const double d_rcyl_coordminboundary =
-            is_boundary_overshoot_within_tolerance<BoundaryType::LOWER>(pktposgridcoord[0], pktvelgridcoord[0],
-                                                                        cellcoordmin[0], tstart)
-                ? 0.
-                : expanding_shell_intersection<BoundaryType::LOWER>(posnoz, dirnoz, xyspeed, r_inner, tstart);
+            expanding_shell_intersection<BoundaryType::LOWER>(posnoz, dirnoz, xyspeed, r_inner, tstart);
         if (d_rcyl_coordminboundary >= 0.) {
           const double d_z_coordminboundary = d_rcyl_coordminboundary / xyspeed * dir[2] * CLIGHT_PROP;
           // distance from two perpendicular components to the r_cyl lower boundary
