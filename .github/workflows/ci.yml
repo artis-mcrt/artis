@@ -38,6 +38,46 @@ env:
     ASAN_OPTIONS: detect_stack_use_after_return=1:detect_leaks=0
 
 jobs:
+    # The stored checksums of a pull request are correct only for the main branch that it was tested on.
+    # The results of two result-changing pull requests do not add, so the combined code needs new checksums.
+    # This job stops such a merge group in seconds, before the full matrix fails at a checksum step.
+    queue_checksums_base:
+        if: github.event_name == 'merge_group'
+        runs-on: ubuntu-26.04-arm
+        name: Checksums agree with the queue base
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            - name: Compare the checksum changes of the pull request and of its queue base
+              env:
+                  QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+                  QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+                  QUEUE_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+              run: |
+                  # The queue ref has the form refs/heads/gh-readonly-queue/<branch>/pr-<number>-<sha>.
+                  if [[ ! "$QUEUE_REF" =~ /pr-([0-9]+)-[0-9a-f]+$ ]]; then
+                      echo "::error::The workflow cannot read the pull request number from ${QUEUE_REF}."
+                      exit 1
+                  fi
+                  pr_number="${BASH_REMATCH[1]}"
+                  git fetch --no-tags origin "refs/pull/${pr_number}/head"
+                  pr_merge_base=$(git merge-base FETCH_HEAD "$QUEUE_BASE_SHA")
+                  checksum_files=':(glob)tests/*_inputfiles/results_md5_*.txt'
+                  # A change of the checksums of different tests on the two sides is correct after the merge.
+                  git diff --name-only "$QUEUE_BASE_SHA" "$QUEUE_HEAD_SHA" -- "$checksum_files" | xargs -r -n1 dirname | sort -u > pr_tests.txt
+                  git diff --name-only "$pr_merge_base" "$QUEUE_BASE_SHA" -- "$checksum_files" | xargs -r -n1 dirname | sort -u > base_tests.txt
+                  comm -12 pr_tests.txt base_tests.txt > tests_changed_on_both_sides.txt
+                  if [ ! -s tests_changed_on_both_sides.txt ]; then
+                      echo "Pull request ${pr_number} and its queue base change the checksums of no common test."
+                      exit 0
+                  fi
+                  echo "Pull request ${pr_number} and the queue base after the merge base ${pr_merge_base} both change the checksums of these tests:"
+                  cat tests_changed_on_both_sides.txt
+                  echo "::error::Pull request ${pr_number} has checksums from an older main branch. Merge main into the branch, let CI complete, and run updatechecksums.yml."
+                  exit 1
+
     testmodels:
         strategy:
             matrix:

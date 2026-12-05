@@ -333,7 +333,10 @@ The workflows in `.github/workflows/`:
   checksums. For `nebular_1d_3dgrid`, it also runs all the timesteps in one
   job and compares the outputs with the outputs of the two jobs. Two more jobs
   run one model with `OPENMP=ON` and with `STDPAR=ON`. These two jobs compare
-  no checksums (see "Reproducible results").
+  no checksums (see "Reproducible results"). In the merge queue, one more job
+  stops a pull request in seconds if it and its queue base change the
+  checksums of the same test. The checksums of the combined code are then
+  unknown, so the pull request must merge `main` and get new checksums.
 - `cislowtestmode.yml` calls `ci.yml` again with `TESTMODE=ON`. The sanitizers
   and the extra assertions make this run slow, so `ci.yml` gives it a longer
   timeout. This workflow does not enforce the checksums, because both checksum
