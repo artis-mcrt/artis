@@ -220,10 +220,9 @@ auto get_poscoordpointnum(const double pos, const double time, const int axis) -
 // Check if the packet is at or (within rounding-error tolerance) past a cell boundary that it
 // is moving towards relative to the boundary's homologous motion. In that case the
 // intersection calculation finds no forward crossing (a slightly negative distance), and the
-// crossing must instead be treated as immediate (zero distance). If it were silently dropped,
-// the crossing could never be detected again (the packet is outrunning the boundary), and the
-// out-of-cell position error would grow without bound along the rest of the path until the
-// outside-boundary check fails. expanding_shell_intersection() includes this check for a shell.
+// caller uses the distance 0. Without this check, the packet keeps its cell, and its position
+// error increases until the outside-boundary check fails. The Cartesian axes and the
+// cylindrical radius of a path along the z axis use this check.
 template <BoundaryType boundarytype>
 [[nodiscard]] constexpr auto is_boundary_overshoot_within_tolerance(const double pktposgridcoord,
                                                                     const double pktvelgridcoord,

@@ -65,22 +65,16 @@ template <BoundaryType boundarytype, size_t VECDIM>
       return 0.;
     }
   } else if (c <= 0.) {
-    // The packet is at or inside the shell. A packet that is faster than the shell (a > 0) goes to the relative depth
-    // b^2 / (8 * a * R_0^2) and then out again. If that depth is only a rounding error of about 1e-15, the packet stays
-    // outside. A packet that is not faster than the shell does not come out again.
+    // The packet is at or inside the shell, and its path goes into the shell if b <= 0. A packet that is faster than
+    // the shell (a > 0) goes to the relative depth b^2 / (8 * a * R_0^2) and then out again. If that depth is only a
+    // rounding error of about 1e-15, the packet stays in its cell. A packet at the shell speed or slower stays inside.
     return (b <= 0. && pow2(b) > 1e-14 * a * pow2(shell_radius_at_tstart)) ? 0. : -1.;
   }
 
-  if (discriminant < 0) {
-    // The path of the packet does not meet the shell. This occurs only for a packet that passes outside an inner shell.
-    assert_testmodeonly(boundarytype == BoundaryType::LOWER);
-    assert_testmodeonly(shell_radius_at_tstart <= vec_len(pos));
-    return -1.;
-  }
-
-  if (discriminant == 0) {
-    // The path of the packet touches the shell at one point and does not cross it, so the packet stays in its cell.
-    assert_testmodeonly(shell_radius_at_tstart <= vec_len(pos));
+  if (discriminant <= 0) {
+    // The path of the packet stays on one side of the shell. It passes outside an inner shell, or it stays inside an
+    // outer shell that is at least as fast as the packet.
+    assert_testmodeonly(boundarytype == BoundaryType::LOWER ? shell_radius_at_tstart <= vec_len(pos) : a <= 0.);
     return -1.;
   }
 
