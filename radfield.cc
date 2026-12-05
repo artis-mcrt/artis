@@ -8,12 +8,14 @@
 #include "radfield.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <format>
+#include <initializer_list>
 #include <iterator>
 #include <optional>
 #include <print>
@@ -300,6 +302,31 @@ auto partial_planck_integral_zero_to_x(const double x, const bool times_nu) -> d
                   : pow3(x) * ((1. / 3.) - (x / 8.) + (pow2(x) / 60.) - (pow4(x) / 5040.));
 }
 
+constexpr double max_x_width_narrow_bin = 2.;
+
+// The integral from x_low to x_high of x^3 / expm1(x), or of x^4 / expm1(x) with times_nu, with the 8-point
+// Gauss-Legendre rule. The nearest poles of the integrand are at x = +-2 pi i, so for x_high - x_low <=
+// max_x_width_narrow_bin the error of the rule is smaller than the rounding error. The series expansion of a narrow bin
+// is a difference of two almost equal sums, and this rule has no such cancellation.
+auto partial_planck_integral_narrow_bin(const double x_low, const double x_high, const bool times_nu) -> double {
+  assert_testmodeonly(x_low >= 0 && x_high > x_low && x_high - x_low <= max_x_width_narrow_bin);
+  // the positive roots of the Legendre polynomial P_8 on [-1, 1], and their weights
+  constexpr auto gauss_legendre_nodes =
+      std::to_array({0.18343464249564981, 0.52553240991632899, 0.79666647741362673, 0.96028985649753629});
+  constexpr auto gauss_legendre_weights =
+      std::to_array({0.36268378337836199, 0.31370664587788727, 0.22238103445337448, 0.10122853629037626});
+  const double x_mid = 0.5 * (x_low + x_high);
+  const double x_half_width = 0.5 * (x_high - x_low);
+  double sum = 0.;
+  for (size_t i = 0; i < gauss_legendre_nodes.size(); i++) {
+    for (const double x :
+         {x_mid - (x_half_width * gauss_legendre_nodes[i]), x_mid + (x_half_width * gauss_legendre_nodes[i])}) {
+      sum += gauss_legendre_weights[i] * (times_nu ? pow4(x) : pow3(x)) / std::expm1(x);
+    }
+  }
+  return x_half_width * sum;
+}
+
 // Calculate the intensity-weighted mean frequency without allowing the common Wien-tail exponential to underflow.
 auto calculate_planck_mean_frequency(const double temperature, const double nu_low, const double nu_high) -> double {
   assert_testmodeonly(temperature > 0.);
@@ -512,21 +539,27 @@ auto calculate_planck_integral(const double temperature, const double nu_low, co
   const double x_low = (H * nu_low) / (KB * temperature);
   const double x_high = (H * nu_high) / (KB * temperature);
 
+  if (x_low > 700) {
+    return 0.;  // e^-x underflows double precision
+  }
+
   const double constant_factor = times_nu ? (2.0 * pow5(KB) * pow5(temperature)) / (pow4(H) * pow2(CLIGHT))
                                           : (2.0 * pow4(KB) * pow4(temperature)) / (pow3(H) * pow2(CLIGHT));
+
+  if (x_high - x_low <= max_x_width_narrow_bin) {
+    return constant_factor * partial_planck_integral_narrow_bin(x_low, x_high, times_nu);
+  }
 
   const auto partial_integral_x_to_inf =
       times_nu ? partial_nu_planck_integral_x_to_inf : partial_planck_integral_x_to_inf;
 
-  // below this x, the series expansion needs more than its maximum of 999 terms. The bins of the presets have x > 0.014
+  // below this x, the series expansion needs more than its maximum of 999 terms
   constexpr double x_low_min_series_expansion = 0.013;
+  // a bin wider than max_x_width_narrow_bin has x_high > x_max_power_series
+  static_assert(max_x_width_narrow_bin > x_max_power_series);
   if (x_low < x_low_min_series_expansion) {
-    const double power_series_integral =
-        partial_planck_integral_zero_to_x(std::min(x_high, x_max_power_series), times_nu) -
-        partial_planck_integral_zero_to_x(x_low, times_nu);
-    if (x_high <= x_max_power_series) {
-      return constant_factor * power_series_integral;
-    }
+    const double power_series_integral = partial_planck_integral_zero_to_x(x_max_power_series, times_nu) -
+                                         partial_planck_integral_zero_to_x(x_low, times_nu);
     return constant_factor * (power_series_integral + (partial_integral_x_to_inf(x_max_power_series, epsrel) -
                                                        partial_integral_x_to_inf(x_high, epsrel)));
   }
