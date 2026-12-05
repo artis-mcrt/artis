@@ -32,10 +32,10 @@ def main() -> None:
     # the time format of the user, e.g. SLURM_TIME_FORMAT=relative, gives an end time that strptime() cannot read
     cmd = ["env", "SLURM_TIME_FORMAT=standard", "squeue", "-j", jobid, "--noheader", "--Format", "EndTime"]
     try:
-        cmdendtime = subprocess.run(  # ruff: ignore[replace-stdout-stderr]
+        # squeue writes its error message to the stderr of the job
+        cmdendtime = subprocess.run(
             cmd,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
             check=True,
             universal_newlines=True,  # ruff: ignore[replace-universal-newlines]
         )

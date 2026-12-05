@@ -5,6 +5,7 @@
 """Merge the files of the direction bins into light_curve_res.out, spec_res.out, and specpol_res.out."""
 
 import argparse
+import contextlib
 import re
 from pathlib import Path
 
@@ -50,7 +51,7 @@ def main() -> None:
                     print(f"The {fileprefix}_res_??.out files in {basefolder} mix plain and .zst files. No merge.")
                     continue
                 for stale_outfile in [Path(f"{fileprefix}_res.out"), Path(f"{fileprefix}_res.out.zst")]:
-                    if stale_outfile.exists():
+                    with contextlib.suppress(FileNotFoundError):
                         stale_outfile.unlink()
                 outfile = Path(f"{fileprefix}_res.out.zst" if compressed else f"{fileprefix}_res.out")
                 print(f"Merging {fileprefix}_res_??.out into {outfile}")
