@@ -72,7 +72,7 @@ const double LZ_VGRID_DLOG = std::log(LZ_VGRID_MAX_CMS / LZ_VGRID_MIN_CMS) / (LZ
 const double T_STEP_LOG = (std::log(MAXTEMP) - std::log(MINTEMP)) / (RATECOEFF_TABLESIZE - 1.);
 
 // nodes of the impact parameter integral for one channel. The cross section then has an error of about 1% or less.
-constexpr int LZ_IMPACTPARAM_NODES = 24;
+constexpr int LZ_IMPACT_PARAMETER_NODES = 24;
 
 // nodes of the thermal average integral
 constexpr int LZ_THERMALNODES = 48;
@@ -211,24 +211,25 @@ auto sigma_lz_sorted_channels(const std::span<const LZChannel> channels, const d
   std::vector<double> p_pass(channels.size());
   std::vector<double> captured(channels.size());
 
-  // The integrand has a singularity 1 / t at each crossing radius rx, with the radial velocity fraction
-  // t = sqrt(1 - b^2 / rx^2). Integrate between adjacent crossing radii over t of the outer one, with b db = rx^2 t dt.
+  // Between adjacent crossing radii, integrate over the angle between the trajectory and the radius at the outer
+  // crossing, with b = rx sin(angle) and b db = rx^2 sin(angle) cos(angle) dangle. The integrand is then smooth where
+  // the radial velocity goes to zero.
   double integral_au2 = 0.;
-  for (std::size_t outer = 0; outer < channels.size(); outer++) {
-    const double rx_outer_au = channels[outer].rx_au;
-    const double rx_inner_au = (outer + 1 < channels.size()) ? channels[outer + 1].rx_au : 0.;
-    const double rx_ratio = rx_inner_au / rx_outer_au;
-    const double t_outer_max = std::sqrt(1. - (rx_ratio * rx_ratio));
-    if (t_outer_max <= 0.) {
+  for (std::size_t outer_channel = 0; outer_channel < channels.size(); outer_channel++) {
+    const double rx_outer_au = channels[outer_channel].rx_au;
+    const double rx_inner_au = (outer_channel + 1 < channels.size()) ? channels[outer_channel + 1].rx_au : 0.;
+    if (rx_inner_au >= rx_outer_au) {
       // levels with equal energies have equal crossing radii
       continue;
     }
-    const int nnodes = static_cast<int>(std::ceil(LZ_IMPACTPARAM_NODES * t_outer_max));
-    const double dt_outer = t_outer_max / nnodes;
+    const double crossing_angle_min = std::asin(rx_inner_au / rx_outer_au);
+    const double crossing_angle_range = (PI / 2.) - crossing_angle_min;
+    const int nnodes = static_cast<int>(std::ceil(LZ_IMPACT_PARAMETER_NODES * crossing_angle_range / (PI / 2.)));
+    const double crossing_angle_step = crossing_angle_range / nnodes;
 
     for (int i = 0; i < nnodes; i++) {
-      const double t_outer = (i + 0.5) * dt_outer;
-      const double b_au = rx_outer_au * std::sqrt(1. - (t_outer * t_outer));
+      const double crossing_angle = crossing_angle_min + ((i + 0.5) * crossing_angle_step);
+      const double b_au = rx_outer_au * std::sin(crossing_angle);
 
       // inbound: a crossing takes the fraction (1 - p) out of the entrance channel. The crossings after
       // the entrance channel is almost empty have a negligible effect.
@@ -252,7 +253,8 @@ auto sigma_lz_sorted_channels(const std::span<const LZChannel> channels, const d
         p_entrance = p_entrance_new;
       }
 
-      integral_au2 += (1. - p_entrance) * rx_outer_au * rx_outer_au * t_outer * dt_outer;
+      integral_au2 += (1. - p_entrance) * rx_outer_au * rx_outer_au * std::sin(crossing_angle) *
+                      std::cos(crossing_angle) * crossing_angle_step;
     }
   }
 
