@@ -42,6 +42,7 @@
 #include "inputfilestream.h"
 #include "kpkt.h"
 #include "mpi_logging.h"
+#include "option_rules.h"  // IWYU pragma: keep
 #include "outputfilestream.h"
 #include "packet.h"
 #include "random.h"
@@ -2503,20 +2504,6 @@ void read_atomicdata() {
     }
   }
 }
-
-// the hybrid timestep schemes need both values, and the other schemes need no value
-static_assert(TIMESTEP_SIZE_METHOD == TimeStepSizeMethod::LOGARITHMIC ||
-                  TIMESTEP_SIZE_METHOD == TimeStepSizeMethod::CONSTANT ||
-                  (TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS.value_or(0.) > 0. &&
-                   TIMESTEP_SIZE_TRANSITION_TIME_DAYS.value_or(0.) > 0.),
-              "The hybrid timestep schemes need positive values of TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS "
-              "and TIMESTEP_SIZE_TRANSITION_TIME_DAYS");
-static_assert(TIMESTEP_SIZE_METHOD == TimeStepSizeMethod::LOGARITHMIC_THEN_CONSTANT ||
-                  TIMESTEP_SIZE_METHOD == TimeStepSizeMethod::CONSTANT_THEN_LOGARITHMIC ||
-                  (!TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS.has_value() &&
-                   !TIMESTEP_SIZE_TRANSITION_TIME_DAYS.has_value()),
-              "TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS and TIMESTEP_SIZE_TRANSITION_TIME_DAYS need a hybrid timestep "
-              "scheme");
 
 auto calculate_timesteps(const TimeStepSizeMethod method, const double tmin, const double tmax, const int ntimesteps,
                          const std::optional<double> constant_max_width_days,

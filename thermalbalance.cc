@@ -33,18 +33,6 @@
 #include "ratecoeff.h"
 #include "sn3d.h"
 
-// the photoionisation tables use the LTE factor at T_R, so the photoionisation rate would not agree with the heating
-static_assert(!BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR || !USE_LUT_PHOTOION,
-              "USE_LUT_PHOTOION must be false when BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR is true");
-
-// the two-level macro atom needs Boltzmann populations at T_e and a macro atom for the lines of the packets
-static_assert(
-    !COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS ||
-        (COLLISIONAL_HEATING_FROM_LEVELPOPS && !LTEPOP_EXCITATION_USE_TJ &&
-         !RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value()),
-    "COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS needs COLLISIONAL_HEATING_FROM_LEVELPOPS true, "
-    "LTEPOP_EXCITATION_USE_TJ false, and no value of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY");
-
 namespace {
 
 // Integrand to calculate the rate coefficient for bfheating. With

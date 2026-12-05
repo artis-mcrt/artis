@@ -100,14 +100,16 @@ Read the Docs builds one version of the site for each branch and for each tag th
 dashboard. `latest` comes from the `main` branch. A local build shows no version selector.
 
 `scripts/make_options_docs.py` writes `docs/options.md` and the comparison table of `docs/presets.md` from
-`artisoptions_doc.md` and the `artisoptions_*.h` presets, and a pre-commit hook runs the script. Change the comment of
-the option in `artisoptions_doc.md`, not the generated text.
+`artisoptions_doc.md`, the `artisoptions_*.h` presets, and `option_rules.h`, and a pre-commit hook runs the script.
+Change the comment of the option in `artisoptions_doc.md`, not the generated text.
 
 ## A new compile-time option
 
 A new option must go into every `artisoptions_*.h` preset and into `artisoptions_doc.md`, under the same heading and at
 the same position in each file. CI finds the presets with a glob, so a missing preset stops the build.
 `scripts/make_options_docs.py` stops when a preset holds an option that `artisoptions_doc.md` does not describe.
+Put a new `static_assert` that tests only options into `option_rules.h`. `docs/options.md` then shows the rule.
+Name each option of the condition in the message of the rule. The page shows only the message.
 
 When you rename or remove an option, or change its type or its form, search the repository for its name:
 

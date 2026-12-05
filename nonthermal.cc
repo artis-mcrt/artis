@@ -104,10 +104,6 @@ static_assert(SF_EMIN > 0.);
 static_assert(SF_EMAX > SF_EMIN);
 constexpr double DELTA_E = (SF_EMAX - SF_EMIN) / (SFPTS - 1);
 
-static_assert(NT_MAX_AUGER_ELECTRONS == 0 || !NT_USE_VALENCE_IONPOTENTIAL,
-              "Overriding the shell potential with the valence potential is not compatible with including Auger "
-              "electrons, because the shell potential is used to calculate the energy of Auger electrons.");
-
 // The energy grid of the Spencer-Fano matrix [eV]. Row i is the equation at the energy engrid(i). Column j holds the
 // electrons of the grid interval from engrid(j) to engrid(j) + DELTA_E.
 constexpr auto engrid(int index) -> double { return SF_EMIN + (index * DELTA_E); }

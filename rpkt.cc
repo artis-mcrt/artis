@@ -35,29 +35,6 @@
 #include "vectors.h"
 #include "vpkt.h"
 
-static_assert(!RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value() ||
-                  RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() >= 0.,
-              "RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY must be >= 0. if set");
-static_assert(!RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value() ||
-                  RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() <= 1.,
-              "RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY must <= 1.0 if set");
-
-static_assert(!RPKT_USE_BINNED_OPACITIES || !VPKT_ON, "RPKT_USE_BINNED_OPACITIES is not compatible with VPKT_ON");
-
-static_assert(!POL_ON || DIPOLE,
-              "DIPOLE must be true if POL_ON is true, because the Stokes parameters of an electron scattering use the "
-              "dipole phase function");
-
-static_assert(BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION || expopac_linebinned_weights_permitted,
-              "LINEBINNEDCAPPED and LINEBINNED with a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY need "
-              "RPKT_USE_BINNED_OPACITIES");
-
-// the bin walk of RPKT_USE_BINNED_OPACITIES passes lines without the line estimators
-static_assert(!DETAILED_LINE_ESTIMATORS_ON || !RPKT_USE_BINNED_OPACITIES,
-              "DETAILED_LINE_ESTIMATORS_ON needs line-by-line r-packets");
-
-static_assert(LINE_BINNED_CAPPED_TAU_MAX > 0., "LINE_BINNED_CAPPED_TAU_MAX must be > 0");
-
 namespace {
 // cumulative integral over the bins of the true absorption kappa times the Planck function, per non-empty cell.
 // kappa is RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY times the line kappa, plus the free-free kappa, plus the

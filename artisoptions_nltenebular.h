@@ -5,7 +5,9 @@
 //
 // A compile-time options preset: symlink one of the artisoptions_*.h files to artisoptions.h to select
 // the run configuration. A copy through an existing symlink replaces the content of the tracked preset.
-// Every option is described in artisoptions_doc.md.
+// artisoptions_doc.md describes every option. To find the valid combinations of values, read the rules of each
+// option in docs/options.md. option_rules.h holds these rules, and the build stops when the condition of a rule is
+// false.
 
 #ifndef ARTISOPTIONS_H
 #define ARTISOPTIONS_H

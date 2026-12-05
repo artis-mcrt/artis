@@ -14,7 +14,7 @@ no C++ changes:
 
 compile-time options:
     - changed-files:
-          - any-glob-to-any-file: [artisoptions_*.h, artisoptions_doc.md]
+          - any-glob-to-any-file: [artisoptions_*.h, artisoptions_doc.md, option_rules.h]
 
 data files:
     - changed-files:

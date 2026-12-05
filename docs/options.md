@@ -6,6 +6,10 @@
 A change of an option needs a new build. The log file of rank 0 holds the options of the run, so the log of a finished
 simulation shows the values that gave its results.
 
+`option_rules.h` holds the rules between the options. A rule that also needs a constant of the code or a make option
+stays in its source file. The options must obey each rule, or the build stops with an error. The subsection of an
+option lists each rule of `option_rules.h` that names the option.
+
 This page lists every option, with the value of each preset of [Option presets](presets.md). For a `std::optional`
 option, "no value" means that the option is empty, e.g. `GRID_TYPE_OVERRIDE` with no value keeps the grid type of
 `model.txt`. The summary gives the first sentence of each description. Click the name of an option to read its full
@@ -192,7 +196,12 @@ The timestep scheme:
 
 - CONSTANT_THEN_LOGARITHMIC, a hybrid scheme.
 
-The hybrid schemes need [TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS](#timestep_size_constant_max_width_days) and [TIMESTEP_SIZE_TRANSITION_TIME_DAYS](#timestep_size_transition_time_days). The number of constant timesteps must be below the total number of timesteps, or the run stops.
+The number of constant timesteps must be below the total number of timesteps, or the run stops.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- TIMESTEP_SIZE_METHOD = LOGARITHMIC_THEN_CONSTANT or CONSTANT_THEN_LOGARITHMIC needs positive values of [TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS](#timestep_size_constant_max_width_days) and [TIMESTEP_SIZE_TRANSITION_TIME_DAYS](#timestep_size_transition_time_days).
+- TIMESTEP_SIZE_METHOD = LOGARITHMIC or CONSTANT needs no value of [TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS](#timestep_size_constant_max_width_days) and no value of [TIMESTEP_SIZE_TRANSITION_TIME_DAYS](#timestep_size_transition_time_days).
 
 **Every preset:** `TimeStepSizeMethod::LOGARITHMIC`
 
@@ -200,7 +209,12 @@ The hybrid schemes need [TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS](#timestep_size_c
 
 `std::optional<double> TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS`
 
-The maximum width of a constant timestep in days. The code divides the constant interval into equal timesteps of at most this width. The hybrid schemes need a positive value. With the other schemes, a value gives a compile error.
+The maximum width of a constant timestep in days. The code divides the constant interval into equal timesteps of at most this width.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [TIMESTEP_SIZE_METHOD](#timestep_size_method) = LOGARITHMIC_THEN_CONSTANT or CONSTANT_THEN_LOGARITHMIC needs positive values of TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS and [TIMESTEP_SIZE_TRANSITION_TIME_DAYS](#timestep_size_transition_time_days).
+- [TIMESTEP_SIZE_METHOD](#timestep_size_method) = LOGARITHMIC or CONSTANT needs no value of TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS and no value of [TIMESTEP_SIZE_TRANSITION_TIME_DAYS](#timestep_size_transition_time_days).
 
 **Every preset:** no value
 
@@ -208,7 +222,12 @@ The maximum width of a constant timestep in days. The code divides the constant 
 
 `std::optional<double> TIMESTEP_SIZE_TRANSITION_TIME_DAYS`
 
-The time of the change between the two schemes in days. The hybrid schemes need a value between tmin and tmax of input.txt. With the other schemes, a value gives a compile error.
+The time of the change between the two schemes in days. The hybrid schemes need a value between tmin and tmax of input.txt.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [TIMESTEP_SIZE_METHOD](#timestep_size_method) = LOGARITHMIC_THEN_CONSTANT or CONSTANT_THEN_LOGARITHMIC needs positive values of [TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS](#timestep_size_constant_max_width_days) and TIMESTEP_SIZE_TRANSITION_TIME_DAYS.
+- [TIMESTEP_SIZE_METHOD](#timestep_size_method) = LOGARITHMIC or CONSTANT needs no value of [TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS](#timestep_size_constant_max_width_days) and no value of TIMESTEP_SIZE_TRANSITION_TIME_DAYS.
 
 **Every preset:** no value
 
@@ -434,7 +453,11 @@ nltephotospheric
 
 `bool LTEPOP_EXCITATION_USE_TJ`
 
-Use the radiation temperature T_J instead of T_e in the Boltzmann factor of the excitation, also for the sublevels of a superlevel. With false, the T_e finder also calculates the ionisation rates of the ground continua of the elements without NLTE levels again at each trial T_e. An element with [FORCE_SAHA_ION_BALANCE](#force_saha_ion_balance) gets no such rate, because the Saha balance does not use it. [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops) needs the value false.
+Use the radiation temperature T_J instead of T_e in the Boltzmann factor of the excitation, also for the sublevels of a superlevel. With false, the T_e finder also calculates the ionisation rates of the ground continua of the elements without NLTE levels again at each trial T_e. An element with [FORCE_SAHA_ION_BALANCE](#force_saha_ion_balance) gets no such rate, because the Saha balance does not use it.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops) needs [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops) true, LTEPOP_EXCITATION_USE_TJ false, and no value of [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability). The two-level macro atom needs Boltzmann populations at T_e and a macro atom for the lines of the packets.
 
 **Preset values:** classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false`
 
@@ -510,6 +533,10 @@ The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. Wi
 
 The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.95]. The first sample after a reset uses rho = 0.5. T_e and nne each get an estimate, and the larger one counts. A pass with a changed map skips the estimate. With the charge transfer reactions or the acceleration, the same value is the tolerance of the ion population test.
 
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- NLTE_TE_NNE_RELTOL must be above zero.
+
 **Preset values:** classic `0.04`, kilonova_lte `0.01`, nltenebular `0.04`, nltephotospheric `0.04`
 
 ### NLTE_USE_GTH_SOLVER
@@ -524,7 +551,7 @@ Solve the NLTE rate matrix with the Grassmann-Taksar-Heyman (GTH) state eliminat
 
 `std::optional<int> NLTE_TIME_DEPENDENT_FIRST_TIMESTEP`
 
-Solve the ionisation balance and the thermal balance with a time term from this timestep on, as the SUMO code does (Pognan, Jerkstrand & Grumer 2022, MNRAS, 510, 3806-3837, doi:10.1093/mnras/stab3674, eqs. 8 and 17). No value keeps the statistical equilibrium and the steady-state thermal balance for the whole run. With a value, the ion populations of each NLTE element and the electron temperature of each cell with a thermal balance get a backward Euler term from the previous grid update. The excitation inside each ion stays in statistical equilibrium. A value must be zero or positive.
+Solve the ionisation balance and the thermal balance with a time term from this timestep on, as the SUMO code does (Pognan, Jerkstrand & Grumer 2022, MNRAS, 510, 3806-3837, doi:10.1093/mnras/stab3674, eqs. 8 and 17). No value keeps the statistical equilibrium and the steady-state thermal balance for the whole run. With a value, the ion populations of each NLTE element and the electron temperature of each cell with a thermal balance get a backward Euler term from the previous grid update. The excitation inside each ion stays in statistical equilibrium.
 
 The solver stores the ion populations as fractions of the element population and rebuilds the previous nne from these fractions and the current element densities. The expansion and the radioactive decay then add no terms, and a decay daughter atom takes the current ionisation distribution of its element. A cell without a previous solution uses the steady-state equations for one timestep. This applies to the first NLTE timestep of the cell, to the timestep after an LTE or thick timestep, and to an element that fell back to LTE.
 
@@ -533,6 +560,10 @@ A time-dependent timestep always uses the LU solver, because the time term break
 The k-packets carry the same energy budget. Each time a k-packet selects a cooling process, its energy gets the factor 1 - (c_adiabatic + c_heatcapacity) / heating of its cell, limited to [0, 100] (see kpkt.cc). A cell without heating uses the factor 1. The factor applies in every timestep with a thermal balance, also without this option. With this option, the stored thermal energy also stays out of the radiation field. A gas that cools releases its stored energy into the packets, and the factor is then above 1. The code removes no k-packet.
 
 The "cooling:" line of the estimators file does not contain c_heatcapacity, because that file keeps its format. The heating and the cooling of that file therefore do not balance with this option. The rank log gives c_heatcapacity and the k-packet energy factor of each cell.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- A value of NLTE_TIME_DEPENDENT_FIRST_TIMESTEP must be zero or more.
 
 **Every preset:** no value
 
@@ -560,13 +591,22 @@ Without this option, the solver replaces a negative population with the Boltzman
 
 The population of a level per statistical weight, relative to the same ratio of the ground level, above which [STRICT_POPULATION_CHECKING](#strict_population_checking) rejects the solution. This value has an effect only with [STRICT_POPULATION_CHECKING](#strict_population_checking).
 
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING](#strict_population_checking_inversion_factor_printout_warning) must be below STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL.
+
 **Preset values:** classic `1000.`, kilonova_lte `50.`, nltenebular `50.`, nltephotospheric `50.`
 
 ### STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING
 
 `float STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING`
 
-The same ratio above which the solver logs a warning. This value has an effect only with [STRICT_POPULATION_CHECKING](#strict_population_checking). It must be 1 or more, and below [STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL](#strict_population_checking_inversion_factor_solver_fail).
+The same ratio above which the solver logs a warning. This value has an effect only with [STRICT_POPULATION_CHECKING](#strict_population_checking).
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING must be 1 or more.
+- STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING must be below [STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL](#strict_population_checking_inversion_factor_solver_fail).
 
 **Preset values:** classic `10.`, kilonova_lte `2.`, nltenebular `2.`, nltephotospheric `2.`
 
@@ -598,6 +638,10 @@ Sum the collisional de-excitation heating from the level populations instead of 
 
 Level populations that are Boltzmann at T_e make the sum equal to the collisional excitation cooling. The lines of an ion with such populations therefore have no net cooling. [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops) selects a different term for these ions.
 
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops) needs COLLISIONAL_HEATING_FROM_LEVELPOPS true, [LTEPOP_EXCITATION_USE_TJ](#ltepop_excitation_use_tj) false, and no value of [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability). The two-level macro atom needs Boltzmann populations at T_e and a macro atom for the lines of the packets.
+
 **Preset values:** classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `true`
 
 ### COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS
@@ -623,6 +667,10 @@ The symbols of the formula are:
 - beta: the Sobolev escape probability of Kromer & Sim (2009), MNRAS, 398, 1809-1826, doi:10.1111/j.1365-2966.2009.15256.x;
 
 - J_nu: the mean intensity of the radiation field model of the cell.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS needs [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops) true, [LTEPOP_EXCITATION_USE_TJ](#ltepop_excitation_use_tj) false, and no value of [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability). The two-level macro atom needs Boltzmann populations at T_e and a macro atom for the lines of the packets.
 
 **Every preset:** `false`
 
@@ -650,7 +698,11 @@ Select the stimulated recombination factor of the analytic bound-free heating.
 
 - false: the LTE factor 1 - exp(-h nu / (k T_R)). The heating coefficients depend only on the radiation field, so the grid update calculates them once for each cell.
 
-- true: the factor 1 - b exp(-h (nu - nu_edge) / (k T_e)) of the photoionisation rate, where b is the modified departure ratio n_upper nne Phi(T_e) / n_lower of the continuum and Phi is the Saha factor without its exponential. The heating rate and the photoionisation rate of a continuum then agree in an NLTE cell. With [BFCOOLING_USELEVELPOPNOTIONPOP](#bfcooling_uselevelpopnotionpop), the net heating also equals the recombination cooling in LTE at T_e (Mihalas 1978, Stellar Atmospheres, 2nd ed., W. H. Freeman, San Francisco). The factor depends on T_e and on the populations, so the T_e solver calculates the heating coefficients at each trial T_e, and the grid update is slower. This value needs [USE_LUT_PHOTOION](#use_lut_photoion) false, because the photoionisation tables use the LTE factor at T_R. A static_assert checks this.
+- true: the factor 1 - b exp(-h (nu - nu_edge) / (k T_e)) of the photoionisation rate, where b is the modified departure ratio n_upper nne Phi(T_e) / n_lower of the continuum and Phi is the Saha factor without its exponential. The heating rate and the photoionisation rate of a continuum then agree in an NLTE cell. With [BFCOOLING_USELEVELPOPNOTIONPOP](#bfcooling_uselevelpopnotionpop), the net heating also equals the recombination cooling in LTE at T_e (Mihalas 1978, Stellar Atmospheres, 2nd ed., W. H. Freeman, San Francisco). The factor depends on T_e and on the populations, so the T_e solver calculates the heating coefficients at each trial T_e, and the grid update is slower. This value needs [USE_LUT_PHOTOION](#use_lut_photoion) false, because the photoionisation tables use the LTE factor at T_R.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [USE_LUT_PHOTOION](#use_lut_photoion) must be false when BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR is true. The photoionisation tables use the LTE factor at T_R, so their photoionisation rate does not agree with this heating.
 
 **Every preset:** `false`
 
@@ -670,13 +722,23 @@ Write the heating and the cooling rate of each ion to the estimators file, in ad
 
 Take the photoionisation rate coefficient from a table for a Planck radiation field, instead of an integral over the radiation field of the cell. The table value gets the dilution factor W of the cell and the ratio of the Monte Carlo estimator to the blackbody rate of the nearest ground continuum.
 
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- USE_LUT_PHOTOION must be false when [BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR](#bfheating_use_departure_ratio_and_te_not_lte_tr) is true. The photoionisation tables use the LTE factor at T_R, so their photoionisation rate does not agree with this heating.
+- USE_LUT_PHOTOION must be false when [DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP](#detailed_bf_estimators_first_timestep) has a value.
+- USE_LUT_PHOTOION must be false when [MULTIBIN_RADFIELD_FIRST_TIMESTEP](#multibin_radfield_first_timestep) has a value. The photoionisation tables assume a Planck radiation field, so they cannot use the fits of the bins.
+
 **Preset values:** classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false`
 
 ### MULTIBIN_RADFIELD_FIRST_TIMESTEP
 
 `std::optional<int> MULTIBIN_RADFIELD_FIRST_TIMESTEP`
 
-Fit a dilute blackbody to each frequency bin of the radiation field, in addition to the fit of the whole spectrum (Shingles et al. 2020, MNRAS, 492, 2029-2043, section 2.2, doi:10.1093/mnras/stz3412). The value is the first timestep at which radfield() reads the fits of the bins, and it must be at or after the first NLTE timestep. The fit of the whole spectrum stays the fallback for a bin without a fit. No value turns off the fits of the bins. A value needs [USE_LUT_PHOTOION](#use_lut_photoion) false, because the tables assume a Planck function. A static_assert checks this.
+Fit a dilute blackbody to each frequency bin of the radiation field, in addition to the fit of the whole spectrum (Shingles et al. 2020, MNRAS, 492, 2029-2043, section 2.2, doi:10.1093/mnras/stz3412). The value is the first timestep at which radfield() reads the fits of the bins, and it must be at or after the first NLTE timestep. The fit of the whole spectrum stays the fallback for a bin without a fit. No value turns off the fits of the bins. A value needs [USE_LUT_PHOTOION](#use_lut_photoion) false, because the tables assume a Planck function.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [USE_LUT_PHOTOION](#use_lut_photoion) must be false when MULTIBIN_RADFIELD_FIRST_TIMESTEP has a value. The photoionisation tables assume a Planck radiation field, so they cannot use the fits of the bins.
 
 **Preset values:** classic no value, kilonova_lte no value, nltenebular `12`, nltephotospheric `12`
 
@@ -702,6 +764,10 @@ The frequency range of the regular bins [Hz], e.g. CLIGHT / (lambda[Angstrom] * 
 
 The frequency range of the regular bins [Hz], e.g. CLIGHT / (lambda[Angstrom] * 1e-8). These values have an effect only with a value of [MULTIBIN_RADFIELD_FIRST_TIMESTEP](#multibin_radfield_first_timestep).
 
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [RADFIELDBINS_T_E_SUPERBIN_NU_MAX](#radfieldbins_t_e_superbin_nu_max) must be above RADFIELDBINS_NU_MAX. The T_e superbin starts at RADFIELDBINS_NU_MAX, and it must have a width above zero.
+
 **Every preset:** `(CLIGHT / 1085e-8)`
 
 ### RADFIELDBINS_T_E_SUPERBIN_NU_MAX
@@ -710,13 +776,21 @@ The frequency range of the regular bins [Hz], e.g. CLIGHT / (lambda[Angstrom] * 
 
 The upper frequency of the T_e superbin, the last bin above [RADFIELDBINS_NU_MAX](#radfieldbins_nu_max). The temperature of this bin is the electron temperature of the cell. Only its dilution factor comes from the fit. This value has an effect only with a value of [MULTIBIN_RADFIELD_FIRST_TIMESTEP](#multibin_radfield_first_timestep).
 
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- RADFIELDBINS_T_E_SUPERBIN_NU_MAX must be above [RADFIELDBINS_NU_MAX](#radfieldbins_nu_max). The T_e superbin starts at [RADFIELDBINS_NU_MAX](#radfieldbins_nu_max), and it must have a width above zero.
+
 **Every preset:** `(CLIGHT / 10e-8)`
 
 ### DETAILED_LINE_ESTIMATORS_ON
 
 `bool DETAILED_LINE_ESTIMATORS_ON`
 
-Store the Jb_lu estimators of the lines that radfield::init() selects. This needs [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities) false.
+Store the Jb_lu estimators of the lines that radfield::init() selects.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- DETAILED_LINE_ESTIMATORS_ON needs [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities) false. The bin walk of the binned opacities passes the lines without the line estimators.
 
 **Every preset:** `false`
 
@@ -724,7 +798,11 @@ Store the Jb_lu estimators of the lines that radfield::init() selects. This need
 
 `std::optional<int> DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP`
 
-Store the detailed bound-free rate estimators, and use them from this timestep on, inclusive. No value turns off the detailed estimators. A value needs [USE_LUT_PHOTOION](#use_lut_photoion) false.
+Store the detailed bound-free rate estimators, and use them from this timestep on, inclusive. No value turns off the detailed estimators.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [USE_LUT_PHOTOION](#use_lut_photoion) must be false when DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value.
 
 **Preset values:** classic no value, kilonova_lte no value, nltenebular `13`, nltephotospheric `13`
 
@@ -819,7 +897,11 @@ The number of stored non-thermal excitation rates. The solver keeps the transiti
 
 `bool NT_USE_VALENCE_IONPOTENTIAL`
 
-Divide by the valence shell potential of the ion, instead of the potential of each shell, in the effective ionisation potential and the ionisation rates. Not compatible with [NT_MAX_AUGER_ELECTRONS](#nt_max_auger_electrons) above zero. This option has an effect only with NT_SPENCERFANO.
+Divide by the valence shell potential of the ion, instead of the potential of each shell, in the effective ionisation potential and the ionisation rates. This option has an effect only with NT_SPENCERFANO.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- NT_USE_VALENCE_IONPOTENTIAL needs [NT_MAX_AUGER_ELECTRONS](#nt_max_auger_electrons) = 0. The code calculates the energy of an Auger electron from the potential of its shell.
 
 **Every preset:** `false`
 
@@ -828,6 +910,10 @@ Divide by the valence shell potential of the ion, instead of the potential of ea
 `int NT_MAX_AUGER_ELECTRONS`
 
 The maximum number of Auger electrons that one impact ionisation releases, from the shell probabilities. Zero gives one electron per ionisation. This value has an effect only with NT_SPENCERFANO.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [NT_USE_VALENCE_IONPOTENTIAL](#nt_use_valence_ionpotential) needs NT_MAX_AUGER_ELECTRONS = 0. The code calculates the energy of an Auger electron from the potential of its shell.
 
 **Every preset:** `2`
 
@@ -893,13 +979,22 @@ The thermalisation of the gamma-ray photons. FREQUENCYDEPENDENT transports the g
 
 The deposited fraction is 1 - exp(-tau). BARNES takes tau = (t_ineff / t)^2, with t_ineff from the ejecta mass and the mean ejecta velocity. WOLLAEGER takes the radial optical depth to the edge of the grid of a grey opacity of 0.1 cm^2/g. GUTTMAN takes the mean over 100 random directions of 1 - exp(-tau) with a grey opacity of 0.03 cm^2/g. These opacities are constants in gammapkt.cc, and no option changes them.
 
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [GAMMA_USE_KAPPA_GREY](#gamma_use_kappa_grey) and [GAMMA_USE_XCOM_PHOTOION](#gamma_use_xcom_photoion) need GAMMA_THERMALISATION_SCHEME = FREQUENCYDEPENDENT. The analytic thermalisation schemes do not transport the gamma rays.
+
 **Every preset:** `GammaThermalisationScheme::FREQUENCYDEPENDENT`
 
 ### GAMMA_USE_XCOM_PHOTOION
 
 `bool GAMMA_USE_XCOM_PHOTOION`
 
-Use the XCOM table for the gamma-ray photoelectric absorption instead of the Si and Fe power laws of Ambwani & Sutherland 1988, ApJ, 325, 820-827, doi:10.1086/166052, eq. 2, after Veigele 1973, Atomic Data and Nuclear Data Tables, 5, 51-111, doi:10.1016/S0092-640X(73)80015-4. This option needs the FREQUENCYDEPENDENT [GAMMA_THERMALISATION_SCHEME](#gamma_thermalisation_scheme) and no value of [GAMMA_USE_KAPPA_GREY](#gamma_use_kappa_grey).
+Use the XCOM table for the gamma-ray photoelectric absorption instead of the Si and Fe power laws of Ambwani & Sutherland 1988, ApJ, 325, 820-827, doi:10.1086/166052, eq. 2, after Veigele 1973, Atomic Data and Nuclear Data Tables, 5, 51-111, doi:10.1016/S0092-640X(73)80015-4.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [GAMMA_USE_KAPPA_GREY](#gamma_use_kappa_grey) and GAMMA_USE_XCOM_PHOTOION need [GAMMA_THERMALISATION_SCHEME](#gamma_thermalisation_scheme) = FREQUENCYDEPENDENT. The analytic thermalisation schemes do not transport the gamma rays.
+- GAMMA_USE_XCOM_PHOTOION needs no value of [GAMMA_USE_KAPPA_GREY](#gamma_use_kappa_grey). The grey opacity replaces the photoelectric opacity of the XCOM table.
 
 **Every preset:** `false`
 
@@ -907,7 +1002,12 @@ Use the XCOM table for the gamma-ray photoelectric absorption instead of the Si 
 
 `std::optional<double> GAMMA_USE_KAPPA_GREY`
 
-Replace the frequency-dependent gamma-ray opacity with this grey opacity [cm^2/g]. No value keeps the frequency-dependent opacity. A value needs the FREQUENCYDEPENDENT [GAMMA_THERMALISATION_SCHEME](#gamma_thermalisation_scheme).
+Replace the frequency-dependent gamma-ray opacity with this grey opacity [cm^2/g]. No value keeps the frequency-dependent opacity.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- GAMMA_USE_KAPPA_GREY and [GAMMA_USE_XCOM_PHOTOION](#gamma_use_xcom_photoion) need [GAMMA_THERMALISATION_SCHEME](#gamma_thermalisation_scheme) = FREQUENCYDEPENDENT. The analytic thermalisation schemes do not transport the gamma rays.
+- [GAMMA_USE_XCOM_PHOTOION](#gamma_use_xcom_photoion) needs no value of GAMMA_USE_KAPPA_GREY. The grey opacity replaces the photoelectric opacity of the XCOM table.
 
 **Every preset:** no value
 
@@ -943,7 +1043,12 @@ The frequency limits of the UVOIR spectra and of the blackbody sampling of a k-p
 
 Sample the electron scattering direction of a real packet from the dipole phase function of Thomson scattering, 1 + cos^2(theta) for unpolarised light. The sampling uses the rejection method of Code & Whitney (1995), ApJ, 441, 400-407, doi:10.1086/175363. False gives isotropic scattering.
 
-The option does not change a line scattering or a k-packet emission. Both functions give a mean cos(theta) of zero, so the transport and the spectra and light curves averaged over all directions agree within the Monte Carlo noise. The option changes the polarisation, and the spectra for each viewing angle of an aspherical model with much electron scattering. A virtual packet and the new Stokes parameters of [POL_ON](#pol_on) use the dipole function, so [VPKT_ON](#vpkt_on) and [POL_ON](#pol_on) need this option.
+The option does not change a line scattering or a k-packet emission. Both functions give a mean cos(theta) of zero, so the transport and the spectra and light curves averaged over all directions agree within the Monte Carlo noise. The option changes the polarisation, and the spectra for each viewing angle of an aspherical model with much electron scattering.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- DIPOLE must be true when [POL_ON](#pol_on) is true. The Stokes parameters of an electron scattering use the dipole phase function.
+- DIPOLE must be true when [VPKT_ON](#vpkt_on) is true. A virtual packet uses the dipole phase function.
 
 **Preset values:** classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false`
 
@@ -951,7 +1056,12 @@ The option does not change a line scattering or a k-packet emission. Both functi
 
 `bool POL_ON`
 
-Track the Stokes parameters and write specpol.out, emissionpol.out, and absorptionpol.out. This needs [DIPOLE](#dipole).
+Track the Stokes parameters and write specpol.out, emissionpol.out, and absorptionpol.out.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [DIPOLE](#dipole) must be true when POL_ON is true. The Stokes parameters of an electron scattering use the dipole phase function.
+- POL_ON must be true when [VPKT_ON](#vpkt_on) is true. The virtual packets need the Stokes parameters.
 
 **Preset values:** classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false`
 
@@ -982,6 +1092,13 @@ Select how sn3d samples the frequency of a free-bound photon. The distribution i
 Replace the macroatom with a thermalisation probability P for each bound-bound absorption, and a scattering with probability 1 - P. Every k-packet in a cell that is not thick then emits a blackbody spectrum weighted with the true absorption opacity. That opacity is the sum of P times the binned opacity, the free-free opacity, and the bound-free opacity of each continuum times 1 - nu_edge / nu. The code therefore computes the binned opacities also without [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities). A thick cell samples a plain Planck function.
 
 The thermal balance has no term for this line thermalisation, so a nonzero P needs LTE timesteps only: sn3d stops if num_lte_timesteps of input.txt is below the number of timesteps. No value keeps the macroatom.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops) needs [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops) true, [LTEPOP_EXCITATION_USE_TJ](#ltepop_excitation_use_tj) false, and no value of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY. The two-level macro atom needs Boltzmann populations at T_e and a macro atom for the lines of the packets.
+- A value of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY must be zero or more.
+- A value of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY must be 1 or less.
+- [BINNED_OPACITY_LINE_WEIGHT](#binned_opacity_line_weight) = LINEBINNEDCAPPED or LINEBINNED with a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY needs [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities). A line-by-line r-packet absorbs the fraction 1 - exp(-tau) in each line, so its thermal emission needs the EXPANSION weight.
 
 **Every preset:** no value
 
@@ -1025,7 +1142,15 @@ Each sample represents nemissiontype_updates emissions.
 
 `bool VPKT_ON`
 
-Enable the virtual packets that vpkt.txt sets up. This needs [POL_ON](#pol_on). A GPU build does not support this option.
+Enable the virtual packets that vpkt.txt sets up. A GPU build does not support this option.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [POL_ON](#pol_on) must be true when VPKT_ON is true. The virtual packets need the Stokes parameters.
+- [DIPOLE](#dipole) must be true when VPKT_ON is true. A virtual packet uses the dipole phase function.
+- [VPKT_WRITE_CONTRIBS](#vpkt_write_contribs) needs VPKT_ON.
+- [VPKT_USE_BINNED_OPACITIES](#vpkt_use_binned_opacities) needs VPKT_ON.
+- [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities) must be false when VPKT_ON is true.
 
 **Every preset:** `false`
 
@@ -1033,7 +1158,11 @@ Enable the virtual packets that vpkt.txt sets up. This needs [POL_ON](#pol_on). 
 
 `bool VPKT_WRITE_CONTRIBS`
 
-Write a line to the file vpackets/vpackets_\<rank>.out for each emission of a real packet in a thin cell whose virtual packets escape in at least one observer direction of vpkt.txt. The line holds the arrival time, the frequency, and the energy of the contribution to each direction. This needs [VPKT_ON](#vpkt_on).
+Write a line to the file vpackets/vpackets_\<rank>.out for each emission of a real packet in a thin cell whose virtual packets escape in at least one observer direction of vpkt.txt. The line holds the arrival time, the frequency, and the energy of the contribution to each direction.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- VPKT_WRITE_CONTRIBS needs [VPKT_ON](#vpkt_on).
 
 **Every preset:** `false`
 
@@ -1043,7 +1172,13 @@ Write a line to the file vpackets/vpackets_\<rank>.out for each emission of a re
 
 `bool RPKT_USE_BINNED_OPACITIES`
 
-Use binned opacities instead of line-by-line opacities for the real packets in the cells that are not thick. Not compatible with [VPKT_ON](#vpkt_on). The bins span 60 to 40000 Angstroms in steps of 20 Angstroms (see rpkt.h). A line outside this range adds to no bin, so the binned opacities give it no opacity.
+Use binned opacities instead of line-by-line opacities for the real packets in the cells that are not thick. The bins span 60 to 40000 Angstroms in steps of 20 Angstroms (see rpkt.h). A line outside this range adds to no bin, so the binned opacities give it no opacity.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- [DETAILED_LINE_ESTIMATORS_ON](#detailed_line_estimators_on) needs RPKT_USE_BINNED_OPACITIES false. The bin walk of the binned opacities passes the lines without the line estimators.
+- RPKT_USE_BINNED_OPACITIES must be false when [VPKT_ON](#vpkt_on) is true.
+- [BINNED_OPACITY_LINE_WEIGHT](#binned_opacity_line_weight) = LINEBINNEDCAPPED or LINEBINNED with a nonzero [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability) needs RPKT_USE_BINNED_OPACITIES. A line-by-line r-packet absorbs the fraction 1 - exp(-tau) in each line, so its thermal emission needs the EXPANSION weight.
 
 **Every preset:** `false`
 
@@ -1051,7 +1186,11 @@ Use binned opacities instead of line-by-line opacities for the real packets in t
 
 `bool VPKT_USE_BINNED_OPACITIES`
 
-Use binned opacities instead of line-by-line opacities for the virtual packets. Set [BINNED_OPACITY_LINE_WEIGHT](#binned_opacity_line_weight) to LINEBINNED with this option. With a different weight, sn3d writes a warning to the log. LINEBINNED needs an [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability) of zero or no value (see [BINNED_OPACITY_LINE_WEIGHT](#binned_opacity_line_weight)). This needs [VPKT_ON](#vpkt_on).
+Use binned opacities instead of line-by-line opacities for the virtual packets. Set [BINNED_OPACITY_LINE_WEIGHT](#binned_opacity_line_weight) to LINEBINNED with this option. With a different weight, sn3d writes a warning to the log. LINEBINNED needs an [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability) of zero or no value (see [BINNED_OPACITY_LINE_WEIGHT](#binned_opacity_line_weight)).
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- VPKT_USE_BINNED_OPACITIES needs [VPKT_ON](#vpkt_on).
 
 **Every preset:** `false`
 
@@ -1071,13 +1210,21 @@ With a nonzero [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_the
 
 For the virtual packets, LINEBINNED gives nearly the line-by-line optical depth of a bin that the packet fully crosses. EXPANSION gives a smaller optical depth for every line, and the largest difference for a line with tau > 1. LINEBINNEDCAPPED gives a smaller optical depth for a line with tau > [LINE_BINNED_CAPPED_TAU_MAX](#line_binned_capped_tau_max).
 
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- BINNED_OPACITY_LINE_WEIGHT = LINEBINNEDCAPPED or LINEBINNED with a nonzero [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability) needs [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities). A line-by-line r-packet absorbs the fraction 1 - exp(-tau) in each line, so its thermal emission needs the EXPANSION weight.
+
 **Every preset:** `BinnedOpacityLineWeight::EXPANSION`
 
 ### LINE_BINNED_CAPPED_TAU_MAX
 
 `double LINE_BINNED_CAPPED_TAU_MAX`
 
-The maximum of the Sobolev optical depth tau of each line in the LINEBINNEDCAPPED weight, e.g. 1. It must be above zero. This value has an effect only with LINEBINNEDCAPPED.
+The maximum of the Sobolev optical depth tau of each line in the LINEBINNEDCAPPED weight, e.g. 1. This value has an effect only with LINEBINNEDCAPPED.
+
+**Build rules:** the options must obey these rules, or the build stops with an error.
+
+- LINE_BINNED_CAPPED_TAU_MAX must be above zero.
 
 **Every preset:** `1.`
 
