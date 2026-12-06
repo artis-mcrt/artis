@@ -11,6 +11,16 @@ getatomicdata() {
     fi
 }
 
+# Copy the preset $1 from artis/ to artisoptions.h, and make the symlink artisoptions_base.h to the preset. The
+# Makefile compares the copy with the committed version of that preset for the "uncommitted preset edits" lines of the
+# log. "ln -sf" gives "Invalid cross-device link" on an NFS folder, so the function removes the symlink first.
+copypreset() {
+    if ! cp "artis/$1" artisoptions.h || ! rm -f artisoptions_base.h || ! ln -s "artis/$1" artisoptions_base.h; then
+        echo "[error] copypreset could not copy artis/$1 or make the symlink artisoptions_base.h" >&2
+        exit 1
+    fi
+}
+
 # Set the option $1 of artisoptions.h to $2. For a value option, $2 is the new value, e.g. 'true' or '1e5', and the
 # option keeps its C++ type. For a function option, $2 is the new body with its braces, on one line or on more lines.
 # The option name finds the statement. The statement must start with "constexpr" and have the name on its first line.

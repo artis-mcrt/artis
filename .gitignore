@@ -23,6 +23,7 @@ sn3d.dSYM
 .vscode/c_cpp_properties.json
 .DS_Store
 artisoptions.h
+artisoptions_base.h
 build
 compile_commands.json
 *.dSYM/
