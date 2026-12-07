@@ -80,7 +80,9 @@ The time range also sets how the packets divide over the time:
 
 artistools plots only the observer times that have light from the whole model, and that range is shorter than the
 time range of the run (see [Troubleshooting](troubleshooting.md#the-results)). For the model of
-[Example: a nebular spectrum](example.md), a run from 170 to 250 days gives the range from 177.04 to 232.07 days.
+[Example: a nebular spectrum](example.md), a run from 170 to 250 days gives the range from 182.19 to 232.07 days.
+The [input check](running.md#check-the-input-before-a-job) gives this range before the run, and its option `-t` says
+if the spectrum at a time that you plan is in the range.
 
 ### The first timesteps
 

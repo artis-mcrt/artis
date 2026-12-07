@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <deque>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <numeric>
@@ -869,6 +870,28 @@ auto read_model_keyword_header(ModelFileReader& fmodel) -> GridType {
   return detected_model_type;
 }
 
+// Give the largest values of the elements with the symbol of each element, in decreasing order, e.g.
+// "Si 0.496, S 0.284". An element with the value zero gets no entry.
+auto get_text_of_largest_element_values(const std::array<double, max_atomic_number>& values_of_elem_z_index,
+                                        const int max_num_elements) -> std::string {
+  std::vector<int> atomic_numbers;
+  for (int elem_z_index = 0; elem_z_index < max_atomic_number; elem_z_index++) {
+    if (values_of_elem_z_index[elem_z_index] > 0.) {
+      atomic_numbers.push_back(elem_z_index + 1);
+    }
+  }
+  std::ranges::stable_sort(atomic_numbers, std::ranges::greater{},
+                           [&](const int atomic_number) { return values_of_elem_z_index[atomic_number - 1]; });
+  std::string text;
+  for (const int atomic_number : atomic_numbers | std::views::take(max_num_elements)) {
+    // decay::get_elname() has the symbols of the elements up to Z=118
+    text += std::format("{}{} {:.3g}", text.empty() ? "" : ", ",
+                        atomic_number <= 118 ? decay::get_elname(atomic_number) : std::format("Z={}", atomic_number),
+                        values_of_elem_z_index[atomic_number - 1]);
+  }
+  return text;
+}
+
 }  // anonymous namespace
 
 void set_modelinitnucmassfrac(const int modelgridindex, const int nucindex, float abund) {
@@ -927,6 +950,23 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
     // Every log line gets a timestamp and a flush, so a large 3D model must not warn per cell.
     constexpr int max_warnings = 10;
 
+    // an element has atomic data if compositiondata.txt gives it one ion or more
+    std::array<bool, max_atomic_number> has_atomic_data_of_elem_z_index{};
+    for (int element = 0; element < nelements; element++) {
+      has_atomic_data_of_elem_z_index[get_atomicnumber(element) - 1] = (get_nions(element) > 0);
+    }
+    // the mass [Msun] in the input model of each element without atomic data
+    std::array<double, max_atomic_number> masses_without_atomic_data_msun{};
+    // the mass fractions of the elements without atomic data in one cell
+    struct CellMassfracsWithoutAtomicData {
+      double massfrac_sum{0.};
+      int mgi{-1};
+      std::array<double, max_atomic_number> massfracs_of_elem_z_index{};
+    };
+    // the cells with the largest sums of these mass fractions, in decreasing order of the sum
+    std::vector<CellMassfracsWithoutAtomicData> cells_with_largest_massfrac_without_atomic_data;
+    constexpr ptrdiff_t max_cells_listed = 5;
+
     // Check the element mass fractions of one cell with density, and store those of the elements with atomic data.
     // elem_massfracs_in holds the mass fraction of each element from Z=1 upwards.
     const auto store_cell_elem_massfracs = [&](const int mgi,
@@ -964,6 +1004,29 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
         has_mass_in_composition_elements =
             has_mass_in_composition_elements ||
             (get_nions(element) > 0 && (elemmassfrac > 0.F || tracked_isotope_massfrac_sum > 0.));
+      }
+
+      CellMassfracsWithoutAtomicData cell_without_atomic_data{.mgi = mgi};
+      const double cell_mass_msun = get_rho_tmin(mgi) * get_inputcellvolume(mgi) / MSUN;
+      for (int elem_z_index = 0; elem_z_index < max_atomic_number; elem_z_index++) {
+        if (!has_atomic_data_of_elem_z_index[elem_z_index]) {
+          // the nuclide columns of model.txt can give an element more mass than abundances.txt
+          const double massfrac = std::max<double>(elem_massfracs_in[elem_z_index],
+                                                   tracked_isotope_massfrac_sum_by_atomic_number[elem_z_index + 1]);
+          cell_without_atomic_data.massfracs_of_elem_z_index[elem_z_index] = massfrac;
+          cell_without_atomic_data.massfrac_sum += massfrac;
+          masses_without_atomic_data_msun[elem_z_index] += massfrac * cell_mass_msun;
+        }
+      }
+      const auto position_in_largest = std::ranges::upper_bound(
+          cells_with_largest_massfrac_without_atomic_data, cell_without_atomic_data.massfrac_sum,
+          std::ranges::greater{}, &CellMassfracsWithoutAtomicData::massfrac_sum);
+      if (cell_without_atomic_data.massfrac_sum > 0. &&
+          (position_in_largest - cells_with_largest_massfrac_without_atomic_data.begin()) < max_cells_listed) {
+        cells_with_largest_massfrac_without_atomic_data.insert(position_in_largest, cell_without_atomic_data);
+        if (std::ssize(cells_with_largest_massfrac_without_atomic_data) > max_cells_listed) {
+          cells_with_largest_massfrac_without_atomic_data.pop_back();
+        }
       }
 
       if (!has_mass_in_composition_elements) {
@@ -1064,6 +1127,29 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
           store_cell_elem_massfracs(mgi, elem_massfracs_in);
         }
       }
+    }
+
+    sentences_on_elements_without_atomic_data.clear();
+    if (cells_with_largest_massfrac_without_atomic_data.empty()) {
+      sentences_on_elements_without_atomic_data.emplace_back(
+          "each element with mass in the model has an ion in compositiondata.txt.");
+    } else {
+      sentences_on_elements_without_atomic_data.push_back(
+          std::format("these elements of the model have no ion in compositiondata.txt. Their masses [Msun]: {}.",
+                      get_text_of_largest_element_values(masses_without_atomic_data_msun, max_atomic_number)));
+      std::string cells_text;
+      for (const auto& cell : cells_with_largest_massfrac_without_atomic_data) {
+        cells_text +=
+            std::format("{}cell {} with {:.3g} ({})", cells_text.empty() ? "" : ", ", cell.mgi, cell.massfrac_sum,
+                        get_text_of_largest_element_values(cell.massfracs_of_elem_z_index, 3));
+      }
+      sentences_on_elements_without_atomic_data.push_back(std::format(
+          "the cells with the largest sums of the mass fractions of these elements, with their three largest "
+          "elements: {}.",
+          cells_text));
+    }
+    for (const auto& sentence : sentences_on_elements_without_atomic_data) {
+      printlnlog("{}", sentence);
     }
 
     if (!atomic_numbers_without_atomic_data.empty()) {

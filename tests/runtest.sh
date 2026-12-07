@@ -92,14 +92,15 @@ if [ "$step" != all ] && [ "$step" != setup ] && [ ! -d "$modelpath" ]; then
 fi
 
 # Run the input check of sn3d with $1 ranks. The check must change no file and no folder of the model folder outside
-# its own folder inputcheck.
+# its own folder inputcheck. The time of 5 days of the option -t is inside the time range of some tests and outside
+# the time range of the other tests, so the tests cover both cases.
 run_inputcheck() {
     list_files_and_folders() { find . -path ./inputcheck -prune -o -print | sort; }
     local files_and_folders_before files_changed time_before
     files_and_folders_before=$(list_files_and_folders)
     time_before=$(mktemp)
     sleep 1  # some file systems store the time of a change in whole seconds
-    "${mpirun_command[@]}" -np "$1" ./sn3d -c
+    "${mpirun_command[@]}" -np "$1" ./sn3d -c -t 5
     files_changed=$(find . -path ./inputcheck -prune -o ! -path . -newer "$time_before" -print)
     rm -f "$time_before"
     if [ "$files_and_folders_before" != "$(list_files_and_folders)" ] || [ -n "$files_changed" ]; then
