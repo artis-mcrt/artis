@@ -18,15 +18,15 @@ results of a paper, use one tag for all the model folders. A tag names one fixed
 same code, also after a later change of `release`. [Make the model folder](#make-the-model-folder) gives the
 commands that select a tag.
 
-The log of rank 0 of each job starts with the git version of the build. Record the version of each job with the
-results:
+The log of rank 0 of each job starts with the git version of the build. Record the version and the preset of each job
+with the results:
 
 ```sh
-grep -E -m 2 'git (version|status):' job_from_ts*/output_0-0.txt
+grep -E 'git (version|status):|preset( edits)?:' job_from_ts*/output_0-0.txt
 ```
 
 A version that ends with `-dirty`, or a `git status` line that names files, says that the clone had changes outside
-the commits of git.
+the commits of git. The log lines with the label `uncommitted preset edits` give each changed line of the preset.
 
 ## Make the model folder
 

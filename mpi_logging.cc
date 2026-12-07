@@ -95,6 +95,10 @@ void log_git_metadata_and_artisoptions() {
   printlnlog("git version: {}", GIT_VERSION);
   printlnlog("git status: {}", GIT_STATUS);
   printlnlog("preset: {}", ARTISOPTIONS_SYMLINK_TARGET);
+  std::istringstream uncommitted_preset_edit_lines{std::string{UNCOMMITTED_PRESET_EDITS}};
+  for (std::string edit_line; std::getline(uncommitted_preset_edit_lines, edit_line);) {
+    printlnlog("uncommitted preset edits: {}", edit_line);
+  }
   printlnlog("compiler: {}", COMPILER_VERSION_LINE);
   printlnlog("compile flags: {}", COMPILE_FLAGS);
   std::array<char, MPI_MAX_LIBRARY_VERSION_STRING> mpi_library_version{};
