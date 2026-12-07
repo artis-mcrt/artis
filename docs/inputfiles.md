@@ -7,7 +7,7 @@ thus finds the physics data that comes with the source, and you copy nothing (se
 
 A build with libzstd also reads a text input file in zstd compressed form, e.g. `model.txt.zst`,
 `transitiondata.txt.zst`, or `packets/packets00_0000.out.zst` for `exspec`. Within each folder, the plain file has
-priority. Keep the active [run parameters](#inputtoml) in the plain file `input.toml`.
+priority. Keep the active [run-time parameters](#inputtoml) in the plain file `input.toml`.
 
 | File | Necessary | Content |
 | --- | --- | --- |
@@ -360,8 +360,9 @@ both cells, and the output files give the model cells of the file. With
 [GRID_TYPE_OVERRIDE](options.md#grid_type_override), each Cartesian cell with z < 0 takes the model cell of its mirror
 position.
 
-A version of `sn3d` without this key gives a warning for the unknown key and stops at the edge rules above, because
-it needs a z axis from -`vmax` and a polar axis to pi. Format version 1 has no mirror symmetry.
+A version of `sn3d` that does not know the key `mirror_plane` gives a warning for that key. That version then stops at
+the edge rules above, because it needs a z axis from -`vmax` and a polar axis to pi. Format version 1 has no mirror
+symmetry.
 
 ### The element mass fractions
 
