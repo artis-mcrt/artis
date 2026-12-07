@@ -71,8 +71,8 @@ void do_nonthermal_predeposit(Packet& pkt, const int nts, const double ts_end) {
     // absorption happens
     pkt.type = deposit_type;
   } else if constexpr (PARTICLE_THERMALISATION_SCHEME == ParticleThermalisationScheme::BARNES) {
-    const double E_kin = grid::get_ejecta_kinetic_energy();
-    const double m_ej = grid::get_ejecta_mass();
+    const double E_kin = grid::ejecta_kinetic_energy;
+    const double m_ej = grid::ejecta_mass;
     const double v_ej = std::sqrt(E_kin * 2 / m_ej);
 
     const double prefactor = (pkt.type == TYPE_NONTHERMAL_PREDEPOSIT_ALPHA) ? 7.74 : 7.4;

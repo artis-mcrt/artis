@@ -83,8 +83,10 @@ The {term}`LTE` timesteps and the grey cells:
 At the start of a new simulation, `sn3d` writes the rank count and the standard comments to `input.txt`.
 It saves a copy in `input-newrun.txt`. At each restart point, it updates only `input.txt`.
 
-If the model folder has no plain `input.txt`, both programs look for a plain `input-newrun.txt` first.
-If they find it, they restore it to `input.txt`, even when `input.txt.zst` holds newer parameters.
+If the search for `input.txt` and `input.txt.zst` finds neither file, both programs look for a plain
+`input-newrun.txt` in the model folder. If they find it, they restore it to `input.txt`. The search covers the same
+folders as for the other input files, so they also find `data/input.txt.zst`.
+A plain `input.txt` takes priority over `input.txt.zst`.
 The [input check](running.md#check-the-input-before-a-job) reads the same parameters without restoring the file.
 
 ## model.txt
@@ -141,7 +143,8 @@ The lines before the cells:
   less than the speed of light.
 - The corners of a 2D or a 3D grid move faster than `vmax`. The corner velocity is `vmax` times the square root of 2
   for a cylindrical grid, and `vmax` times the square root of 3 for a Cartesian grid. `sn3d` stops if that velocity
-  is not less than the speed of light, unless the run has `FORCE_SPHERICAL_ESCAPE_SURFACE`.
+  is not less than the speed of light, unless the run has `FORCE_SPHERICAL_ESCAPE_SURFACE`. With that option, `sn3d`
+  stops if a propagation cell that keeps its matter has a corner at the speed of light or faster.
 - The number of cells of a 3D model must be a cube number, because the grid has the same number of cells on each axis.
 - The header line names the columns. It is optional. The columns of the cell id, the 1D velocity, and the density
   must have the names and the column positions of the layouts above. The column `velocity_outer` is a second name for
@@ -266,6 +269,10 @@ The header:
   is a cone with the cosine of the edge. A cell at the z axis with this minimum width has its cone 1.4e-4 rad from
   the axis. Nearer to the axis, a cosine does not give the position of the cone to the position tolerance of a cell
   boundary.
+- If a 3D spherical model has two or more cells in phi, each of them must be narrower than 3 pi / 2 by more than
+  1e-8 rad. `sn3d` stops for a wider cell, because a packet near the z axis can change cell without end. Divide
+  such a cell into two or more cells in phi. This limit does not apply to a model with one cell in phi. It also does not
+  apply if [GRID_TYPE_OVERRIDE](options.md#grid_type_override) is `GridType::CARTESIAN3D`.
 - Write each edge with sufficient digits to give the same number again, i.e. a maximum of 17 significant digits.
 - theta is the angle from the +z axis. phi is the angle atan2(y, x) in the range from 0 to 2 pi. Thus
   x = r sin(theta) cos(phi), y = r sin(theta) sin(phi), and z = r cos(theta). A cell holds its lower edge of

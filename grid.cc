@@ -202,6 +202,20 @@ void allocate_nonemptymodelcells() {
         modelgrid_input[mgi].initial_radial_pos_squared_sum += get_cellradialposmeansquared(cellindex);
       }
       assert_always(get_rho_tmin(mgi) > 0);
+      if constexpr (FORCE_SPHERICAL_ESCAPE_SURFACE) {
+        // The Lorentz factor has no value at a position that moves at CLIGHT or faster. A packet cannot leave a
+        // cell that holds the point with the velocity CLIGHT_PROP times the packet direction.
+        const double fastest_corner_speed = get_cell_r_outer(cellindex, get_propgridtype()) / globals::tmin;
+        const double speed_limit = std::min(CLIGHT, CLIGHT_PROP);
+        if (fastest_corner_speed >= speed_limit) {
+          fatal_crash(
+              "propagation cell {} holds matter, and its fastest corner moves at {:.3f}c. The corner speed of such a "
+              "cell must be below {:.3f}c, so the grid is too coarse. Use more propagation cells per axis or a "
+              "smaller vmax. The cell counts come from {}.",
+              cellindex, fastest_corner_speed / CLIGHT, speed_limit / CLIGHT,
+              get_modelgridtype() == get_propgridtype() ? "model.txt" : "CUBOID_NCOORDGRID_X/Y/Z in artisoptions.h");
+        }
+      }
       // with direct mapping, a non-empty model cell has one propagation cell, or two with a mirror plane
       assert_always(get_modelgridtype() != get_propgridtype() ||
                     modelgrid_numpropcells[mgi] <= (model_mirror_z ? 2 : 1));
@@ -404,7 +418,7 @@ void map_sphericalmodelto3dgrid() {
         (get_cellcoordmin(cellindex, 1) + get_cellcoordmax(cellindex, 1)) / 2,
         (get_cellcoordmin(cellindex, 2) + get_cellcoordmax(cellindex, 2)) / 2,
     };
-    const int mgi = get_spherical_model_cellindex_tmin(pos_mid);
+    const int mgi = get_spherical_model_mgi_from_pos_tmin(pos_mid);
     // the corner cells outside the outermost shell are empty, and so is a cell of a model cell with zero density
     set_propcell_modelgridindex(cellindex, (mgi >= 0 && modelgrid_input[mgi].rhoinit > 0) ? mgi : -1);
   }
@@ -825,12 +839,6 @@ auto get_rho_tmin(const int modelgridindex) -> float { return modelgrid_input[mo
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_modelcell_mean_radial_pos_tmin(const int modelgridindex) -> double {
   const int assoc_cells = get_numpropcells(modelgridindex);
   return modelgrid_input[modelgridindex].initial_radial_pos_sum / assoc_cells;
-}
-
-// volume averaged mean of the squared radius [cm^2] of a model cell at tmin
-[[gnu::pure]] [[nodiscard]] auto get_modelcell_mean_radial_pos_squared_tmin(const int modelgridindex) -> double {
-  const int assoc_cells = get_numpropcells(modelgridindex);
-  return modelgrid_input[modelgridindex].initial_radial_pos_squared_sum / assoc_cells;
 }
 
 // mass fraction of an element (all isotopes combined)
@@ -1351,10 +1359,20 @@ void init_grid() {
     assign_initial_temperatures();
   }
 
-  // this call also fills the cached value before the packet propagation threads read it
-  const double mtot_mapped = get_ejecta_mass();
-  printlnlog("Total grid-mapped mass: {:9.3e} [Msun] ({:.1f}% of input mass)", mtot_mapped / MSUN,
-             mtot_mapped / mtot_input * 100.);
+  ejecta_mass = 0.;
+  ejecta_kinetic_energy = 0.;
+  for (int nonemptymgi = 0; nonemptymgi < get_nonempty_npts_model(); nonemptymgi++) {
+    const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
+    const double mass_of_cell = get_rho_tmin(mgi) * get_modelcell_assocvolume_tmin(mgi);
+    ejecta_mass += mass_of_cell;
+    // the volume averaged mean of r^2 gives the exact kinetic energy of a uniform-density cell.
+    // The square of the mean radius underestimates it.
+    const double mean_radial_pos_squared_tmin =
+        modelgrid_input[mgi].initial_radial_pos_squared_sum / get_numpropcells(mgi);
+    ejecta_kinetic_energy += 0.5 * mass_of_cell * mean_radial_pos_squared_tmin / pow2(globals::tmin);
+  }
+  printlnlog("Total grid-mapped mass: {:9.3e} [Msun] ({:.1f}% of input mass)", ejecta_mass / MSUN,
+             ejecta_mass / mtot_input * 100.);
 
   MPI_Barrier_allranks();
 

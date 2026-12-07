@@ -67,7 +67,8 @@ constexpr int CUBOID_NCOORDGRID_Z;
 
 // On a 2D cylindrical or a 3D Cartesian grid, empty every propagation cell with a centre outside the sphere of
 // radius vmax * tmin. A packet that enters a cell with an inner corner outside the sphere escapes at once. A
-// spherical grid of each type ends at that sphere, thus the option has no effect on it.
+// spherical grid of each type ends at that sphere, thus the option has no effect on it. sn3d stops if a propagation
+// cell that keeps its matter has a corner that moves at the speed of light or faster.
 constexpr bool FORCE_SPHERICAL_ESCAPE_SURFACE;
 
 // Convert a mass fraction to a number density with the mean atomic mass of the nuclear composition of the cell,
@@ -128,10 +129,10 @@ constexpr int ION_NLEVELS_EXCITED_NLTE(int element_z, int ionstage);
 constexpr int NLEVELS_ADD_MISSING_COLLISIONAL_TRANSITIONS(int element_z, int ionstage);
 
 // Use the radiation temperature T_J instead of T_e in the Boltzmann factor of the excitation, also for the
-// sublevels of a superlevel. With false, the T_e finder also recomputes the photoionisation rates of the ground
-// continua of the elements without NLTE levels when T_e moves by more than 10 percent.
-// With COLLISIONAL_HEATING_FROM_LEVELPOPS, the value also selects the collisional heating of the ions with Boltzmann
-// populations (see that option).
+// sublevels of a superlevel. With false, the T_e finder also calculates the ionisation rates of the ground
+// continua of the elements without NLTE levels again at each trial T_e. An element with FORCE_SAHA_ION_BALANCE
+// gets no such rate, because the Saha balance does not use it.
+// COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS needs the value false.
 constexpr bool LTEPOP_EXCITATION_USE_TJ;
 
 // Force the Saha ionisation balance of an element. The NLTE solver replaces the ground level row of each ion
@@ -266,13 +267,21 @@ constexpr bool ENABLE_CHARGE_TRANSFER_REACTIONS;
 // element fell back to LTE. With this option, the non-thermal excitation energy of such an element therefore goes
 // to the heating, and its packets become k-packets.
 //
-// Level populations that are Boltzmann at T_e make the sum equal to the collisional excitation cooling. With
-// LTEPOP_EXCITATION_USE_TJ false, two groups of ions have such populations. The first group is the ions without NLTE
-// levels. The second group is the ions of an element whose last NLTE solve in the cell fell back to LTE. For each
-// line of these ions, the term of the sum is therefore the energy flow of a two-level macro atom:
+// Level populations that are Boltzmann at T_e make the sum equal to the collisional excitation cooling. The lines
+// of an ion with such populations therefore have no net cooling.
+// COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS selects a different term for these ions.
+constexpr bool COLLISIONAL_HEATING_FROM_LEVELPOPS;
+
+// Give each line of an ion with Boltzmann level populations at T_e the heat of a two-level macro atom. The option
+// needs COLLISIONAL_HEATING_FROM_LEVELPOPS true, LTEPOP_EXCITATION_USE_TJ false, and no value of
+// RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY. With a value of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY, the
+// packets use no macro atom for the lines.
+//
+// Two groups of ions have such populations. The first group is the ions without NLTE levels. The second group is
+// the ions of an element whose last NLTE solve in the cell fell back to LTE. For each line of these ions, the term
+// of the collisional heating is the energy flow of a two-level macro atom:
 // [n_l C_lu + (n_l B_lu - n_u B_ul) beta J_nu] dE C_ul / (beta A_ul + C_ul).
-// With RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY, the packets use no macro atom for the lines, so all ions keep the
-// sum.
+// With false, the term is n_u C_ul dE, so the lines of these ions have no net cooling.
 //
 // The first factor is the rate of the excitations of the upper level by collisions and by the net absorption of
 // radiation. C_ul / (beta A_ul + C_ul) is the probability of a collisional de-excitation. The populations are the
@@ -288,7 +297,7 @@ constexpr bool ENABLE_CHARGE_TRANSFER_REACTIONS;
 // - beta: the Sobolev escape probability of Kromer & Sim (2009), MNRAS, 398, 1809-1826,
 //   doi:10.1111/j.1365-2966.2009.15256.x;
 // - J_nu: the mean intensity of the radiation field model of the cell.
-constexpr bool COLLISIONAL_HEATING_FROM_LEVELPOPS;
+constexpr bool COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS;
 
 // The bound-free cooling coefficient of each (level, target) continuum is per population of the target level of
 // the upper ion, like the spontaneous recombination coefficient alpha_sp. True multiplies it by the population
@@ -483,7 +492,8 @@ constexpr bool DIPOLE;
 constexpr bool POL_ON;
 
 // Use the full relativistic Doppler factor instead of the first-order 1 - n.v/c. The line resonance distance
-// and the walk over the binned opacities then use a linear interpolation of the frequency along the path.
+// and the walk over the binned opacities then use a linear interpolation of the frequency along the path. The
+// aberration of a direction and the solid-angle factor of a virtual packet are exact for both values.
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT;
 
 // Select how sn3d samples the frequency of a free-bound photon. The distribution is the energy-weighted

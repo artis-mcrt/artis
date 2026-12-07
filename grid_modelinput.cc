@@ -541,7 +541,8 @@ auto read_model_columns(ModelFileReader& fmodel) -> std::tuple<std::vector<std::
 // exact angle. Each cell of cos(theta) and each cell of phi must also be wider than this number. The first polar edge
 // away from the z axis is then more than 1.4e-4 rad from the axis. Near the axis, a cosine gives the position of its
 // cone to approximately 1.1e-16 / theta of the radius, and the position tolerance of a cell boundary is 1e-12 of the
-// radius.
+// radius. In a model with two or more cells in phi, each cell must also be narrower than 3 pi / 2 by more than this
+// number.
 constexpr double model_angle_edge_tolerance = 1e-8;
 
 // the largest difference of a cylindrical or a Cartesian cell edge from its place on a grid with cells of equal width,
@@ -805,6 +806,21 @@ auto read_model_keyword_header(ModelFileReader& fmodel) -> GridType {
       if (detected_model_type == GridType::SPHERICAL3D) {
         model_phi_edges = get_numbers_of_key("phi_edges_radians");
         require_valid_edges(model_phi_edges, "phi_edges_radians", 0., 2 * PI, model_angle_edge_tolerance);
+        // Near the z axis, a packet can go around all cells in phi without end if one cell is 3 pi / 2 or wider
+        // (see get_first_angular_boundary_crossing)
+        const auto propagation_grid_type = GRID_TYPE_OVERRIDE.value_or(detected_model_type);
+        if (propagation_grid_type == GridType::SPHERICAL3D && model_phi_edges.size() > 2) {
+          constexpr double max_phi_cell_width = (1.5 * PI) - model_angle_edge_tolerance;
+          for (auto i = 1Z; i < std::ssize(model_phi_edges); i++) {
+            if (!(model_phi_edges[i] - model_phi_edges[i - 1] < max_phi_cell_width)) {
+              fatal_crash(
+                  "model.txt: the values {:.17g} and {:.17g} of phi_edges_radians are the edges of a cell that is too "
+                  "wide. In a model with two or more cells in phi, each cell must be narrower than 3 pi / 2 by more "
+                  "than {:g} rad. Divide this cell into two or more cells in phi",
+                  model_phi_edges[i - 1], model_phi_edges[i], model_angle_edge_tolerance);
+            }
+          }
+        }
       } else {
         model_phi_edges = {0., 2 * PI};
       }
@@ -1529,8 +1545,9 @@ void read_ejecta_model() {
   printlnlog("npts_model: {}", get_npts_model());
   globals::rmax = globals::vmax * globals::tmin;
   printlnlog("vmax {:g} [cm/s] ({:.2f}c)", globals::vmax, globals::vmax / CLIGHT);
-  if (!(globals::vmax < CLIGHT)) {
-    fatal_crash("model.txt gives vmax = {:g} cm/s, but vmax must be below the speed of light", globals::vmax);
+  if (!(globals::vmax < std::min(CLIGHT, CLIGHT_PROP))) {
+    fatal_crash("model.txt gives vmax = {:g} cm/s, but vmax must be below {:.3f}c", globals::vmax,
+                std::min(CLIGHT, CLIGHT_PROP) / CLIGHT);
   }
   printlnlog("tmin {:g} [s] = {:.2f} [d]", globals::tmin, globals::tmin / DAY);
   printlnlog("rmax {:g} [cm] (at t=tmin)", globals::rmax);

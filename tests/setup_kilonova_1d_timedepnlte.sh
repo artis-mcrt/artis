@@ -24,7 +24,7 @@ rsync --ignore-times -av ../kilonova_1d_timedepnlte_inputfiles/ ./
 
 ln -s ../../ artis
 
-cp artis/artisoptions_kilonova_nlte.h artisoptions.h
+copypreset artisoptions_kilonova_nlte.h
 
 # Scale the model to a typical kilonova: ten times the mass and one third of the velocity of the
 # kilonova_1d model, which gives 0.044 Msun below 0.16 c. The shape of the density profile does not
@@ -56,6 +56,8 @@ setoption ION_NLEVELS_EXCITED_NLTE '{ return (element_z == 58) ? 0 : 20; }'
 setoption FORCE_SAHA_ION_BALANCE '{ return false; }'
 
 setoption NLEVELS_ADD_MISSING_COLLISIONAL_TRANSITIONS '{ return 10; }'
+
+setoption COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS 'true'
 
 setoption MINTEMP '500.'
 setoption MAXTEMP '100000.'

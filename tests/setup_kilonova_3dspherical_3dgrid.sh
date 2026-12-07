@@ -22,7 +22,7 @@ rsync -av --ignore-times ../kilonova_3dspherical_3dgrid_inputfiles/ ./
 
 ln -s ../../ artis
 
-cp artis/artisoptions_kilonova_lte.h artisoptions.h
+copypreset artisoptions_kilonova_lte.h
 
 setoption NUM_PACKETS '3.2e5'
 

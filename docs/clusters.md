@@ -18,15 +18,15 @@ results of a paper, use one tag for all the model folders. A tag names one fixed
 same code, also after a later change of `release`. [Make the model folder](#make-the-model-folder) gives the
 commands that select a tag.
 
-The log of rank 0 of each job starts with the git version of the build. Record the version of each job with the
-results:
+The log of rank 0 of each job starts with the git version of the build. Record the version and the preset of each job
+with the results:
 
 ```sh
-grep -E -m 2 'git (version|status):' job_from_ts*/output_0-0.txt
+grep -E 'git (version|status):|preset( edits)?:' job_from_ts*/output_0-0.txt
 ```
 
 A version that ends with `-dirty`, or a `git status` line that names files, says that the clone had changes outside
-the commits of git.
+the commits of git. The log lines with the label `uncommitted preset edits` give each changed line of the preset.
 
 ## Make the model folder
 
@@ -133,8 +133,8 @@ The job script holds the other values, e.g. the rank count and the wall time. On
 values. Each model folder has its own clone, so an edit of these scripts changes only the values of that model folder.
 The `git status` line of the log then names the changed script.
 
-A new simulation keeps the default Slurm output file, `slurm-<job ID>.out`. Keep a custom submission script such as
-`submit.slurm` in a subfolder. Put a custom output file such as `job.out` outside the model folder.
+A new simulation keeps the default Slurm output file, `slurm-<job ID>.out`, and a custom submission script such as
+`submit.slurm`. Put a custom output file such as `job.out` outside the model folder.
 See [which files a new simulation removes](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).
 
 ## What the job scripts do

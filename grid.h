@@ -13,7 +13,6 @@
 
 #include "artisoptions.h"
 #include "constants.h"
-#include "globals.h"
 #include "mpi_logging.h"
 #include "packet.h"
 #include "random.h"
@@ -35,7 +34,8 @@ enum class BoundaryType : std::uint8_t { LOWER, UPPER };
 //   R(d) = R_0 * (t_0 + d / packet_speed) / t_0, with R_0 = shell_radius_at_tstart and t_0 = tstart.
 // For an UPPER boundary, the result is the distance to the point where the packet leaves the shell from inside. For
 // a LOWER boundary, the result is the distance to the point where the shell overtakes a packet outside the shell.
-// The function returns -1 if no such crossing lies ahead of the packet.
+// The result is 0 for a packet that is at or past the shell and leaves its cell. The function returns -1 if no
+// crossing lies ahead of the packet.
 template <BoundaryType boundarytype, size_t VECDIM>
 [[gnu::pure]] [[nodiscard]] constexpr auto expanding_shell_intersection(const std::array<double, VECDIM>& pos,
                                                                         const std::array<double, VECDIM>& dir,
@@ -57,16 +57,24 @@ template <BoundaryType boundarytype, size_t VECDIM>
 
   const double discriminant = pow2(b) - (4 * a * c);
 
-  if (discriminant < 0) {
-    // The path of the packet does not meet the shell. This occurs only for a packet that passes outside an inner shell.
-    assert_testmodeonly(boundarytype == BoundaryType::LOWER);
-    assert_testmodeonly(shell_radius_at_tstart < vec_len(pos));
-    return -1.;
+  // Rounding can put a packet at the shell on the other side of it. Only a, b, and c decide about the crossing, because
+  // a second test with a different rounding error can disagree with them.
+  if constexpr (boundarytype == BoundaryType::UPPER) {
+    // The packet is at or outside the shell, and its path does not go into the shell again.
+    if (a > 0. && c >= 0. && (b > 0. || discriminant <= 0.)) {
+      return 0.;
+    }
+  } else if (c <= 0.) {
+    // The packet is at or inside the shell, and its path goes into the shell if b <= 0. A packet that is faster than
+    // the shell (a > 0) goes to the relative depth b^2 / (8 * a * R_0^2) and then out again. If that depth is only a
+    // rounding error of about 1e-15, the packet stays in its cell. A packet at the shell speed or slower stays inside.
+    return (b <= 0. && pow2(b) > 1e-14 * a * pow2(shell_radius_at_tstart)) ? 0. : -1.;
   }
 
-  if (discriminant == 0) {
-    // The path of the packet touches the shell at one point and does not cross it, so the packet stays in its cell.
-    assert_testmodeonly(shell_radius_at_tstart <= vec_len(pos));
+  if (discriminant <= 0) {
+    // The path of the packet stays on one side of the shell. It passes outside an inner shell, or it stays inside an
+    // outer shell that is at least as fast as the packet.
+    assert_testmodeonly(boundarytype == BoundaryType::LOWER ? shell_radius_at_tstart <= vec_len(pos) : a <= 0.);
     return -1.;
   }
 
@@ -258,7 +266,6 @@ void do_MPI_Bcast_nlte_solution_ranges(ptrdiff_t nstart_nonempty, ptrdiff_t ndo_
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_nnetot(int nonemptymgi) -> float;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_ffegrp(int modelgridindex) -> float;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_modelcell_mean_radial_pos_tmin(int modelgridindex) -> double;
-[[gnu::pure]] [[nodiscard]] auto get_modelcell_mean_radial_pos_squared_tmin(int modelgridindex) -> double;
 void set_elem_massfrac(std::ptrdiff_t nonemptymgi, int element, float newmassfrac);
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_elem_numberdens(std::ptrdiff_t nonemptymgi, int element) -> double;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_initenergyq(int modelgridindex) -> double;
@@ -299,6 +306,9 @@ void read_ejecta_model();
 // have its value. A 2D spherical grid ignores phi_edges. The unit tests of the cell geometry use this function.
 void setup_spherical_grid_from_edges(GridType spherical_grid_type, std::span<const double> vel_r_edges,
                                      std::span<const double> costheta_edges, std::span<const double> phi_edges);
+// Set up a 2D cylindrical propagation grid with uniform cells up to the speed vmax [cm/s], with no model.txt.
+// globals::tmin must have its value. The unit tests of the cell geometry use this function.
+void setup_cylindrical_grid(int num_rcyl_cells, int num_z_cells, double vmax);
 void write_grid_restart_data(int timestep);
 // init_grid() sets up the rank ranges of the grid update and the output files
 [[nodiscard]] auto get_nstart(int rank) -> int;
@@ -342,39 +352,11 @@ inline void change_cell_or_escape(Packet& pkt, const int next_cellindex, const b
   }
 }
 
-inline auto get_ejecta_kinetic_energy() {
-  // Fixed by the cell masses and velocities at tmin, so compute once and cache. The Barnes thermalisation of
-  // the particles and of the gamma packets reads it once per packet, after the grid setup.
-  static const double E_kin = [] {
-    double e_kin = 0.;
-    for (int nonemptymgi = 0; nonemptymgi < get_nonempty_npts_model(); nonemptymgi++) {
-      const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
-      const double M_cell = get_rho_tmin(mgi) * grid::get_modelcell_assocvolume_tmin(mgi);
-      // the volume averaged mean of r^2 gives the exact kinetic energy of a uniform-density cell.
-      // The square of the mean radius underestimates it.
-      e_kin += 0.5 * M_cell * get_modelcell_mean_radial_pos_squared_tmin(mgi) / pow2(globals::tmin);
-    }
-    return e_kin;
-  }();
-
-  return E_kin;
-}
-
-// The grid-mapped mass [g] of the ejecta: the sum over the nonempty cells, consistent with
-// get_ejecta_kinetic_energy(). The staircase mapping and the FORCE_SPHERICAL_ESCAPE_SURFACE
-// blanking make this differ from mtot_input, the analytic mass of the input model.
-inline auto get_ejecta_mass() {
-  static const double M_ejecta = [] {
-    double mtot = 0.;
-    for (int nonemptymgi = 0; nonemptymgi < get_nonempty_npts_model(); nonemptymgi++) {
-      const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
-      mtot += get_rho_tmin(mgi) * grid::get_modelcell_assocvolume_tmin(mgi);
-    }
-    return mtot;
-  }();
-
-  return M_ejecta;
-}
+// The kinetic energy [erg] and the grid-mapped mass [g] of the ejecta: sums over the nonempty cells at tmin, which
+// init_grid() calculates. The staircase mapping and the FORCE_SPHERICAL_ESCAPE_SURFACE blanking make the mass
+// differ from mtot_input, the analytic mass of the input model.
+inline double ejecta_kinetic_energy{0.};
+inline double ejecta_mass{0.};
 
 }  // namespace grid
 

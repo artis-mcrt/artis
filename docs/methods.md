@@ -317,11 +317,13 @@ per unit volume and time. $C_{ul}$ and $C_{lu}$ are the collisional rates per at
 transition. For Boltzmann populations at $T_e$, this heating exactly cancels the collisional excitation cooling
 $n_l C_{lu}\Delta E$.
 
-The code uses a two-level macro atom for the heating of a line when all three conditions hold.
-
-- [LTEPOP_EXCITATION_USE_TJ](options.md#ltepop_excitation_use_tj) is false, so Boltzmann excitation uses $T_e$.
-- [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](options.md#rpkt_boundbound_thermalisation_probability) has no value.
-- The ion has no excited NLTE levels, or its element fell back to {term}`LTE` in the last NLTE solve of the cell.
+With
+[COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](options.md#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops),
+the code uses a two-level macro atom for the heating of a line of some ions. These ions have no excited NLTE levels,
+or their element fell back to {term}`LTE` in the last NLTE solve of the cell. The option needs
+[LTEPOP_EXCITATION_USE_TJ](options.md#ltepop_excitation_use_tj) false, so that Boltzmann excitation uses $T_e$. It
+also needs [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](options.md#rpkt_boundbound_thermalisation_probability) with
+no value.
 
 The two-level macro atom gives the heating rate
 
@@ -364,6 +366,7 @@ and logs a warning. It then applies the limit on the temperature change in one i
 See [warnings about the temperature limits](troubleshooting.md#warnings-of-the-temperature-limits).
 
 - Options: [COLLISIONAL_HEATING_FROM_LEVELPOPS](options.md#collisional_heating_from_levelpops),
+  [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](options.md#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops),
   [BFCOOLING_USELEVELPOPNOTIONPOP](options.md#bfcooling_uselevelpopnotionpop),
   [USE_ION_BFHEATING_ESTIMATORS](options.md#use_ion_bfheating_estimators), and
   [WRITE_ION_HEATING_COOLING_RATES](options.md#write_ion_heating_cooling_rates).
@@ -613,9 +616,12 @@ the event sends the packet in the observer direction:
   `3 / (16 pi) * (1 + mu^2 + (mu^2 - 1) * q)`. `mu` is the cosine of the scattering angle, and `q` is the Stokes
   parameter Q/I of the packet in the scattering plane.
 
-The code divides `pn` by the square of the Doppler factor `nu_cmf / nu_rf` of the observer direction. That factor
-transforms the solid angle from the comoving frame to the rest frame. The sum of the virtual packets gives the
-spectrum of each direction with less noise than the real packets give.
+The code multiplies `pn` by `(1 - v^2/c^2) / (1 - n.v/c)^2`. `n` is the observer direction, and `v` is the
+velocity of the matter at the event. That factor transforms the solid angle from the comoving frame to the rest
+frame. The code uses it for both values of
+[USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift), because a real packet always gets the
+exact aberration of its direction. The sum of the virtual packets gives the spectrum of each direction with less
+noise than the real packets give.
 
 - Options: [POL_ON](options.md#pol_on), [VPKT_ON](options.md#vpkt_on), and
   [VPKT_WRITE_CONTRIBS](options.md#vpkt_write_contribs).

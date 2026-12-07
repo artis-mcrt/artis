@@ -12,6 +12,10 @@
 #include <type_traits>
 #include <vector>
 
+#ifndef GPU_ON
+#include <random>
+#endif
+
 #include "artisoptions.h"
 #include "constants.h"
 
@@ -202,11 +206,14 @@ struct Packet {
 constexpr DEVICE_FUNC auto get_rngstate(Packet& packet) -> rngstate_type& { return packet.rngstate; }
 #else
 inline auto get_rngstate() -> rngstate_type& {
-  // Every thread lazily seeds its own generator from a random source, so that OpenMP/stdpar worker
-  // threads (which never run the seeding code in read_parameterfile) do not all share the identical
-  // default-seeded sequence. The main thread is re-seeded deterministically in read_parameterfile(), and a
-  // resumed job restores its state in read_packet_restart_file(), to keep single-threaded runs reproducible.
-  thread_local rngstate_type rng{static_cast<std::uint32_t>(get_rng_random_seed())};
+  // Each thread gets a generator state from 64 random bits. read_parameterfile() and read_packet_restart_file() then
+  // set the state of the main thread.
+  thread_local rngstate_type rng = [] {
+    std::random_device random_device;
+    rngstate_type rngstate;
+    rngstate.seed64((std::uint64_t{random_device()} << 32U) | random_device());
+    return rngstate;
+  }();
   return rng;
 }
 

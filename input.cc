@@ -2111,12 +2111,14 @@ void setup_nlte_levels() {
   printlnlog("[info] Total NLTE levels: {}, of which {} are superlevels", globals::total_nlte_levels, n_super_levels);
 }
 
-// The name of the file with the input parameters. This is input-newrun.txt if the model folder has that file and no
-// input.txt, e.g. after a cleanup of the model folder.
+// The name of the file with the input parameters. This is input-newrun.txt if the model folder has that file and
+// istream_required() cannot find input.txt, e.g. after a cleanup of the model folder. inputfile_exists() searches the
+// same folders and the same plain and compressed forms as istream_required(), e.g. data/input.txt.zst. Otherwise an
+// input.txt that only the reader finds starts a new simulation, which removes the files of the previous simulation.
 auto get_parameterfile_name() -> std::string_view {
   const std::filesystem::path modelfolder{globals::path_to_modelfolder};
   const bool use_newrun_copy =
-      !std::filesystem::exists(modelfolder / "input.txt") && std::filesystem::exists(modelfolder / "input-newrun.txt");
+      !inputfile_exists("input.txt") && std::filesystem::exists(modelfolder / "input-newrun.txt");
   return use_newrun_copy ? "input-newrun.txt" : "input.txt";
 }
 
@@ -2214,7 +2216,18 @@ void read_parameterfile(std::span<Packet> packets) {
     // This runs on the main thread only; OpenMP/stdpar worker threads get their own randomly-seeded
     // thread_local generators on first use (see get_rngstate()), so multi-threaded runs are not
     // reproducible (they also accumulate to shared memory in a non-deterministic order)
-    const auto rngseed = pre_zseed + static_cast<std::int64_t>(13 * globals::my_rank * get_max_threads());
+    const auto rank_seed_step = std::int64_t{13} * get_max_threads();
+    const auto seed_with_distinct_rank_rngstates =
+        get_seed_with_distinct_rank_rngstates(pre_zseed, rank_seed_step, globals::nprocs);
+    if (!seed_with_distinct_rank_rngstates.has_value()) {
+      printlnlog(
+          "[warning] the search found no seed that gives each rank a different generator state. sn3d keeps the seed {}",
+          pre_zseed);
+    } else if (*seed_with_distinct_rank_rngstates != pre_zseed) {
+      printlnlog("the seed {} gives two ranks the same generator state, so sn3d uses the seed {}", pre_zseed,
+                 *seed_with_distinct_rank_rngstates);
+    }
+    const auto rngseed = seed_with_distinct_rank_rngstates.value_or(pre_zseed) + (rank_seed_step * globals::my_rank);
     // the generator takes a 32-bit seed, so a larger seed stops the run instead of a silent truncation
     if (!std::in_range<std::uint32_t>(rngseed)) {
       fatal_crash(
