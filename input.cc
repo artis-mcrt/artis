@@ -209,7 +209,8 @@ auto read_input_parameters(const std::string_view filename) -> InputParameters {
   auto file = istream_required(filename);
   std::string line;
   for (int line_number = 1; std::getline(file, line); line_number++) {
-    if (line.ends_with('\r')) {
+    const bool line_ended_with_line_feed = !file.eof();
+    if (line_ended_with_line_feed && line.ends_with('\r')) {
       line.pop_back();
     }
     for (const char character : line) {
@@ -2285,7 +2286,8 @@ void read_parameterfile(std::span<Packet> packets) {
     // This runs on the main thread only; OpenMP/stdpar worker threads get their own randomly-seeded
     // thread_local generators on first use (see get_rngstate()), so multi-threaded runs are not
     // reproducible (they also accumulate to shared memory in a non-deterministic order)
-    const auto rank_seed_offset = std::int64_t{13} * globals::my_rank * get_max_threads();
+    const auto rank_seed_step = std::int64_t{13} * get_max_threads();
+    const auto rank_seed_offset = rank_seed_step * globals::my_rank;
     // the generator takes a 32-bit seed, so a larger seed stops the run instead of a silent truncation. The first test
     // keeps the sum inside the range of its type
     if (!std::in_range<std::uint32_t>(random_seed) || !std::in_range<std::uint32_t>(random_seed + rank_seed_offset)) {
@@ -2294,7 +2296,17 @@ void read_parameterfile(std::span<Packet> packets) {
           "smaller seed",
           random_seed, filename, rank_seed_offset, globals::my_rank);
     }
-    const auto rngseed = random_seed + rank_seed_offset;
+    const auto seed_with_distinct_rank_rngstates =
+        get_seed_with_distinct_rank_rngstates(random_seed, rank_seed_step, globals::nprocs);
+    if (!seed_with_distinct_rank_rngstates.has_value()) {
+      printlnlog(
+          "[warning] the search found no seed that gives each rank a different generator state. sn3d keeps the seed {}",
+          random_seed);
+    } else if (*seed_with_distinct_rank_rngstates != random_seed) {
+      printlnlog("the seed {} gives two ranks the same generator state, so sn3d uses the seed {}", random_seed,
+                 *seed_with_distinct_rank_rngstates);
+    }
+    const auto rngseed = seed_with_distinct_rank_rngstates.value_or(random_seed) + rank_seed_offset;
     get_rngstate().seed(static_cast<std::uint32_t>(rngseed));
     for (int n = 0; n < 100; n++) {
       rng_uniform(get_rngstate());

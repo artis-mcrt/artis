@@ -404,7 +404,7 @@ void map_sphericalmodelto3dgrid() {
         (get_cellcoordmin(cellindex, 1) + get_cellcoordmax(cellindex, 1)) / 2,
         (get_cellcoordmin(cellindex, 2) + get_cellcoordmax(cellindex, 2)) / 2,
     };
-    const int mgi = get_spherical_model_cellindex_tmin(pos_mid);
+    const int mgi = get_spherical_model_mgi_from_pos_tmin(pos_mid);
     // the corner cells outside the outermost shell are empty, and so is a cell of a model cell with zero density
     set_propcell_modelgridindex(cellindex, (mgi >= 0 && modelgrid_input[mgi].rhoinit > 0) ? mgi : -1);
   }
