@@ -248,13 +248,13 @@ error status. To run only one step, give its name as the second argument.
   `sn3d -c`, in folders outside the model folder. `tests/runtest.sh` uses the
   1D model and the 2D model of the folder `formatcheck_models` in
   `tests/<testname>_inputfiles/` by their file names. From them, it makes
-  damaged copies, mirrored models, and a full model for each mirrored model.
-  `sn3d` must read each model except the damaged copies, and it must log the
-  same masses for a mirrored model and its full model. It must stop with the
-  correct message for each damaged copy, and for the 2D model next to a
-  `Ye.txt` or an `abundances.txt`. Only `classicmode_3d_formatversion2` has
-  the folder `formatcheck_models`, so the step checks nothing for each other
-  test.
+  damaged copies, mirrored models, and a full model for each of two mirrored
+  models. `sn3d` must read each model except the damaged copies, and it must
+  log the same masses for a mirrored model and its full model. It must stop
+  with the correct message for each damaged copy, and for the 2D model next
+  to a `Ye.txt` or an `abundances.txt`. Only `classicmode_3d_formatversion2`
+  has the folder `formatcheck_models`, so the step checks nothing for each
+  other test.
 - `job0` removes `input.txt` and starts a new simulation. `sn3d` then restores
   `input.txt` from `input-newrun.txt`. After a run, `input.txt` holds the
   values that continue that run.
