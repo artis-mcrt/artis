@@ -244,7 +244,8 @@ from timestep 8 to the end, and cell 2 from timestep 5. The logs of their ranks 
 These two cells hold mostly silicon and sulphur, and the dataset of this example has no atomic data for these
 elements. The thermal balance of these cells thus has the cooling of iron, cobalt, and nickel only. The results of
 these two cells are not physical. Cell 0 holds the nickel, and at 220 days it gets 95% of the deposited energy of the
-model.
+model. The [input check](running.md#check-the-input-before-a-job) gives the mass of each element without atomic data
+and names these two cells before the run.
 
 ## 9. Plot the spectrum
 
@@ -263,7 +264,7 @@ Fe III gives the strongest feature, near 4700 Angstroms. Without `--emissionabso
 spectrum.
 
 The row `arrival times` of `artistools check` gives the times that have light from the whole model. For this run,
-they are 177.04 to 232.07 days, although the run goes from 170 to 250 days. artistools plots only these times. The
+they are 182.19 to 232.07 days, although the run goes from 170 to 250 days. artistools plots only these times. The
 time of 220 days is in that range, and it is after the timestep at which T_e of cell 0 becomes stable.
 
 [Output files](outputfiles.md) lists more artistools commands.
