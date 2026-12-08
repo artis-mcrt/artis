@@ -39,9 +39,10 @@ hold the input files of that run. A value that the paper does not give can there
 | The model | the 807 shells of 50 km/s of `snia_toy06_2d.dat`, without a change | Sections 2.1 and 4.1.1 of the paper |
 | `t_model` of `model.txt` | 2 days | the snapshot time of the model file (Section 4.1.1) |
 | The mass fractions | the columns 13 to 21 of the model file, at 2 days | Section 4.1.1 |
+| `q` of `model.txt` | a T^4 / rho, with the temperature T of column 12 and the radiation constant a | Section 2.1 and Eq. 8: the radiation energy of each shell at 2 days. The paper gives T, and the conversion to q is not in the paper. |
 | The preset | `artisoptions_classic.h` | Section 3.1 and Table 2: LTE excitation, an approximate non-LTE ionisation, and no non-thermal particles |
 | The grid | `GRID_TYPE_OVERRIDE` `GridType::CARTESIAN3D` with the 100^3 cells of the preset | Section 3.1 |
-| The atomic data | `atomicdata_classic.tar.xz` of the test release | Table 5 of the paper. The archive has the same numbers of levels and lines for each ion, with one level for the top ion of each element. |
+| The atomic data | `atomicdata_classic.tar.xz` of the test release, with the 26 elements of Table 5 | Table 5 of the paper. With one level for the top ion of each element, the numbers of levels and lines of Ca, S, and Ti to Ni agree with Table 5. The other elements have small differences, e.g. Si has 9115 lines and Table 5 gives 8984. |
 | `ntimesteps`, `tmin_days`, `tmax_days` | 200 logarithmic timesteps from 2 to 120 days | not in the paper. The midpoints of the timesteps 35 to 179 of this grid agree with the 145 times of the published files to 0.01 days. |
 | `timestep_finish` | 200, the whole model | The light from the whole model arrives until 92 days (see below). This is after the last published time. |
 | `NUM_PACKETS` | 5e8, the value of the preset | not in the paper |

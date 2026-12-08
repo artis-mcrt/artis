@@ -414,6 +414,9 @@ def write_toy06_model(modelfolder: Path, download_folder: Path) -> None:
 
     Section 4.1.1 of Blondin et al. (2022) gives the columns of the file. The mass fractions of columns 13 to 21 are at
     the snapshot time of 2 days. The model files of ARTIS use these mass fractions and the same snapshot time.
+
+    The temperature T of column 12 comes from the radiation energy of each shell at 2 days (Eq. 8 of the paper). The
+    column q of model.txt gives this energy per mass, q = a T^4 / rho with the radiation constant a = 4 sigma / c.
     """
     toymodelpath = download_data1_file("snia_toy06_2d.dat", download_folder)
     text = toymodelpath.read_text(encoding="utf-8")
@@ -439,20 +442,23 @@ def write_toy06_model(modelfolder: Path, download_folder: Path) -> None:
     column_ni = 14
     column_co56 = 15
     column_fe = 16
+    column_temperature = 12
+    radiation_constant = 4.0 * get_artis_constant("STEBO") / get_artis_constant("CLIGHT")
 
     modelfolder.mkdir(parents=True, exist_ok=True)
     with (modelfolder / "model.txt").open("w", encoding="utf-8") as modelfile:
         modelfile.write(f"{len(rows)}\n{t_model_days}\n")
-        modelfile.write("#inputcellid vel_r_max_kmps logrho X_Fegroup X_Ni56 X_Co56 X_Fe52 X_Cr48\n")
+        modelfile.write("#inputcellid vel_r_max_kmps logrho X_Fegroup X_Ni56 X_Co56 X_Fe52 X_Cr48 q\n")
         for index, row in enumerate(rows):
             vel_r_max_kmps = (index + 1) * shell_width_kmps
             logrho = math.log10(row[10])
             x_fegroup = row[column_ni - 1] + row[column_co56 - 1] + row[column_fe - 1]
             x_ni56 = row[column_ni56 - 1]
             x_co56 = row[column_co56 - 1]
+            q_erg_per_g = radiation_constant * row[column_temperature - 1] ** 4 / row[10]
             modelfile.write(
                 f"{index + 1:4d} {vel_r_max_kmps:.7e} {logrho:.7e} {x_fegroup:.7e} {x_ni56:.7e} {x_co56:.7e} "
-                f"{0.0:.7e} {0.0:.7e}\n"
+                f"{0.0:.7e} {0.0:.7e} {q_erg_per_g:.7e}\n"
             )
 
     with (modelfolder / "abundances.txt").open("w", encoding="utf-8") as abundancesfile:
