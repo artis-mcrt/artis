@@ -160,7 +160,8 @@ case $step in
             echo "[error] $saved_options exists. Another build step runs now, or an earlier build step did not restore it. If no build step runs, rename it to artisoptions.h." >&2
             exit 1
         fi
-        # the build folder of the test options has its own name, so your own build compiles nothing again
+        # The build folder of the test options has its own name, so your own build compiles nothing again. A second
+        # build step of the same test also compiles nothing again.
         if [ -L artisoptions.h ] || [ -e artisoptions.h ]; then
             mv artisoptions.h "$saved_options"
             trap 'mv -f "$saved_options" artisoptions.h' EXIT
@@ -181,6 +182,7 @@ case $step in
         ;;
 
     formatcheck)
+        # only the test classicmode_3d_formatversion2 has the folder formatcheck_models
         checkmodels="$testsdir/${testname}_inputfiles/formatcheck_models"
         if [ ! -d "$checkmodels" ]; then
             echo "The test $testname has no folder formatcheck_models. The step checks nothing."
@@ -404,6 +406,8 @@ case $step in
         rm -f ./*.tmp
         ls -l packets/
         time "${mpirun_command[@]}" -np 2 ./exspec
+        # For a 2D or a 3D model, the merged light_curve_res.out and spec_res.out are in results_md5_final.txt. The
+        # classic preset has POL_ON, so classicmode_3d and classicmode_3d_formatversion2 also have specpol_res.out.
         python3 "$repopath/scripts/mergeangleres.py"
         ;;
 
