@@ -55,6 +55,13 @@ unfixable = [
 [lint.per-file-ignores]
 # this script runs squeue, which the clusters supply
 "slurmjobhoursleft.py" = ["suspicious-subprocess-import", "subprocess-without-shell-equals-true"]
+# this script downloads files from one fixed https URL, and it runs zstd for a python3 older than 3.14
+"validation_blondin2022.py" = [
+    "suspicious-url-open-usage",
+    "suspicious-subprocess-import",
+    "subprocess-without-shell-equals-true",
+    "start-process-with-partial-path",
+]
 
 [lint.flake8-import-conventions.extend-aliases]
 "artistools" = "at"
