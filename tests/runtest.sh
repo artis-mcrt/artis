@@ -160,7 +160,8 @@ case $step in
             echo "[error] $saved_options exists. Another build step runs now, or an earlier build step did not restore it. If no build step runs, rename it to artisoptions.h." >&2
             exit 1
         fi
-        # the build folder of the test options has its own name, so your own build compiles nothing again
+        # The build folder of the test options has its own name, so your own build compiles nothing again. A second
+        # build step of the same test also compiles nothing again.
         if [ -L artisoptions.h ] || [ -e artisoptions.h ]; then
             mv artisoptions.h "$saved_options"
             trap 'mv -f "$saved_options" artisoptions.h' EXIT
@@ -181,6 +182,7 @@ case $step in
         ;;
 
     formatcheck)
+        # only the test classicmode_3d_formatversion2 has the folder formatcheck_models
         checkmodels="$testsdir/${testname}_inputfiles/formatcheck_models"
         if [ ! -d "$checkmodels" ]; then
             echo "The test $testname has no folder formatcheck_models. The step checks nothing."
@@ -344,6 +346,11 @@ case $step in
         sed 's/^costheta_edges 0.0 0.3 1.0$/costheta_edges 0.0 0.999999995 1.0/' "$modelspherical2dmirror" \
             > "$checkroot/thinpolarcell.txt"
         run_formatcheck_case thinpolarcell "$checkroot/thinpolarcell.txt" "are the edges of a cell that is too thin"
+        # two polar edges near the plane z = 0, which sn3d takes as exactly 0
+        sed 's/^costheta_edges -1.0 -0.3 0.0 0.3 1.0$/costheta_edges -1.0 -6e-9 6e-9 0.3 1.0/' "$modelspherical2dtwin" \
+            > "$checkroot/edgesnearequator.txt"
+        run_formatcheck_case edgesnearequator "$checkroot/edgesnearequator.txt" \
+            "at index 2 of costheta_edges and the value before it both have an absolute value of 1e-08 or less"
         # Write the 3D model $1 with the inner edges in phi $2. Each cell in phi has the cell values of the 2D model
         write_spherical3d_model() {
             awk -v inner_phi_edges="$2" '
@@ -392,6 +399,7 @@ case $step in
 
     resume)
         cd "$modelpath"
+        # input-resume.toml continues the simulation from the restart files of job0, with a later range of timesteps
         cp input-resume.toml input.toml
         # the check of a resumed simulation needs the rank count of the simulation
         run_inputcheck 4
@@ -403,6 +411,8 @@ case $step in
         rm -f ./*.tmp
         ls -l packets/
         time "${mpirun_command[@]}" -np 2 ./exspec
+        # For a 2D or a 3D model, the merged light_curve_res.out and spec_res.out are in results_md5_final.txt. The
+        # classic preset has POL_ON, so classicmode_3d and classicmode_3d_formatversion2 also have specpol_res.out.
         python3 "$repopath/scripts/mergeangleres.py"
         ;;
 

@@ -222,57 +222,19 @@ preset. The setup script downloads about 15 MB of atomic data from a GitHub
 release, so this step needs the network. The script keeps the archive in
 `tests/`, and a later run of the script uses that copy.
 
-The script does these steps in order. It stops at the first step that fails,
-except a checksum step that finds different checksums. The other steps then
-run, and at the end the script lists the files that differ and exits with an
-error status. To run only one step, give its name as the second argument.
-`tests/runtest.sh --list` prints the names of the tests.
+`tests/runtest.sh --help` lists the steps of a test in their order, and the
+names of the tests. Read a step in the script before you change it or examine
+its failure. These points are important for an agent:
 
-- `setup` removes the model folder `tests/<testname>_testrun` and runs
-  `tests/setup_<testname>.sh`. That script copies a preset with `copypreset`,
-  which also makes the symlink `artisoptions_base.h` to the preset. Then it
-  changes some option values with `setoption`. Both functions are in
-  `tests/setupfuncs.sh`.
-- `build` moves your `artisoptions.h` aside and makes a symlink to the options
-  of the model folder. It builds with the make options of CI and copies `sn3d`
-  and `exspec` into the model folder. Then it moves your `artisoptions.h` back.
-  The test options have their own build folder, so a later build of your own
-  options compiles nothing again. A second run of the same test also compiles
-  nothing again. The `sn3d` and `exspec` symlinks of the repository root then
-  point to the build of the test.
-- `inputcheck` removes `input.toml` and runs `sn3d -c`, which reads the input
-  from `input-newrun.toml` and runs no timestep. The step fails if the check
-  changes a file or a folder of the model folder outside the folder
-  `inputcheck`.
-- `formatcheck` checks the reader of `model.txt` of format version 2 with
-  `sn3d -c`, in folders outside the model folder. `tests/runtest.sh` uses the
-  1D model and the 2D model of the folder `formatcheck_models` in
-  `tests/<testname>_inputfiles/` by their file names. From them, it makes
-  damaged copies, mirrored models, and a full model for each of two mirrored
-  models. `sn3d` must read each model except the damaged copies, and it must
-  log the same masses for a mirrored model and its full model. It must stop
-  with the correct message for each damaged copy, and for the 2D model next
-  to a `Ye.txt` or an `abundances.txt`. Only `classicmode_3d_formatversion2`
-  has the folder `formatcheck_models`, so the step checks nothing for each
-  other test.
-- `job0` removes `input.toml` and starts a new simulation. `sn3d` then restores
-  `input.toml` from `input-newrun.toml`. After a run, `input.toml` holds the
-  values that continue that run.
-- `checksums_job0` writes `results_md5_job0.txt` into the model folder and
-  compares it with the reference file. Run it only directly after `job0`,
-  because the resume run changes the output files.
-- `resume` copies `input-resume.toml` to `input.toml` and runs `sn3d`. That file
-  tells `sn3d` to read the restart files of the first run, and it sets a
-  different range of timesteps. Before the run, the step does the same check
-  with `sn3d -c` as `inputcheck`, which here also reads the restart files.
-- `exspec` removes the `*.tmp` files, runs `exspec`, and then runs
-  `scripts/mergeangleres.py`. That script merges the direction bin files into
-  `light_curve_res.out`, `spec_res.out`, and `specpol_res.out`. The tests with
-  a 2D or a 3D model, e.g. `kilonova_2d`, have the first two files in
-  `results_md5_final.txt`. Only `classicmode_3d` and
-  `classicmode_3d_formatversion2` also have `specpol_res.out`.
-- `checksums_final` writes `results_md5_final.txt` into the model folder and
-  compares it with the reference file.
+- The script continues after a checksum step that finds different checksums.
+  At the end, it lists the files that differ.
+- To run only one step, give its name as the second argument.
+- Run `checksums_job0` only directly after `job0`. The resume run changes the
+  output files.
+- During the `build` step, `artisoptions.h` of the repository root is a symlink
+  to the options of the test. Start no other build at that time. After the
+  step, the `sn3d` and `exspec` symlinks of the repository root point to the
+  build of the test.
 
 Change a step of a test in `tests/runtest.sh`, not in `ci.yml`. The test job
 of the workflow adds only the marker files for `updatechecksums.yml`, the
