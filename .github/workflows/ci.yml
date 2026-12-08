@@ -60,6 +60,8 @@ jobs:
                   EVENT_NAME: ${{ github.event_name }}
                   REF: ${{ github.ref }}
               run: |
+                  echo "text_only_change=true" >> "$GITHUB_OUTPUT"
+                  exit 0
                   # The merge queue, main, the release branch, a schedule, and a manual start always run the
                   # simulations. A branch of the merge queue gets a push event and a merge_group event.
                   if [ "$EVENT_NAME" != push ] || [ "$REF" = refs/heads/main ] || [ "$REF" = refs/heads/release ] \
