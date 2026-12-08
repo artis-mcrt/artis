@@ -92,14 +92,15 @@ if [ "$step" != all ] && [ "$step" != setup ] && [ ! -d "$modelpath" ]; then
 fi
 
 # Run the input check of sn3d with $1 ranks. The check must change no file and no folder of the model folder outside
-# its own folder inputcheck.
+# its own folder inputcheck. The time of 5 days of the option -t is inside the time range of some tests and outside
+# the time range of the other tests, so the tests cover both cases.
 run_inputcheck() {
     list_files_and_folders() { find . -path ./inputcheck -prune -o -print | sort; }
     local files_and_folders_before files_changed time_before
     files_and_folders_before=$(list_files_and_folders)
     time_before=$(mktemp)
     sleep 1  # some file systems store the time of a change in whole seconds
-    "${mpirun_command[@]}" -np "$1" ./sn3d -c
+    "${mpirun_command[@]}" -np "$1" ./sn3d -c -t 5
     files_changed=$(find . -path ./inputcheck -prune -o ! -path . -newer "$time_before" -print)
     rm -f "$time_before"
     if [ "$files_and_folders_before" != "$(list_files_and_folders)" ] || [ -n "$files_changed" ]; then
@@ -160,7 +161,8 @@ case $step in
             echo "[error] $saved_options exists. Another build step runs now, or an earlier build step did not restore it. If no build step runs, rename it to artisoptions.h." >&2
             exit 1
         fi
-        # the build folder of the test options has its own name, so your own build compiles nothing again
+        # The build folder of the test options has its own name, so your own build compiles nothing again. A second
+        # build step of the same test also compiles nothing again.
         if [ -L artisoptions.h ] || [ -e artisoptions.h ]; then
             mv artisoptions.h "$saved_options"
             trap 'mv -f "$saved_options" artisoptions.h' EXIT
@@ -181,6 +183,7 @@ case $step in
         ;;
 
     formatcheck)
+        # only the test classicmode_3d_formatversion2 has the folder formatcheck_models
         checkmodels="$testsdir/${testname}_inputfiles/formatcheck_models"
         if [ ! -d "$checkmodels" ]; then
             echo "The test $testname has no folder formatcheck_models. The step checks nothing."
@@ -242,8 +245,12 @@ case $step in
 
         model1d="$checkmodels/spherical1d_nofegroup_model.txt"
         model2d="$checkmodels/cylindrical2d_model.txt"
-        run_formatcheck_case spherical1d_nofegroup "$model1d" complete "model.txt has no column X_Fegroup"
-        run_formatcheck_case cylindrical2d "$model2d" complete
+        # compositiondata.txt of the test has only Fe, Co, and Ni
+        no_ion_text="input check: these elements of the model have no ion in compositiondata.txt. Their masses [Msun]: "
+        run_formatcheck_case spherical1d_nofegroup "$model1d" complete "model.txt has no column X_Fegroup" \
+            "$no_ion_text" "input check: the arrival times from 3.29 to 3.88 days have the light of all the ejecta"
+        run_formatcheck_case cylindrical2d "$model2d" complete "$no_ion_text" \
+            "input check: the arrival times from 3.41 to 3.71 days have the light of all the ejecta"
 
         # damaged copies of the 2D model, for which sn3d must stop
         celllinecount=$(grep -c '^[0-9]' "$model2d")
@@ -344,6 +351,11 @@ case $step in
         sed 's/^costheta_edges 0.0 0.3 1.0$/costheta_edges 0.0 0.999999995 1.0/' "$modelspherical2dmirror" \
             > "$checkroot/thinpolarcell.txt"
         run_formatcheck_case thinpolarcell "$checkroot/thinpolarcell.txt" "are the edges of a cell that is too thin"
+        # two polar edges near the plane z = 0, which sn3d takes as exactly 0
+        sed 's/^costheta_edges -1.0 -0.3 0.0 0.3 1.0$/costheta_edges -1.0 -6e-9 6e-9 0.3 1.0/' "$modelspherical2dtwin" \
+            > "$checkroot/edgesnearequator.txt"
+        run_formatcheck_case edgesnearequator "$checkroot/edgesnearequator.txt" \
+            "at index 2 of costheta_edges and the value before it both have an absolute value of 1e-08 or less"
         # Write the 3D model $1 with the inner edges in phi $2. Each cell in phi has the cell values of the 2D model
         write_spherical3d_model() {
             awk -v inner_phi_edges="$2" '
@@ -392,6 +404,7 @@ case $step in
 
     resume)
         cd "$modelpath"
+        # input-resume.txt continues the simulation from the restart files of job0, with a later range of timesteps
         cp input-resume.txt input.txt
         # the check of a resumed simulation needs the rank count of the simulation
         run_inputcheck 4
@@ -403,6 +416,8 @@ case $step in
         rm -f ./*.tmp
         ls -l packets/
         time "${mpirun_command[@]}" -np 2 ./exspec
+        # For a 2D or a 3D model, the merged light_curve_res.out and spec_res.out are in results_md5_final.txt. The
+        # classic preset has POL_ON, so classicmode_3d and classicmode_3d_formatversion2 also have specpol_res.out.
         python3 "$repopath/scripts/mergeangleres.py"
         ;;
 

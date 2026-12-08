@@ -483,12 +483,35 @@ Python has no numpy, run the script with uv, e.g. `uv run --with numpy read_spec
 
 ## A new simulation removes the files of the previous one
 
-A new simulation removes the restart files and the `job_from_ts*` folders. At the top level of the model folder,
-`sn3d` also removes files that match `*.out` or `*.out.*`. This includes personal files such as `analysis.out.zst`.
-It also removes the job folders of older job scripts, which have the name of the Slurm job ID, e.g. `12411848.slurm`.
-A submission script such as `submit.slurm` stays.
-`sn3d` keeps the default Slurm output files that match `slurm-*.out`.
-`scripts/clean.sh` also removes those output files and the core files.
+At the top level of the model folder, a new simulation removes each file and folder whose name matches one of these
+patterns:
+
+- the restart files `gridsave*.tmp`, `packets*.tmp`, `vspecpol*.tmp`, `vpackets*.tmp`, and `vpkt_grid*.tmp`;
+- `input.txt.tmp` and `input-newrun.txt.tmp`;
+- `*.out` and `*.out.*`, except the default Slurm output files `slurm-*.out`;
+- `out.txt` and `out.txt.zst`;
+- `output_n-t.txt` for each rank n and thread t, with the optional suffix `.zst`, `.gz`, or `.xz`;
+- `exspec*.txt*`;
+- `bflist.dat`, `ratecoeff.dat`, `line_list.txt`, and `syn_dir.txt`;
+- `logfiles.tar*`;
+- the job folders, e.g. `job_from_ts0000`, and the folders `inputcheck`, `packets`, `vspecpol`, `vpackets`, `vpkt_grid`,
+  and `speclc_angle_res`;
+- the job folders of older job scripts, which have the name of the Slurm job ID, e.g. `12411848.slurm`.
+
+A personal file can match one of these patterns, e.g. `analysis.out.zst` or `exspec_notes.txt`. Move such a file out of
+the model folder before you start a new simulation. A submission script such as `submit.slurm` stays.
+
+A simulation is new when `simulation_continued_from_saved` or `timestep_start` is 0 in
+[input.txt](inputfiles.md#inputtxt). `sn3d` removes the files at its start, before it reads the model and the atomic
+data. A run that stops because of an error in the model or the atomic data also removes them. The log of the
+[input check](running.md#check-the-input-before-a-job) shows if a job starts a new simulation.
+
+The patterns `*.out` and `*.out.*` also match a name that starts with a dot, e.g. `.notes.out`. For a symlink, `sn3d`
+removes the symlink and keeps the files of its target. If `sn3d` cannot remove a file or a folder, the run stops. A new
+simulation also writes `input-newrun.txt` again with the content of `input.txt`.
+
+`scripts/clean.sh` also removes the files that match `slurm-*.out`, `machine.file.*`, and `core.*`. It keeps each file
+and folder whose name starts with a dot.
 
 ## Plotting and analysis
 
