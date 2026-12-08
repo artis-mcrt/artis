@@ -6,7 +6,11 @@
 
 import argparse
 import re
+import sys
 from pathlib import Path
+
+if sys.version_info < (3, 11):  # ruff: ignore[outdated-version-block]
+    sys.exit(f"mergeangleres.py needs python3 3.11 or later. This python3 is {sys.version.split()[0]}.")
 
 
 def resfilepath(basefolder: Path | str, fileprefix: str, abin: int) -> Path:
