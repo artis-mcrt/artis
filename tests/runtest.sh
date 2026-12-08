@@ -392,6 +392,7 @@ case $step in
 
     resume)
         cd "$modelpath"
+        # input-resume.txt continues the simulation from the restart files of job0, with a later range of timesteps
         cp input-resume.txt input.txt
         # the check of a resumed simulation needs the rank count of the simulation
         run_inputcheck 4
