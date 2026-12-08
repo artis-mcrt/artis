@@ -966,9 +966,65 @@ void enter_inputcheck_folder() {
   globals::path_to_modelfolder = "../";
 }
 
+// Write the range of the arrival times that have the light of all the ejecta, for a run that stops at the requested
+// stop timestep. An escaped packet has the arrival time t_escape - (pos . dir) / c, and artistools uses this range.
+void print_arrival_time_range(const std::vector<double>& spectrum_times_days) {
+  const double escape_surface_speed_on_c = grid::get_escape_surface_speed_max() / CLIGHT_PROP;
+  // a packet that moves to the observer from the far side of the escape surface at tmin has this arrival time
+  const double arrival_time_first = globals::tmin * (1. + escape_surface_speed_on_c);
+  // a packet that escapes at the stop time from the near side of the escape surface has this arrival time
+  const double time_of_stop = globals::timesteps[globals::timestep_finish].start;
+  const double arrival_time_last = time_of_stop * (1. - escape_surface_speed_on_c);
+  if (arrival_time_first <= arrival_time_last) {
+    std::println(
+        "input check: the arrival times from {:.2f} to {:.2f} days have the light of all the ejecta, for a run that "
+        "stops before timestep {} at {:.2f} days.",
+        arrival_time_first / DAY, arrival_time_last / DAY, globals::timestep_finish, time_of_stop / DAY);
+  } else {
+    std::println(
+        "input check: no arrival time has the light of all the ejecta, for a run that stops before timestep {} at "
+        "{:.2f} days. The light travel time across the escape surface is longer than the time range.",
+        globals::timestep_finish, time_of_stop / DAY);
+  }
+  for (const double spectrum_time_days : spectrum_times_days) {
+    const double spectrum_time = spectrum_time_days * DAY;
+    if (spectrum_time < globals::tmin || spectrum_time >= globals::tmax) {
+      std::println("input check: the time {} days is outside the timesteps of the model, from {:.2f} to {:.2f} days.",
+                   spectrum_time_days, globals::tmin / DAY, globals::tmax / DAY);
+      continue;
+    }
+    // the last entry of the table starts at tmax, so the search also finds the last timestep
+    const auto timestep_after =
+        std::ranges::upper_bound(globals::timesteps, spectrum_time, {}, &globals::TimeStep::start);
+    const auto& spectrum_timestep = *std::prev(timestep_after);
+    const double spectrum_timestep_end = spectrum_timestep.start + spectrum_timestep.width;
+    std::string coverage = "It has the light of all the ejecta.";
+    if (spectrum_timestep.start < arrival_time_first || spectrum_timestep_end > arrival_time_last) {
+      coverage = "It does not have the light of all the ejecta.";
+      if (spectrum_timestep.start < arrival_time_first) {
+        coverage += std::format(" For this spectrum, the simulation must start at {:.2f} days or earlier.",
+                                spectrum_timestep.start / (1. + escape_surface_speed_on_c) / DAY);
+      }
+      if (spectrum_timestep_end > arrival_time_last) {
+        // with FORCE_SPHERICAL_ESCAPE_SURFACE, the limit of the escape surface speed can be at or above c
+        coverage += (escape_surface_speed_on_c < 1.)
+                        ? std::format(" For this spectrum, the run must stop at {:.2f} days or later.",
+                                      spectrum_timestep_end / (1. - escape_surface_speed_on_c) / DAY)
+                        : " The limit of the escape surface speed is at or above the speed of light, so no stop "
+                          "time gives this spectrum.";
+      }
+    }
+    std::println("input check: the spectrum at {} days is the spectrum of timestep {}, from {:.2f} to {:.2f} days. {}",
+                 spectrum_time_days, timestep_after - globals::timesteps.begin() - 1, spectrum_timestep.start / DAY,
+                 spectrum_timestep_end / DAY, coverage);
+  }
+}
+
 void print_options_help(std::FILE* stream, const char* progname) {
-  std::println(stream, "Usage: {} [-c] [-w WALLTIMELIMITHOURS] [-h] [--version]", progname);
+  std::println(stream, "Usage: {} [-c [-t SPECTRUMTIMEDAYS]...] [-w WALLTIMELIMITHOURS] [-h] [--version]", progname);
   std::println(stream, "  -c                     check the input files in the folder inputcheck, and run no timestep");
+  std::println(stream, "  -t SPECTRUMTIMEDAYS    with -c, report if the spectrum at this time [days] has the light of");
+  std::println(stream, "                         all the ejecta");
   std::println(stream, "  -w WALLTIMELIMITHOURS  finish cleanly (writing restart files) before this much wall time");
   std::println(stream, "  -h, --help             print this help and exit");
   std::println(stream, "  --version              print the git version, the preset, and the compiler, and exit");
@@ -986,6 +1042,7 @@ void print_options_help(std::FILE* stream, const char* progname) {
 
 struct CommandLineOptions {
   bool check_inputs_only{false};
+  std::vector<double> spectrum_times_days;
   int walltime_limit_seconds{-1};
   std::string walltime_limit_hours_str;
 };
@@ -1009,7 +1066,7 @@ auto parse_command_line(const int argc, char* const* argv) -> CommandLineOptions
   int opt = 0;
   // the colon at the start makes getopt_long give ':' for an option without its value
   // NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
-  while ((opt = getopt_long(argc, argv, ":chw:", long_options.data(), nullptr)) != -1) {
+  while ((opt = getopt_long(argc, argv, ":cht:w:", long_options.data(), nullptr)) != -1) {
     if (opt == 'h' || opt == version_option) {
       if (globals::my_rank == 0) {
         if (opt == 'h') {
@@ -1023,6 +1080,13 @@ auto parse_command_line(const int argc, char* const* argv) -> CommandLineOptions
     }
     if (opt == 'c') {
       options.check_inputs_only = true;
+    } else if (opt == 't') {
+      char* parse_end = nullptr;
+      const double spectrum_time_days = strtod(optarg, &parse_end);  // NOLINT(misc-include-cleaner)
+      if (parse_end == optarg || *parse_end != '\0' || !std::isfinite(spectrum_time_days) || spectrum_time_days <= 0.) {
+        stop_for_command_line_error(progname, std::format("invalid time in days '{}' given with -t option", optarg));
+      }
+      options.spectrum_times_days.push_back(spectrum_time_days);
     } else if (opt == 'w') {
       char* parse_end = nullptr;
       const float walltime_limit_hours = strtof(optarg, &parse_end);  // NOLINT(misc-include-cleaner)
@@ -1057,6 +1121,9 @@ auto parse_command_line(const int argc, char* const* argv) -> CommandLineOptions
   if (optind < argc) {
     stop_for_command_line_error(
         progname, std::format("unknown command line argument '{}'", arguments[static_cast<size_t>(optind)]));
+  }
+  if (!options.spectrum_times_days.empty() && !options.check_inputs_only) {
+    stop_for_command_line_error(progname, "the option -t needs the option -c");
   }
   return options;
 }
@@ -1323,6 +1390,10 @@ auto main(int argc, char* argv[]) -> int {
           "lines.",
           grid::get_nonempty_npts_model(), grid::get_npts_model(), get_nelements(), get_includedions(),
           get_includedlevels(), globals::total_nlte_levels, globals::nlines);
+      for (const auto& sentence : grid::sentences_on_elements_without_atomic_data) {
+        std::println("input check: {}", sentence);
+      }
+      print_arrival_time_range(options.spectrum_times_days);
       if (globals::simulation_continued_from_saved) {
         std::println(
             "input check: the largest peak memory of one rank is {:.0f} MB, with the packets of the restart files.",
