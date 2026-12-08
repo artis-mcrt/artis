@@ -4,7 +4,7 @@
 #
 # Usage: validation/blondin2022_toy06/setup.sh <model folder> [NUM_PACKETS] [timestep_finish]
 #
-# NUM_PACKETS replaces the value of the preset, and timestep_finish replaces the stop timestep 180 of input-newrun.txt.
+# NUM_PACKETS replaces the value of the preset, and timestep_finish replaces the stop timestep 200 of input-newrun.txt.
 # Use both for a short run that tests the scripts.
 
 set -euo pipefail

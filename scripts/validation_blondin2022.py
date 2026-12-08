@@ -2,7 +2,7 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""Make the toy06 model of Blondin et al. (2022) for ARTIS, and compare the results with the published results.
+"""Make the toy06 model of a code comparison for ARTIS, and compare the results with the published results.
 
 Blondin et al. (2022), A&A, 668, A163, doi:10.1051/0004-6361/202244134, arXiv:2209.11671 compares the radiative
 transfer codes on four models of Type Ia supernovae. The data repository github.com/sn-rad-trans/data1 holds the
@@ -74,7 +74,7 @@ class Spectra:
 
     times_days: list[float]
     wavelengths_angstrom: list[float]
-    lum_lambda_of_time: list[list[float]]
+    luminosity_lambda_of_time: list[list[float]]
 
 
 def get_artis_constant(name: str) -> float:
@@ -93,11 +93,11 @@ def download_data1_file(filename: str, download_folder: Path) -> Path:
     if not filepath.is_file():
         download_folder.mkdir(parents=True, exist_ok=True)
         url = f"{DATA1_URL}/{repopath}"
-        print(f"Downloading {url}")
-        partpath = filepath.with_name(f"{filename}.part")
-        with urllib.request.urlopen(url, timeout=60) as response, partpath.open("wb") as partfile:
-            shutil.copyfileobj(response, partfile)
-        partpath.rename(filepath)
+        print(f"Download {url}")
+        part_path = filepath.with_name(f"{filename}.part")
+        with urllib.request.urlopen(url, timeout=60) as response, part_path.open("wb") as part_file:
+            shutil.copyfileobj(response, part_file)
+        part_path.rename(filepath)
 
     actual_sha256 = hashlib.sha256(filepath.read_bytes()).hexdigest()
     if actual_sha256 != sha256:
@@ -107,19 +107,19 @@ def download_data1_file(filename: str, download_folder: Path) -> Path:
 
 def read_text_maybe_zst(filepath_plain: Path) -> str:
     """Return the text of an output file. A build with libzstd writes the file with the extension .zst."""
-    zstpath = filepath_plain.with_name(f"{filepath_plain.name}.zst")
+    zst_path = filepath_plain.with_name(f"{filepath_plain.name}.zst")
     if filepath_plain.is_file():
         return filepath_plain.read_text(encoding="utf-8")
-    if not zstpath.is_file():
-        sys.exit(f"{filepath_plain} and {zstpath} do not exist")
+    if not zst_path.is_file():
+        sys.exit(f"{filepath_plain} and {zst_path} do not exist")
     try:
         from compression import zstd
     except ImportError:
         # python3 older than 3.14 has no zstd module
         if shutil.which("zstd") is None:
-            sys.exit(f"Python {sys.version.split()[0]} cannot read {zstpath}. Install zstd or use python3 3.14.")
-        return subprocess.run(["zstd", "-dc", str(zstpath)], check=True, capture_output=True, text=True).stdout
-    return zstd.decompress(zstpath.read_bytes()).decode("utf-8")
+            sys.exit(f"Python {sys.version.split()[0]} cannot read {zst_path}. Install zstd or use python3 3.14.")
+        return subprocess.run(["zstd", "-dc", str(zst_path)], check=True, capture_output=True, text=True).stdout
+    return zstd.decompress(zst_path.read_bytes()).decode("utf-8")
 
 
 def read_number_rows(text: str) -> list[list[float]]:
@@ -145,11 +145,11 @@ def read_published_spectra(filepath: Path) -> Spectra:
     return Spectra(
         times_days=times_days,
         wavelengths_angstrom=[row[0] for row in rows],
-        lum_lambda_of_time=[[row[1 + timeindex] for row in rows] for timeindex in range(len(times_days))],
+        luminosity_lambda_of_time=[[row[1 + time_index] for row in rows] for time_index in range(len(times_days))],
     )
 
 
-def get_escape_surface_speed_cmps(modelfolder: Path) -> float:
+def get_escape_surface_speed_cm_per_s(modelfolder: Path) -> float:
     """Return the speed [cm/s] of the corners of the 3D Cartesian grid, where the packets of the toy06 setup escape."""
     options_text = (modelfolder / "artisoptions.h").read_text(encoding="utf-8")
     selects_cartesian_grid = "GRID_TYPE_OVERRIDE = GridType::CARTESIAN3D;" in options_text
@@ -159,27 +159,27 @@ def get_escape_surface_speed_cmps(modelfolder: Path) -> float:
             "corners. The script supports only the grid of setup.sh."
         )
     # model.txt of format version 1 for a 1D model: the number of cells, t_model, and a row for each cell
-    modelrows = read_number_rows((modelfolder / "model.txt").read_text(encoding="utf-8"))
-    vmax_cmps = modelrows[-1][1] * 1e5
-    return math.sqrt(3.0) * vmax_cmps
+    model_rows = read_number_rows((modelfolder / "model.txt").read_text(encoding="utf-8"))
+    vmax_cm_per_s = model_rows[-1][1] * 1e5
+    return math.sqrt(3.0) * vmax_cm_per_s
 
 
-def get_complete_timesteps(modelfolder: Path) -> list[int]:
+def get_timesteps_with_light_of_whole_model(modelfolder: Path) -> list[int]:
     """Return the timesteps that have the light from the whole model, with the rule of artistools.
 
     The light of the far side of the ejecta reaches the observer later than the light of the near side. An observer
     time t has the light from the whole model if t > tmin (1 + v_esc / c) and t < t_end (1 - v_esc / c). v_esc is the
     speed of the escape surface, and t_end is the end of the last timestep that the run completed.
     """
-    timesteprows = read_number_rows(read_text_maybe_zst(modelfolder / "timesteps.out"))
-    tstarts_days = [row[1] for row in timesteprows]
-    tends_days = [row[1] + row[3] for row in timesteprows]
+    timestep_rows = read_number_rows(read_text_maybe_zst(modelfolder / "timesteps.out"))
+    tstarts_days = [row[1] for row in timestep_rows]
+    tends_days = [row[1] + row[3] for row in timestep_rows]
     # deposition.out has a row for each timestep that the run completed
     last_timestep = max(int(row[0]) for row in read_number_rows(read_text_maybe_zst(modelfolder / "deposition.out")))
-    escape_speed_over_c = get_escape_surface_speed_cmps(modelfolder) / get_artis_constant("CLIGHT")
+    escape_speed_over_c = get_escape_surface_speed_cm_per_s(modelfolder) / get_artis_constant("CLIGHT")
     time_start_days = tstarts_days[0] * (1.0 + escape_speed_over_c)
     time_end_days = tends_days[last_timestep] * (1.0 - escape_speed_over_c)
-    complete_timesteps = [
+    timesteps_with_light_of_whole_model = [
         timestep
         for timestep in range(last_timestep + 1)
         if tstarts_days[timestep] >= time_start_days and tends_days[timestep] <= time_end_days
@@ -189,11 +189,14 @@ def get_complete_timesteps(modelfolder: Path) -> list[int]:
         f"{escape_speed_over_c:.3f} c, so the light from the whole model arrives from {time_start_days:.2f} to "
         f"{time_end_days:.2f} d."
     )
-    if complete_timesteps:
-        print(f"  The comparison uses the timesteps {complete_timesteps[0]} to {complete_timesteps[-1]}.")
+    if timesteps_with_light_of_whole_model:
+        print(
+            f"  The comparison uses the timesteps {timesteps_with_light_of_whole_model[0]} to "
+            f"{timesteps_with_light_of_whole_model[-1]}."
+        )
     else:
         sys.exit(f"{modelfolder} has no timestep with the light from the whole model. Run more timesteps.")
-    return complete_timesteps
+    return timesteps_with_light_of_whole_model
 
 
 def read_artis_lightcurve(modelfolder: Path, timesteps: list[int]) -> LightCurve:
@@ -215,14 +218,14 @@ def read_artis_spectra(modelfolder: Path, timesteps: list[int]) -> Spectra:
     sphere_area_1mpc_cm2 = 4.0 * math.pi * (1e6 * parsec_cm) ** 2
     clight_angstrom_per_s = clight_cm_per_s * 1e8
 
-    # increasing wavelength is decreasing frequency
+    # the wavelength increases when the frequency decreases
     rows.sort(key=lambda row: -row[0])
     frequencies_hz = [row[0] for row in rows]
     # the header row holds a 0, and then the midpoint of each timestep in sequence
     return Spectra(
         times_days=[header[1 + timestep] for timestep in timesteps],
         wavelengths_angstrom=[clight_angstrom_per_s / nu for nu in frequencies_hz],
-        lum_lambda_of_time=[
+        luminosity_lambda_of_time=[
             [
                 row[1 + timestep] * sphere_area_1mpc_cm2 * nu**2 / clight_angstrom_per_s
                 for nu, row in zip(frequencies_hz, rows, strict=True)
@@ -366,10 +369,10 @@ def compare_spectra(
         else:
             target_time_days = float(epoch)
 
-        reference_timeindex = get_nearest_index(reference.times_days, target_time_days)
-        reference_time_days = reference.times_days[reference_timeindex]
-        model_timeindex = get_nearest_index(model.times_days, reference_time_days)
-        model_time_days = model.times_days[model_timeindex]
+        reference_time_index = get_nearest_index(reference.times_days, target_time_days)
+        reference_time_days = reference.times_days[reference_time_index]
+        model_time_index = get_nearest_index(model.times_days, reference_time_days)
+        model_time_days = model.times_days[model_time_index]
         print(
             f"  epoch {epoch}: reference spectrum at {reference_time_days:.2f} d, "
             f"model spectrum at {model_time_days:.2f} d"
@@ -380,24 +383,30 @@ def compare_spectra(
             )
             continue
 
-        reference_lum_lambda = [
-            reference.lum_lambda_of_time[reference_timeindex][index] for index in wavelength_indices
+        reference_luminosity_lambda = [
+            reference.luminosity_lambda_of_time[reference_time_index][index] for index in wavelength_indices
         ]
         if same_wavelengths:
-            model_lum_lambda = [model.lum_lambda_of_time[model_timeindex][index] for index in wavelength_indices]
+            model_luminosity_lambda = [
+                model.luminosity_lambda_of_time[model_time_index][index] for index in wavelength_indices
+            ]
         else:
-            model_lum_lambda = [
-                interpolate_linear(model.wavelengths_angstrom, model.lum_lambda_of_time[model_timeindex], wavelength)
+            model_luminosity_lambda = [
+                interpolate_linear(
+                    model.wavelengths_angstrom, model.luminosity_lambda_of_time[model_time_index], wavelength
+                )
                 for wavelength in wavelengths
             ]
 
-        reference_integral = integrate_trapezoid(wavelengths, reference_lum_lambda)
-        model_integral = integrate_trapezoid(wavelengths, model_lum_lambda)
+        reference_integral = integrate_trapezoid(wavelengths, reference_luminosity_lambda)
+        model_integral = integrate_trapezoid(wavelengths, model_luminosity_lambda)
         absolute_difference_integral = integrate_trapezoid(
             wavelengths,
             [
                 abs(model_value - reference_value)
-                for model_value, reference_value in zip(model_lum_lambda, reference_lum_lambda, strict=True)
+                for model_value, reference_value in zip(
+                    model_luminosity_lambda, reference_luminosity_lambda, strict=True
+                )
             ],
         )
         print(
@@ -413,20 +422,21 @@ def write_toy06_model(modelfolder: Path, download_folder: Path) -> None:
     """Write model.txt and abundances.txt of toy06 from the file snia_toy06_2d.dat of the data repository.
 
     Section 4.1.1 of Blondin et al. (2022) gives the columns of the file. The mass fractions of columns 13 to 21 are at
-    the snapshot time of 2 days. The model files of ARTIS use these mass fractions and the same snapshot time.
+    the snapshot time of 2 days. Column 8 gives the Ti mass fraction, and Ti has no column in 13 to 21. The model files
+    of ARTIS use these mass fractions and the same snapshot time.
 
     The temperature T of column 12 comes from the radiation energy of each shell at 2 days (Eq. 8 of the paper). The
     column q of model.txt gives this energy per mass, q = a T^4 / rho with the radiation constant a = 4 sigma / c.
     """
-    toymodelpath = download_data1_file("snia_toy06_2d.dat", download_folder)
-    text = toymodelpath.read_text(encoding="utf-8")
+    toy_model_path = download_data1_file("snia_toy06_2d.dat", download_folder)
+    text = toy_model_path.read_text(encoding="utf-8")
     match_tend = re.search(r"tend = ([0-9.eE+-]+) DAYS", text)
     if match_tend is None:
-        sys.exit(f"{toymodelpath} has no snapshot time 'tend = ... DAYS'")
+        sys.exit(f"{toy_model_path} has no snapshot time 'tend = ... DAYS'")
     t_model_days = float(match_tend.group(1))
     rows = read_number_rows(text)
     if any(len(row) != 21 for row in rows):
-        sys.exit(f"{toymodelpath} has a row that does not have 21 columns")
+        sys.exit(f"{toy_model_path} has a row that does not have 21 columns")
 
     vel_mid_kmps = [row[1] for row in rows]
     shell_width_kmps = vel_mid_kmps[1] - vel_mid_kmps[0]
@@ -434,7 +444,7 @@ def write_toy06_model(modelfolder: Path, download_folder: Path) -> None:
         abs(vel_mid_kmps[index] - (index + 0.5) * shell_width_kmps) > 1e-6 * shell_width_kmps
         for index in range(len(rows))
     ):
-        sys.exit(f"{toymodelpath} does not have shells of a constant width that start at zero velocity")
+        sys.exit(f"{toy_model_path} does not have shells of a constant width that start at zero velocity")
 
     # columns of the file, counted from 1 as in the paper
     columns_of_atomic_number = {6: 21, 8: 20, 14: 19, 16: 18, 20: 17, 22: 8, 26: 16, 27: 15, 28: 14}
@@ -461,14 +471,14 @@ def write_toy06_model(modelfolder: Path, download_folder: Path) -> None:
                 f"{0.0:.7e} {0.0:.7e} {q_erg_per_g:.7e}\n"
             )
 
-    with (modelfolder / "abundances.txt").open("w", encoding="utf-8") as abundancesfile:
+    with (modelfolder / "abundances.txt").open("w", encoding="utf-8") as abundances_file:
         for index, row in enumerate(rows):
             massfracs = [0.0] * 30
             for atomic_number, column in columns_of_atomic_number.items():
                 massfracs[atomic_number - 1] = row[column - 1]
             if sum(massfracs) > 1.001:
-                sys.exit(f"Shell {index + 1} of {toymodelpath} has a sum of the mass fractions above 1.001")
-            abundancesfile.write(f"{index + 1} " + " ".join(f"{massfrac:.7e}" for massfrac in massfracs) + "\n")
+                sys.exit(f"Shell {index + 1} of {toy_model_path} has a sum of the mass fractions above 1.001")
+            abundances_file.write(f"{index + 1} " + " ".join(f"{massfrac:.7e}" for massfrac in massfracs) + "\n")
 
     print(f"Wrote model.txt and abundances.txt of toy06 with {len(rows)} shells at {t_model_days} d into {modelfolder}")
 
@@ -493,7 +503,7 @@ def main() -> None:
     ]
     comparison_parsers[0].add_argument("modelfolder", type=Path)
     comparison_parsers[1].add_argument("modelfolder", type=Path)
-    comparison_parsers[1].add_argument("referencemodelfolder", type=Path)
+    comparison_parsers[1].add_argument("reference_modelfolder", type=Path)
     for comparison_parser in comparison_parsers:
         comparison_parser.add_argument(
             "--epochs",
@@ -529,12 +539,12 @@ def main() -> None:
         reference_spectra = read_published_spectra(download_data1_file("spectra_toy06_artis.txt", args.download_folder))
     else:
         print(f"Model: {args.modelfolder}")
-        print(f"Reference: {args.referencemodelfolder}")
-        reference_timesteps = get_complete_timesteps(args.referencemodelfolder)
-        reference_lightcurve = read_artis_lightcurve(args.referencemodelfolder, reference_timesteps)
-        reference_spectra = read_artis_spectra(args.referencemodelfolder, reference_timesteps)
+        print(f"Reference: {args.reference_modelfolder}")
+        reference_timesteps = get_timesteps_with_light_of_whole_model(args.reference_modelfolder)
+        reference_lightcurve = read_artis_lightcurve(args.reference_modelfolder, reference_timesteps)
+        reference_spectra = read_artis_spectra(args.reference_modelfolder, reference_timesteps)
 
-    model_timesteps = get_complete_timesteps(args.modelfolder)
+    model_timesteps = get_timesteps_with_light_of_whole_model(args.modelfolder)
     compare_lightcurves(
         reference_lightcurve, read_artis_lightcurve(args.modelfolder, model_timesteps), args.print_each_time
     )

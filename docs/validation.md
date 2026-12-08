@@ -5,12 +5,18 @@ but it does not show a correct result. The folder `validation` holds the setup o
 of codes. The script `scripts/validation_blondin2022.py` measures the difference of a run from the published results.
 Continuous integration does not run the validation, because a full run of the model takes many core hours.
 
-## The comparison of Blondin et al. (2022)
+## The comparison of radiative transfer codes
 
 [Blondin et al. (2022), A&A, 668, A163, doi:10.1051/0004-6361/202244134, arXiv:2209.11671](https://ui.adsabs.harvard.edu/abs/2022A%26A...668A.163B/abstract)
-compares radiative transfer codes on four models of Type Ia supernovae: toy01, toy06, DDC10, and DDC25. The data
-repository [sn-rad-trans/data1](https://github.com/sn-rad-trans/data1) holds the input models and the results of
-each code. The code name `artis` is the version of ARTIS with the classic preset, and `artisnebular` is the version
+compares radiative transfer codes on four models of Type Ia supernovae:
+
+- toy01;
+- toy06;
+- DDC10;
+- DDC25.
+
+The data repository [sn-rad-trans/data1](https://github.com/sn-rad-trans/data1) holds the input models and the results
+of each code. The code name `artis` is the version of ARTIS with the classic preset, and `artisnebular` is the version
 with the non-LTE nebular treatment of
 [Shingles et al. (2020), MNRAS, 492, 2029-2043, doi:10.1093/mnras/stz3412](https://ui.adsabs.harvard.edu/abs/2020MNRAS.492.2029S/abstract).
 
@@ -38,7 +44,7 @@ hold the input files of that run. A value that the paper does not give can there
 | --- | --- | --- |
 | The model | the 807 shells of 50 km/s of `snia_toy06_2d.dat`, without a change | Sections 2.1 and 4.1.1 of the paper |
 | `t_model` of `model.txt` | 2 days | the snapshot time of the model file (Section 4.1.1) |
-| The mass fractions | the columns 13 to 21 of the model file, at 2 days | Section 4.1.1 |
+| The mass fractions | the columns 13 to 21 of the model file, at 2 days, and the Ti mass fraction of column 8 | Section 4.1.1 |
 | `q` of `model.txt` | a T^4 / rho, with the temperature T of column 12 and the radiation constant a | Section 2.1 and Eq. 8: the radiation energy of each shell at 2 days. The paper gives T, and the conversion to q is not in the paper. |
 | The preset | `artisoptions_classic.h` | Section 3.1 and Table 2: LTE excitation, an approximate non-LTE ionisation, and no non-thermal particles |
 | The grid | `GRID_TYPE_OVERRIDE` `GridType::CARTESIAN3D` with the 100^3 cells of the preset | Section 3.1 |
@@ -58,8 +64,14 @@ integral of `spec.out` over all wavelengths.
 
 ## Run the model
 
-`setup.sh` makes a new model folder. It downloads the atomic data and the model file, and it writes `model.txt`,
-`abundances.txt`, `input-newrun.txt`, and `artisoptions.h`. `build.sh` builds `sn3d` and `exspec` with the
+`setup.sh` makes a new model folder. It downloads the atomic data and the model file, and it writes these files:
+
+- `model.txt`;
+- `abundances.txt`;
+- `input-newrun.txt`;
+- `artisoptions.h`.
+
+`build.sh` builds `sn3d` and `exspec` with the
 `artisoptions.h` of the model folder, and copies them into that folder. Run both from the repository folder:
 
 ```sh
@@ -67,8 +79,8 @@ validation/blondin2022_toy06/setup.sh ~/toy06_run
 validation/blondin2022_toy06/build.sh ~/toy06_run
 ```
 
-During the build, `artisoptions.h` of the repository folder is a symlink to the options of the model folder, so start
-no other build at that time. The script then moves your `artisoptions.h` back. Put make options after the model folder,
+During the build, `artisoptions.h` of the repository folder is a symlink to the options of the model folder. Start no
+other build at that time. After the build, `build.sh` moves your `artisoptions.h` back. Put make options after the model folder,
 e.g. `validation/blondin2022_toy06/build.sh ~/toy06_run OPENMP=ON`.
 
 Then run `sn3d` in the model folder. The paper says that the ARTIS runs of the comparison used about 1000 cores for one
@@ -80,8 +92,8 @@ cd ~/toy06_run
 mpirun -np 960 ./sn3d
 ```
 
-`sn3d` writes `light_curve.out` and `spec.out` at each timestep, so the comparison needs no run of `exspec`. The
-comparison also reads the files of `exspec`, which have the same names.
+`sn3d` writes `light_curve.out` and `spec.out` at each timestep, so the script needs no run of `exspec`. The script
+also reads the files of `exspec`, which have the same names.
 
 The light of the far side of the ejecta reaches the observer later than the light of the near side (see
 [Troubleshooting](troubleshooting.md)). The script therefore uses only the timesteps between tmin (1 + v_esc / c) and
@@ -97,7 +109,7 @@ validation/blondin2022_toy06/setup.sh ~/toy06_short 2e5 58
 ```
 
 The light of this run arrives from the whole model until 5.03 days. The timestep 44 has its midpoint at 4.97 days, so
-this run covers the first spectrum of the comparison.
+this run covers the first epoch that the script compares.
 
 ## Compare the results
 
@@ -108,8 +120,14 @@ scripts/validation_blondin2022.py published ~/toy06_run
 ```
 
 The subcommand `folders` compares a model folder with a second model folder of the same model. Use it to measure the
-Monte Carlo noise, e.g. between two runs with different seeds, or between two builds with different threads, CPU
-types, or compilers. A difference from the published results is a useful result only if it is larger than this noise.
+Monte Carlo noise. For example, the two model folders can have runs with a difference in one of these items:
+
+- the seed;
+- the number of threads;
+- the CPU type;
+- the compiler.
+
+A difference from the published results is a useful result only if it is larger than this noise.
 
 ```sh
 scripts/validation_blondin2022.py folders ~/toy06_run_b ~/toy06_run
@@ -118,9 +136,8 @@ scripts/validation_blondin2022.py folders ~/toy06_run_b ~/toy06_run
 The second model folder is the reference. Both subcommands print the same measures.
 
 For the bolometric light curve, the script uses each reference time that is inside the time range of the model
-timesteps that it uses. A
-model timestep with a midpoint within 0.01 days of the reference time gives the model luminosity. Otherwise the script
-interpolates linearly between two model timesteps, and it prints the number of each case. It prints:
+timesteps that it uses. A model timestep with a midpoint within 0.01 days of the reference time gives the model
+luminosity. Otherwise the script interpolates linearly between two model timesteps, and it prints the number of each case. It prints:
 
 - the mean of L_model / L_reference - 1, and the mean and the maximum of its absolute value;
 - the maximum luminosity of the model and of the reference at the common times, with their times. This is the maximum
