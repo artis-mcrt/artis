@@ -217,8 +217,8 @@ void add_to_vpkt_grid(const double e_rf, const double prob, const double stokes_
 }
 
 auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const double nu_rf, const double e_rf,
-                          const double rpkt_doppler, const int obsdirindex, const enum packet_type type_before_rpkt,
-                          std::string& vpkt_contrib_row) -> bool {
+                          const int obsdirindex, const enum packet_type type_before_rpkt, std::string& vpkt_contrib_row)
+    -> bool {
   const auto& obsdir = obsdirs[obsdirindex];
 
   auto cellindex = rpkt.cellindex;
@@ -270,10 +270,10 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
     assert_testmodeonly(type_before_rpkt == TYPE_KPKT || type_before_rpkt == TYPE_MA);
   }
 
-  // pn is the emission probability per unit solid angle in the CMF, but the vpkt escapes along a fixed
-  // rest-frame direction. Convert with the solid-angle transformation dOmega_cmf / dOmega_rf = 1 / doppler^2
-  // (relativistic beaming), consistent with real packets, whose CMF-sampled directions are aberrated to the RF
-  pn /= pow2(rpkt_doppler);
+  // pn is the probability per unit solid angle in the comoving frame, and the vpkt has a fixed rest-frame
+  // direction n. The solid-angle ratio is dOmega_cmf / dOmega_rf = (1 - v^2/c^2) / (1 - n.v/c)^2, because angle_ab()
+  // gives the exact aberration of a real packet for both values of USE_RELATIVISTIC_DOPPLER_SHIFT.
+  pn *= (1. - (dot(vel_vec, vel_vec) / CLIGHTSQUARED)) / pow2(1. - (dot(obsdir, vel_vec) / CLIGHT));
 
   // compute the optical depth to boundary
 
@@ -1170,8 +1170,7 @@ auto trace_vpkts(const Packet& pkt, const enum packet_type type_before_rpkt) -> 
       // counts when the contribution file needs it (VPKT_WRITE_CONTRIBS).
       if (nu_rf_is_in_spectrum_range(nu_rf) ||
           (VPKT_WRITE_CONTRIBS && nu_rf_is_in_spectrum_range(pkt.absorptionfreq))) {
-        dir_escaped =
-            trace_vpkt_direction(pkt, t_arrive, nu_rf, e_rf, doppler, obsdirindex, type_before_rpkt, vpkt_contrib_row);
+        dir_escaped = trace_vpkt_direction(pkt, t_arrive, nu_rf, e_rf, obsdirindex, type_before_rpkt, vpkt_contrib_row);
       }
     }
 

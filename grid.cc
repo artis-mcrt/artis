@@ -201,6 +201,20 @@ void allocate_nonemptymodelcells() {
         modelgrid_input[mgi].initial_radial_pos_squared_sum += get_cellradialposmeansquared(cellindex);
       }
       assert_always(get_rho_tmin(mgi) > 0);
+      if constexpr (FORCE_SPHERICAL_ESCAPE_SURFACE) {
+        // The Lorentz factor has no value at a position that moves at CLIGHT or faster. A packet cannot leave a
+        // cell that holds the point with the velocity CLIGHT_PROP times the packet direction.
+        const double fastest_corner_speed = get_cell_r_outer(cellindex, get_propgridtype()) / globals::tmin;
+        const double speed_limit = std::min(CLIGHT, CLIGHT_PROP);
+        if (fastest_corner_speed >= speed_limit) {
+          fatal_crash(
+              "propagation cell {} holds matter, and its fastest corner moves at {:.3f}c. The corner speed of such a "
+              "cell must be below {:.3f}c, so the grid is too coarse. Use more propagation cells per axis or a "
+              "smaller vmax. The cell counts come from {}.",
+              cellindex, fastest_corner_speed / CLIGHT, speed_limit / CLIGHT,
+              get_modelgridtype() == get_propgridtype() ? "model.txt" : "CUBOID_NCOORDGRID_X/Y/Z in artisoptions.h");
+        }
+      }
       // with direct mapping, a non-empty model cell has one propagation cell, or two with a mirror plane
       assert_always(get_modelgridtype() != get_propgridtype() ||
                     modelgrid_numpropcells[mgi] <= (model_mirror_z ? 2 : 1));
@@ -390,7 +404,7 @@ void map_sphericalmodelto3dgrid() {
         (get_cellcoordmin(cellindex, 1) + get_cellcoordmax(cellindex, 1)) / 2,
         (get_cellcoordmin(cellindex, 2) + get_cellcoordmax(cellindex, 2)) / 2,
     };
-    const int mgi = get_spherical_model_cellindex_tmin(pos_mid);
+    const int mgi = get_spherical_model_mgi_from_pos_tmin(pos_mid);
     // the corner cells outside the outermost shell are empty, and so is a cell of a model cell with zero density
     set_propcell_modelgridindex(cellindex, (mgi >= 0 && modelgrid_input[mgi].rhoinit > 0) ? mgi : -1);
   }
@@ -428,46 +442,6 @@ void map_modeltogrid_direct() {
     const int mgi = (modelgrid_input[cellindex].rhoinit > 0) ? cellindex : -1;
     set_propcell_modelgridindex(cellindex, mgi);
   }
-}
-
-auto get_inputcellvolume(const int mgi) -> double {
-  switch (get_modelgridtype()) {
-    case GridType::SPHERICAL1D: {
-      const double v_inner = (mgi == 0) ? 0. : vout_model[mgi - 1];
-      return (pow3(vout_model[mgi]) - pow3(v_inner)) * 4 * PI * pow3(globals::tmin) / 3.;
-    }
-
-    case GridType::CYLINDRICAL2D: {
-      const int n_r = mgi % ncoord_model[0];
-      const double delta_rcyl = globals::vmax * t_model / ncoord_model[0];
-      // the z axis of a mirrored model is from 0 to vmax, and each cell also fills its mirror cell
-      const double delta_z = (model_mirror_z ? 1. : 2.) * globals::vmax * t_model / ncoord_model[1];
-      const double mirrorfactor = model_mirror_z ? 2. : 1.;
-      return mirrorfactor * pow3(globals::tmin / t_model) * delta_z * PI *
-             (pow2((n_r + 1) * delta_rcyl) - pow2(n_r * delta_rcyl));
-    }
-
-    case GridType::CARTESIAN3D: {
-      // Assumes cells are cubes here - all same volume.
-      return pow3(2 * globals::vmax * globals::tmin) / (ncoordgrid[0] * ncoordgrid[1] * ncoordgrid[2]);
-    }
-
-    case GridType::SPHERICAL2D:
-    case GridType::SPHERICAL3D: {
-      // the radial index of a cell changes fastest. A 2D spherical model has one cell of phi from 0 to 2 pi.
-      const int index_r = mgi % ncoord_model[0];
-      const int index_costheta = (mgi / ncoord_model[0]) % ncoord_model[1];
-      const int index_phi = mgi / (ncoord_model[0] * ncoord_model[1]);
-      const double radialpart =
-          (pow3(model_vel_r_edges[index_r + 1]) - pow3(model_vel_r_edges[index_r])) * pow3(globals::tmin) / 3.;
-      const double polarpart = model_costheta_edges[index_costheta + 1] - model_costheta_edges[index_costheta];
-      // each cell of a mirrored model also fills its mirror cell
-      const double mirrorfactor = model_mirror_z ? 2. : 1.;
-      return mirrorfactor * radialpart * polarpart * (model_phi_edges[index_phi + 1] - model_phi_edges[index_phi]);
-    }
-  }
-
-  fatal_crash("Unknown model grid type {}", static_cast<int>(get_modelgridtype()));
 }
 
 void read_grid_restart_data(const int timestep) {
@@ -712,6 +686,46 @@ auto get_element_meanweight(const std::ptrdiff_t nonemptymgi, const int element)
 
 }  // anonymous namespace
 
+auto get_inputcellvolume(const int mgi) -> double {
+  switch (get_modelgridtype()) {
+    case GridType::SPHERICAL1D: {
+      const double v_inner = (mgi == 0) ? 0. : vout_model[mgi - 1];
+      return (pow3(vout_model[mgi]) - pow3(v_inner)) * 4 * PI * pow3(globals::tmin) / 3.;
+    }
+
+    case GridType::CYLINDRICAL2D: {
+      const int n_r = mgi % ncoord_model[0];
+      const double delta_rcyl = globals::vmax * t_model / ncoord_model[0];
+      // the z axis of a mirrored model is from 0 to vmax, and each cell also fills its mirror cell
+      const double delta_z = (model_mirror_z ? 1. : 2.) * globals::vmax * t_model / ncoord_model[1];
+      const double mirrorfactor = model_mirror_z ? 2. : 1.;
+      return mirrorfactor * pow3(globals::tmin / t_model) * delta_z * PI *
+             (pow2((n_r + 1) * delta_rcyl) - pow2(n_r * delta_rcyl));
+    }
+
+    case GridType::CARTESIAN3D: {
+      // Assumes cells are cubes here - all same volume.
+      return pow3(2 * globals::vmax * globals::tmin) / (ncoordgrid[0] * ncoordgrid[1] * ncoordgrid[2]);
+    }
+
+    case GridType::SPHERICAL2D:
+    case GridType::SPHERICAL3D: {
+      // the radial index of a cell changes fastest. A 2D spherical model has one cell of phi from 0 to 2 pi.
+      const int index_r = mgi % ncoord_model[0];
+      const int index_costheta = (mgi / ncoord_model[0]) % ncoord_model[1];
+      const int index_phi = mgi / (ncoord_model[0] * ncoord_model[1]);
+      const double radialpart =
+          (pow3(model_vel_r_edges[index_r + 1]) - pow3(model_vel_r_edges[index_r])) * pow3(globals::tmin) / 3.;
+      const double polarpart = model_costheta_edges[index_costheta + 1] - model_costheta_edges[index_costheta];
+      // each cell of a mirrored model also fills its mirror cell
+      const double mirrorfactor = model_mirror_z ? 2. : 1.;
+      return mirrorfactor * radialpart * polarpart * (model_phi_edges[index_phi + 1] - model_phi_edges[index_phi]);
+    }
+  }
+
+  fatal_crash("Unknown model grid type {}", static_cast<int>(get_modelgridtype()));
+}
+
 void set_rho_tmin(const int modelgridindex, const float x) { modelgrid_input[modelgridindex].rhoinit = x; }
 
 // sum of the mass fractions of the tracked isotopes of each element in a model cell, indexed by atomic number
@@ -802,12 +816,6 @@ auto get_rho_tmin(const int modelgridindex) -> float { return modelgrid_input[mo
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_modelcell_mean_radial_pos_tmin(const int modelgridindex) -> double {
   const int assoc_cells = get_numpropcells(modelgridindex);
   return modelgrid_input[modelgridindex].initial_radial_pos_sum / assoc_cells;
-}
-
-// volume averaged mean of the squared radius [cm^2] of a model cell at tmin
-[[gnu::pure]] [[nodiscard]] auto get_modelcell_mean_radial_pos_squared_tmin(const int modelgridindex) -> double {
-  const int assoc_cells = get_numpropcells(modelgridindex);
-  return modelgrid_input[modelgridindex].initial_radial_pos_squared_sum / assoc_cells;
 }
 
 // mass fraction of an element (all isotopes combined)
@@ -1317,10 +1325,20 @@ void init_grid() {
     assign_initial_temperatures();
   }
 
-  // this call also fills the cached value before the packet propagation threads read it
-  const double mtot_mapped = get_ejecta_mass();
-  printlnlog("Total grid-mapped mass: {:9.3e} [Msun] ({:.1f}% of input mass)", mtot_mapped / MSUN,
-             mtot_mapped / mtot_input * 100.);
+  ejecta_mass = 0.;
+  ejecta_kinetic_energy = 0.;
+  for (int nonemptymgi = 0; nonemptymgi < get_nonempty_npts_model(); nonemptymgi++) {
+    const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
+    const double mass_of_cell = get_rho_tmin(mgi) * get_modelcell_assocvolume_tmin(mgi);
+    ejecta_mass += mass_of_cell;
+    // the volume averaged mean of r^2 gives the exact kinetic energy of a uniform-density cell.
+    // The square of the mean radius underestimates it.
+    const double mean_radial_pos_squared_tmin =
+        modelgrid_input[mgi].initial_radial_pos_squared_sum / get_numpropcells(mgi);
+    ejecta_kinetic_energy += 0.5 * mass_of_cell * mean_radial_pos_squared_tmin / pow2(globals::tmin);
+  }
+  printlnlog("Total grid-mapped mass: {:9.3e} [Msun] ({:.1f}% of input mass)", ejecta_mass / MSUN,
+             ejecta_mass / mtot_input * 100.);
 
   MPI_Barrier_allranks();
 

@@ -34,7 +34,7 @@ jobs:
                   echo "/usr/lib/llvm-23/bin" >> $GITHUB_PATH
                   echo "OMPI_CXX=/usr/lib/llvm-23/bin/clang++" >> $GITHUB_ENV
                   echo "LIBCXX=/usr/lib/llvm-23/include/c++/v1" >> $GITHUB_ENV
-                  cp artisoptions_nltenebular.h artisoptions.h
+                  ln -sf artisoptions_nltenebular.h artisoptions.h
 
             - name: Generate compile database
               if: always()
@@ -75,7 +75,7 @@ jobs:
                   brew update
                   brew install cppcheck
                   echo "$(brew --prefix cppcheck)/bin" >> $GITHUB_PATH
-                  cp artisoptions_nltenebular.h artisoptions.h
+                  ln -sf artisoptions_nltenebular.h artisoptions.h
 
             - name: Run cppcheck
               run: |
@@ -141,7 +141,7 @@ jobs:
 
             - name: Compile classic mode
               run: |
-                  cp -v -p artisoptions_classic.h artisoptions.h
+                  ln -sfv artisoptions_classic.h artisoptions.h
                   make -j$(nproc) sn3d exspec
 
             - name: Build and run unit tests (classic mode)
@@ -159,12 +159,12 @@ jobs:
             - name: Compile classic mode STDPAR=ON
               if: matrix.compiler.extrabuilds
               run: |
-                  cp -v -p artisoptions_classic.h artisoptions.h
+                  ln -sfv artisoptions_classic.h artisoptions.h
                   make STDPAR=ON OPTIMIZE=OFF -j$(nproc) sn3d exspec
 
             - name: Compile nebular mode
               run: |
-                  cp -v -p artisoptions_nltenebular.h artisoptions.h
+                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make -j$(nproc) sn3d exspec
 
             - name: Build and run unit tests (nebular mode)
@@ -175,20 +175,20 @@ jobs:
             - name: Compile nebular mode OPENMP=ON
               if: matrix.compiler.extrabuilds
               run: |
-                  cp -v -p artisoptions_nltenebular.h artisoptions.h
+                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make OPENMP=ON OPTIMIZE=OFF -j$(nproc) sn3d exspec
 
             - name: Compile nebular mode STDPAR=ON
               if: matrix.compiler.extrabuilds
               run: |
-                  cp -v -p artisoptions_nltenebular.h artisoptions.h
+                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make STDPAR=ON OPTIMIZE=OFF -j$(nproc) sn3d exspec
 
             - name: Compile all remaining option files
               if: matrix.compiler.extrabuilds
               run: |
-                  for file in $(find . -name "artisoptions_*.h" ! -name "artisoptions_classic.h" ! -name "artisoptions_nltenebular.h"); do
-                      cp -v "$file" artisoptions.h
+                  for file in $(find . -maxdepth 1 -name "artisoptions_*.h" ! -name "artisoptions_classic.h" ! -name "artisoptions_nltenebular.h"); do
+                      ln -sfv "$file" artisoptions.h
                       make OPTIMIZE=${{ matrix.compiler.presetoptimize }} -j$(nproc) sn3d
                   done
 
@@ -213,12 +213,12 @@ jobs:
 
             - name: Apple Clang Compile classic mode
               run: |
-                  cp -v -p artisoptions_classic.h artisoptions.h
+                  ln -sfv artisoptions_classic.h artisoptions.h
                   make -j$(nproc) sn3d exspec
 
             - name: Apple Clang Compile nebular mode
               run: |
-                  cp -v -p artisoptions_nltenebular.h artisoptions.h
+                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make -j$(nproc) sn3d exspec
 
             - name: Install LLVM
@@ -231,7 +231,7 @@ jobs:
 
             - name: LLVM Clang Compile classic mode
               run: |
-                  cp -v -p artisoptions_classic.h artisoptions.h
+                  ln -sfv artisoptions_classic.h artisoptions.h
                   # the two clang compilers can have the same version, and the build folder then has the same name
                   make clean
                   make -j$(nproc) sn3d exspec
@@ -245,28 +245,28 @@ jobs:
             - name: LLVM Clang Compile classic mode STDPAR=ON
               run: |
                   clang++ -v
-                  cp -v -p artisoptions_classic.h artisoptions.h
+                  ln -sfv artisoptions_classic.h artisoptions.h
                   make STDPAR=ON OPTIMIZE=OFF -j$(nproc) sn3d exspec
 
             - name: LLVM Clang Compile nebular mode
               run: |
-                  cp -v -p artisoptions_nltenebular.h artisoptions.h
+                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make -j$(nproc) sn3d exspec
 
             - name: LLVM Clang Compile nebular mode OPENMP=ON
               run: |
-                  cp -v -p artisoptions_nltenebular.h artisoptions.h
+                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make OPENMP=ON OPTIMIZE=OFF -j$(nproc) sn3d exspec
 
             - name: LLVM Clang Compile nebular mode STDPAR=ON
               run: |
-                  cp -v -p artisoptions_nltenebular.h artisoptions.h
+                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make STDPAR=ON OPTIMIZE=OFF -j$(nproc) sn3d exspec
 
             - name: LLVM Clang Compile all remaining option files
               run: |
-                  for file in $(find . -name "artisoptions_*.h" ! -name "artisoptions_classic.h" ! -name "artisoptions_nltenebular.h"); do
-                      cp -v "$file" artisoptions.h
+                  for file in $(find . -maxdepth 1 -name "artisoptions_*.h" ! -name "artisoptions_classic.h" ! -name "artisoptions_nltenebular.h"); do
+                      ln -sfv "$file" artisoptions.h
                       make OPTIMIZE=OFF -j$(nproc) sn3d
                   done
 
@@ -305,19 +305,19 @@ jobs:
 
             - name: Compile classic mode STDPAR=ON GPU=ON
               run: |
-                  cp -v -p artisoptions_classic.h artisoptions.h
+                  ln -sfv artisoptions_classic.h artisoptions.h
                   # ZSTD=ON stops the build if the probe does not find libzstd, so the job compiles the
                   # zstd code with this compiler
                   make STDPAR=ON GPU=ON ZSTD=ON -j$(nproc) sn3d exspec
 
             - name: Compile nebular mode STDPAR=ON GPU=ON
               run: |
-                  cp -v -p artisoptions_nltenebular.h artisoptions.h
+                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make STDPAR=ON GPU=ON ZSTD=ON -j$(nproc) sn3d exspec
 
             - name: Compile nebular mode
               run: |
-                  cp -v -p artisoptions_nltenebular.h artisoptions.h
+                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make -j$(nproc) sn3d exspec
 
     nvidia-nvhpc:
@@ -385,17 +385,17 @@ jobs:
 
             - name: Compile classic mode STDPAR=ON GPU=ON
               run: |
-                  cp -v -p artisoptions_classic.h artisoptions.h
+                  ln -sfv artisoptions_classic.h artisoptions.h
                   # ZSTD=ON stops the build if the probe does not find libzstd, so the job compiles the
                   # zstd code with this compiler
                   make STDPAR=ON GPU=ON GPUARCH=80 ZSTD=ON -j$(nproc) sn3d exspec
 
             - name: Compile nebular mode STDPAR=ON GPU=ON
               run: |
-                  cp -v -p artisoptions_nltenebular.h artisoptions.h
+                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make STDPAR=ON GPU=ON GPUARCH=80 ZSTD=ON -j$(nproc) sn3d exspec
 
             - name: Compile nebular mode STDPAR=ON
               run: |
-                  cp -v -p artisoptions_nltenebular.h artisoptions.h
+                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make STDPAR=ON -j$(nproc) sn3d exspec

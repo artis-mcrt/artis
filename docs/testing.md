@@ -139,12 +139,19 @@ The setup script does these steps:
 2. It makes the model folder `tests/<name>_testrun`.
 3. In the model folder, it extracts the archive and copies the input files.
 4. It makes the symlink `artis` to the repository folder. `sn3d` finds the files of `data/` through this symlink.
-5. It copies a preset from `artis/` to `artisoptions.h`.
+5. It copies a preset from `artis/` to `artisoptions.h` with `copypreset`. The function also makes the symlink
+   `artisoptions_base.h` to the preset, so the log can compare the options with the committed preset.
 6. It changes some options with `setoption`.
 
-`tests/setupfuncs.sh` holds `getatomicdata` and `setoption`. The setup script of a variant first copies the input
-folder of the other test. Then it copies its own input folder with `rsync --ignore-times`. The input folder must hold
-at least one file. Git keeps no empty folder.
+`tests/setupfuncs.sh` holds these functions of the setup scripts:
+
+- `getatomicdata` gets an atomic data archive;
+- `copypreset` copies a preset and makes the symlink `artisoptions_base.h`;
+- `setoption` changes the value of an option in `artisoptions.h`;
+- `setnlevelsmax` sets the maximum number of levels of each ion in `compositiondata.txt`.
+
+The setup script of a variant first copies the input folder of the other test. Then it copies its own input folder
+with `rsync --ignore-times`. The input folder must hold at least one file. Git keeps no empty folder.
 
 `ci.yml` keeps each archive in a cache. Each cache step selects the tests with an `if` condition on their names. The
 step of `atomicdata_feconi.tar.xz` takes each name that the other steps do not select. Make sure that these conditions

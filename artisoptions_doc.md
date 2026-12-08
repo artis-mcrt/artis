@@ -50,7 +50,8 @@ constexpr int CUBOID_NCOORDGRID_Z;
 
 // On a 2D cylindrical or a 3D Cartesian grid, empty every propagation cell with a centre outside the sphere of
 // radius vmax * tmin. A packet that enters a cell with an inner corner outside the sphere escapes at once. A
-// spherical grid of each type ends at that sphere, thus the option has no effect on it.
+// spherical grid of each type ends at that sphere, thus the option has no effect on it. sn3d stops if a propagation
+// cell that keeps its matter has a corner that moves at the speed of light or faster.
 constexpr bool FORCE_SPHERICAL_ESCAPE_SURFACE;
 
 // Convert a mass fraction to a number density with the mean atomic mass of the nuclear composition of the cell,
@@ -476,7 +477,8 @@ constexpr bool DIPOLE;
 constexpr bool POL_ON;
 
 // Use the full relativistic Doppler factor instead of the first-order 1 - n.v/c. The line resonance distance
-// and the walk over the binned opacities then use a linear interpolation of the frequency along the path.
+// and the walk over the binned opacities then use a linear interpolation of the frequency along the path. The
+// aberration of a direction and the solid-angle factor of a virtual packet are exact for both values.
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT;
 
 // Select how sn3d samples the frequency of a free-bound photon. The distribution is the energy-weighted
