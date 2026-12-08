@@ -43,6 +43,7 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <span>
 #include <sstream>
 #include <string>
@@ -266,8 +267,8 @@ auto sigma_lz_sorted_channels(const std::span<const LZChannel> channels, const d
 constexpr double LZ_THERMAL_MAX_E_OVER_KT = 40.;
 
 // thermal average k(T) = <sigma * v> [cm3/s] over a Maxwell distribution of the relative velocity,
-// with sigma(v) interpolated from the tabulated cross section on the velocity grid
-auto lz_thermal_average(const std::array<double, LZ_VGRIDSIZE>& sigmatable, const double T, const double mu_grams)
+// with ln sigma interpolated linearly in ln v on the velocity grid
+auto lz_thermal_average(const std::array<double, LZ_VGRIDSIZE>& ln_sigma_table, const double T, const double mu_grams)
     -> double {
   const double kT = KB * T;
 
@@ -279,7 +280,7 @@ auto lz_thermal_average(const std::array<double, LZ_VGRIDSIZE>& sigmatable, cons
   for (int i = 0; i < LZ_THERMALNODES; i++) {
     const double x = XMIN * std::exp(i * dlnx);
     const double v = std::sqrt(2. * kT * x / mu_grams);
-    const double sigma = interpolate_loggrid(sigmatable, LZ_VGRID_MIN_CMS, LZ_VGRID_DLOG, v);
+    const double sigma = std::exp(interpolate_loggrid(ln_sigma_table, LZ_VGRID_MIN_CMS, LZ_VGRID_DLOG, v));
 
     const double weight = (i == 0 || i == LZ_THERMALNODES - 1) ? 0.5 : 1.;
     integral += weight * sigma * x * x * std::exp(-x) * dlnx;
@@ -296,14 +297,16 @@ auto make_lz_ratecoeff_table(const std::span<const LZChannel> channels, const do
   const int nvelocities_in_thermal_range =
       std::clamp(static_cast<int>(std::log(v_thermal_max_cms / LZ_VGRID_MIN_CMS) / LZ_VGRID_DLOG) + 3, 1, LZ_VGRIDSIZE);
 
-  std::array<double, LZ_VGRIDSIZE> sigmatable{};
+  // the lower limit keeps ln sigma finite where sigma is zero
+  std::array<double, LZ_VGRIDSIZE> ln_sigma_table{};
   for (int i = 0; i < nvelocities_in_thermal_range; i++) {
-    sigmatable[i] = sigma_lz_sorted_channels(channels, lz_vgrid_v_cms(i));
+    const double sigma = sigma_lz_sorted_channels(channels, lz_vgrid_v_cms(i));
+    ln_sigma_table[i] = std::log(std::max(sigma, std::numeric_limits<double>::min()));
   }
 
   std::array<double, RATECOEFF_TABLESIZE> ratetable{};
   for (int i = 0; i < RATECOEFF_TABLESIZE; i++) {
-    ratetable[i] = std::max(lz_thermal_average(sigmatable, ratetable_temperature(i), mu_grams), RADIATIVE_CT_FLOOR);
+    ratetable[i] = std::max(lz_thermal_average(ln_sigma_table, ratetable_temperature(i), mu_grams), RADIATIVE_CT_FLOOR);
   }
   return ratetable;
 }
