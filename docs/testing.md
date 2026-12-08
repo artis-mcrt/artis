@@ -16,11 +16,14 @@ The last tests write a small model atom and a model with one cell into a tempora
 of `sn3d`. The cell has a Planck radiation field with T_R = T_e and a dilution factor W = 1. In this thermodynamic
 equilibrium, the tests compare these results with the known solution:
 
-- the Saha-Boltzmann populations of the LTE solver;
+- the Saha-Boltzmann populations of the {term}`LTE` solver;
 - the detailed balance of each rate and its inverse rate;
 - the bound-free heating and the free-bound cooling of each ion;
 - the sum of the cooling processes of the k-packets;
 - the populations of the NLTE solver, which must be the Saha-Boltzmann populations.
+
+The classic preset has no NLTE levels and uses the bound-free heating estimators. For that preset, the tests skip the
+check of the bound-free heating and the check of the NLTE solver.
 
 ## The end-to-end tests
 

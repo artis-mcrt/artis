@@ -2,7 +2,7 @@
 //   make unittests && ./unittests
 // The tests only cover functions with header-visible definitions or external linkage, and a non-zero exit code
 // means at least one check failed. The zstd tests and the gas state tests write their files in a temporary folder
-// and remove it. The gas state tests are last, because they call MPI_Init and fill the global arrays of sn3d.
+// and remove it. The gas state tests are last, because they start MPI and fill the global arrays of sn3d.
 // (Compile-time checks of the constexpr helpers live in static_asserts next to their definitions.)
 
 #include <unistd.h>
@@ -2537,7 +2537,7 @@ void write_gas_state_input_files(const std::filesystem::path& repository_data_fo
   for (int point = 0; point < nphixspoints; point++) {
     crosssection_table_mb += std::format("{:.7e}\n", std::pow(1. + (point * nphixsnuincrement), -3.));
   }
-  // a header with the target level -1 is followed by the list of the target levels and their probabilities
+  // after a header with the target level -1, the table lists the target levels and their probabilities
   std::string phixsdata = std::format("{}\n{}\n", nphixspoints, nphixsnuincrement);
   for (const auto* const table_header : {
            "8 2 -1 1 1 15.0\n2\n1 0.6\n2 0.4",
@@ -2816,7 +2816,7 @@ void test_nlte_solution_is_saha_boltzmann(const int nonemptymgi) {
 }
 
 // The NLTE solver, the thermal balance, and the cooling list must give the known solution of thermodynamic
-// equilibrium. The test calls MPI_Init, because the initialisation of the shared arrays uses MPI barriers.
+// equilibrium. The test starts MPI, because the initialisation of the shared arrays uses MPI barriers.
 // The tests leave out these terms:
 // - the free-free heating, because it is a Monte Carlo estimator, which is zero before the first propagation;
 // - the collisional heating of the thermal balance, because only call_T_e_finder() calculates it, and that
@@ -2829,6 +2829,8 @@ void test_gas_state_in_thermodynamic_equilibrium(int& argc, char**& argv) {
   globals::setup_mpi_vars();
   {
     const auto repository_data_folder = std::filesystem::absolute("data");
+    // unittests must start in the repository root, which holds the data folder
+    assert_always(std::filesystem::is_directory(repository_data_folder));
     const TemporaryWorkingFolder gas_state_test_folder{"gasstate"};
     write_gas_state_input_files(repository_data_folder);
     set_log_file("output_0-0.txt");
