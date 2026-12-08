@@ -82,8 +82,9 @@ change that must not alter the results, a mismatch in CI is an error in the chan
 CI runs on every push, except on a branch whose name starts with `classic`. It builds with `REPRODUCIBLE=ON ZSTD=ON FASTMATH=OFF MAX_NODE_SIZE=2` and compares md5 checksums of the
 output files with the reference checksums in the `tests/*_inputfiles` folders. It also compiles every
 `artisoptions_*.h` preset with gcc and clang, and the classic and the NLTE nebular presets additionally with Apple
-Clang, nvc++, and hipcc, including the GPU code paths. CI installs artistools and plots the output of each test, so a
-change of an output format fails CI there.
+Clang, nvc++, and hipcc, including the GPU code paths. CI installs artistools, reads the estimator, NLTE, radiation
+field, and deposition files of each test, and plots the light curves and the spectra. A change of the format of these
+files fails CI there.
 
 Once each week, a separate workflow builds the site with the `linkcheck` builder of Sphinx and tests every link.
 
