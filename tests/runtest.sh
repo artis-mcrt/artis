@@ -245,8 +245,12 @@ case $step in
 
         model1d="$checkmodels/spherical1d_nofegroup_model.txt"
         model2d="$checkmodels/cylindrical2d_model.txt"
-        run_formatcheck_case spherical1d_nofegroup "$model1d" complete "model.txt has no column X_Fegroup"
-        run_formatcheck_case cylindrical2d "$model2d" complete
+        # compositiondata.txt of the test has only Fe, Co, and Ni
+        no_ion_text="input check: these elements of the model have no ion in compositiondata.txt. Their masses [Msun]: "
+        run_formatcheck_case spherical1d_nofegroup "$model1d" complete "model.txt has no column X_Fegroup" \
+            "$no_ion_text" "input check: the arrival times from 3.29 to 3.88 days have the light of all the ejecta"
+        run_formatcheck_case cylindrical2d "$model2d" complete "$no_ion_text" \
+            "input check: the arrival times from 3.41 to 3.71 days have the light of all the ejecta"
 
         # damaged copies of the 2D model, for which sn3d must stop
         celllinecount=$(grep -c '^[0-9]' "$model2d")

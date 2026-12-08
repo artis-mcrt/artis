@@ -1010,8 +1010,8 @@ void print_arrival_time_range(const std::vector<double>& spectrum_times_days) {
         coverage += (escape_surface_speed_on_c < 1.)
                         ? std::format(" For this spectrum, the run must stop at {:.2f} days or later.",
                                       spectrum_timestep_end / (1. - escape_surface_speed_on_c) / DAY)
-                        : " The limit of the escape surface speed is not below the speed of light, so no stop time "
-                          "gives this spectrum.";
+                        : " The limit of the escape surface speed is at or above the speed of light, so no stop "
+                          "time gives this spectrum.";
       }
     }
     std::println("input check: the spectrum at {} days is the spectrum of timestep {}, from {:.2f} to {:.2f} days. {}",

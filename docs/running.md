@@ -64,7 +64,8 @@ error, `sn3d` writes these lines to the standard output:
   - the ions, the levels, and the lines of their atomic data;
   - the excited NLTE levels and the superlevels;
 - the elements of the model that have no ion in `compositiondata.txt`, with the mass of each element in solar masses;
-- the five cells with the largest sums of the mass fractions of these elements;
+- a maximum of five cells with the largest sums of the mass fractions of these elements. If each element with mass
+  in the model has an ion, one line says so in place of these two lines;
 - the range of the arrival times at the observer that have the light of all the ejecta;
 - the largest peak memory of one rank in the check. For a new simulation, the line also gives the memory of one
   packet. Each rank of a run needs that memory for each of its packets;
@@ -75,7 +76,8 @@ The peak memory includes the arrays that the ranks of a node share, so it change
 `sn3d` has no lines, no continua, and no cooling processes for an element with no ion. A cell that holds mostly such
 elements can get a temperature at a limit, as two cells of
 [Example: a nebular spectrum](example.md#8-check-the-results) do. The log of rank 0 of each run also has the two lines
-of these elements.
+of these elements. The two lines use the composition at the time of the model. They do not show an element that only
+a radioactive decay makes at a later time, e.g. Fe from the decay of Ni56 and Co56.
 
 The range of the arrival times is for a run that stops at the stop timestep of `input.txt`. It uses the same rule as
 the row `arrival times` of `artistools check` (see [Plan a simulation](planning.md#the-time-range)). To examine a
@@ -94,6 +96,9 @@ input check: the arrival times from 182.19 to 232.07 days have the light of all 
 input check: the spectrum at 220 days is the spectrum of timestep 33, from 219.28 to 220.97 days. It has the light of all the ejecta.
 input check: the spectrum at 240 days is the spectrum of timestep 44, from 238.69 to 240.54 days. It does not have the light of all the ejecta. For this spectrum, the run must stop at 259.13 days or later.
 ```
+
+The start time or the stop time that such a line gives is approximate, because a new `tmin_days` or `tmax_days` moves
+the edges of the timesteps. Do the check again with the new values.
 
 The check works in the folder `inputcheck` of the model folder, and it changes no other file of the model folder. The
 folder holds the log of each rank, e.g. `inputcheck/output_0-0.txt`, with the `mem_usage` lines for the memory of the
