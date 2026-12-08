@@ -188,7 +188,9 @@ Points that surprise a new agent:
   the environment.
 - The Makefile writes `version.cc` into the build folder from the git metadata,
   from `artisoptions.h` and its symlink target, and from the compiler, but only
-  when the content changes. `sn3d` and
+  when the content changes. The file also holds the lines of the symlink target
+  that differ from the git commit HEAD, or from the preset that the symlink
+  `artisoptions_base.h` next to an untracked target names. `sn3d` and
   `exspec` log these strings. `version.h` is a tracked file that declares the
   strings. Keep the definitions in `version.cc`.
   The git metadata changes at almost every git operation, so a definition in
@@ -220,44 +222,19 @@ preset. The setup script downloads about 15 MB of atomic data from a GitHub
 release, so this step needs the network. The script keeps the archive in
 `tests/`, and a later run of the script uses that copy.
 
-The script does these steps in order. It stops at the first step that fails,
-except a checksum step that finds different checksums. The other steps then
-run, and at the end the script lists the files that differ and exits with an
-error status. To run only one step, give its name as the second argument.
-`tests/runtest.sh --list` prints the names of the tests.
+`tests/runtest.sh --help` lists the steps of a test in their order, and the
+names of the tests. Read a step in the script before you change it or examine
+its failure. These points are important for an agent:
 
-- `setup` removes the model folder `tests/<testname>_testrun` and runs
-  `tests/setup_<testname>.sh`. That script copies a preset and then changes
-  some option values with `setoption` from `tests/setupfuncs.sh`.
-- `build` moves your `artisoptions.h` aside and makes a symlink to the options
-  of the model folder. It builds with the make options of CI and copies `sn3d`
-  and `exspec` into the model folder. Then it moves your `artisoptions.h` back.
-  The test options have their own build folder, so a later build of your own
-  options compiles nothing again. A second run of the same test also compiles
-  nothing again. The `sn3d` and `exspec` symlinks of the repository root then
-  point to the build of the test.
-- `inputcheck` removes `input.txt` and runs `sn3d -c`, which reads the input
-  from `input-newrun.txt` and runs no timestep. The step fails if the check
-  changes a file or a folder of the model folder outside the folder
-  `inputcheck`.
-- `job0` removes `input.txt` and starts a new simulation. `sn3d` then restores
-  `input.txt` from `input-newrun.txt`. After a run, `input.txt` holds the
-  values that continue that run.
-- `checksums_job0` writes `results_md5_job0.txt` into the model folder and
-  compares it with the reference file. Run it only directly after `job0`,
-  because the resume run changes the output files.
-- `resume` copies `input-resume.txt` to `input.txt` and runs `sn3d`. That file
-  tells `sn3d` to read the restart files of the first run, and it sets a
-  different range of timesteps. Before the run, the step does the same check
-  with `sn3d -c` as `inputcheck`, which here also reads the restart files.
-- `exspec` removes the `*.tmp` files, runs `exspec`, and then runs
-  `scripts/mergeangleres.py`. That script merges the direction bin files into
-  `light_curve_res.out`, `spec_res.out`, and `specpol_res.out`. The tests with
-  a 2D or a 3D model, e.g. `kilonova_2d`, have the first two files in
-  `results_md5_final.txt`. Only `classicmode_3d` and
-  `classicmode_3d_formatversion2` also have `specpol_res.out`.
-- `checksums_final` writes `results_md5_final.txt` into the model folder and
-  compares it with the reference file.
+- The script continues after a checksum step that finds different checksums.
+  At the end, it lists the files that differ.
+- To run only one step, give its name as the second argument.
+- Run `checksums_job0` only directly after `job0`. The resume run changes the
+  output files.
+- During the `build` step, `artisoptions.h` of the repository root is a symlink
+  to the options of the test. Start no other build at that time. After the
+  step, the `sn3d` and `exspec` symlinks of the repository root point to the
+  build of the test.
 
 Change a step of a test in `tests/runtest.sh`, not in `ci.yml`. The test job
 of the workflow adds only the marker files for `updatechecksums.yml`, the
@@ -329,7 +306,12 @@ The workflows in `.github/workflows/`:
   checksums. For `nebular_1d_3dgrid`, it also runs all the timesteps in one
   job and compares the outputs with the outputs of the two jobs. Two more jobs
   run one model with `OPENMP=ON` and with `STDPAR=ON`. These two jobs compare
-  no checksums (see "Reproducible results").
+  no checksums (see "Reproducible results"). In the merge queue, one more job
+  fails in seconds if the merge group has other checksums than the pull
+  request for a test that the pull request changes. The checksums of the
+  combined code are then unknown, so the pull request must merge `main` and get
+  new checksums. The merge queue removes the pull request only if this job is
+  a required check.
 - `cislowtestmode.yml` calls `ci.yml` again with `TESTMODE=ON`. The sanitizers
   and the extra assertions make this run slow, so `ci.yml` gives it a longer
   timeout. This workflow does not enforce the checksums, because both checksum

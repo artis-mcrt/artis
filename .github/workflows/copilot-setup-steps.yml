@@ -32,4 +32,4 @@ jobs:
 
             - name: Set artisoptions to nltenebular
               run: |
-                  cp -v -p artisoptions_nltenebular.h artisoptions.h
+                  ln -sfv artisoptions_nltenebular.h artisoptions.h

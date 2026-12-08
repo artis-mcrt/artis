@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <deque>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <numeric>
@@ -29,6 +30,7 @@
 #include <mpi.h>
 #pragma clang unsafe_buffer_usage end
 
+#include "artisoptions.h"
 #include "atomic.h"
 #include "constants.h"
 #include "decay.h"
@@ -533,7 +535,8 @@ auto read_model_columns(ModelFileReader& fmodel) -> std::tuple<std::vector<std::
 // exact angle. Each cell of cos(theta) and each cell of phi must also be wider than this number. The first polar edge
 // away from the z axis is then more than 1.4e-4 rad from the axis. Near the axis, a cosine gives the position of its
 // cone to approximately 1.1e-16 / theta of the radius, and the position tolerance of a cell boundary is 1e-12 of the
-// radius.
+// radius. In a model with two or more cells in phi, each cell must also be narrower than 3 pi / 2 by more than this
+// number. The reader replaces an inner edge of cos(theta) by 0 if its absolute value is this number or less.
 constexpr double model_angle_edge_tolerance = 1e-8;
 
 // the largest difference of a cylindrical or a Cartesian cell edge from its place on a grid with cells of equal width,
@@ -790,13 +793,41 @@ auto read_model_keyword_header(ModelFileReader& fmodel) -> GridType {
       model_vel_r_edges = get_velocity_edges("vel_r_edges_kmps", true);
       globals::vmax = model_vel_r_edges.back();
 
-      // the polar axis of a model with a mirror plane starts at the plane z = 0
       model_costheta_edges = get_numbers_of_key("costheta_edges");
+      // costheta_cone_intersection() can miss the crossing of a cone that is almost the plane z = 0
+      for (auto i = 1Z; i < std::ssize(model_costheta_edges) - 1; i++) {
+        if (std::abs(model_costheta_edges[i]) <= model_angle_edge_tolerance) {
+          if (model_costheta_edges[i - 1] == 0.) {
+            fatal_crash(
+                "model.txt: the value {:.17g} at index {} of costheta_edges and the value before it both have an "
+                "absolute value of {:g} or less. sn3d takes such an inner value as 0, thus the cell between the two "
+                "values has no width",
+                model_costheta_edges[i], i, model_angle_edge_tolerance);
+          }
+          model_costheta_edges[i] = 0.;
+        }
+      }
+      // the polar axis of a model with a mirror plane starts at the plane z = 0
       require_valid_edges(model_costheta_edges, "costheta_edges", model_mirror_z ? 0. : -1., 1.);
 
       if (detected_model_type == GridType::SPHERICAL3D) {
         model_phi_edges = get_numbers_of_key("phi_edges_radians");
         require_valid_edges(model_phi_edges, "phi_edges_radians", 0., 2 * PI, model_angle_edge_tolerance);
+        // Near the z axis, a packet can go around all cells in phi without end if one cell is 3 pi / 2 or wider
+        // (see get_first_angular_boundary_crossing)
+        const auto propagation_grid_type = GRID_TYPE_OVERRIDE.value_or(detected_model_type);
+        if (propagation_grid_type == GridType::SPHERICAL3D && model_phi_edges.size() > 2) {
+          constexpr double max_phi_cell_width = (1.5 * PI) - model_angle_edge_tolerance;
+          for (auto i = 1Z; i < std::ssize(model_phi_edges); i++) {
+            if (!(model_phi_edges[i] - model_phi_edges[i - 1] < max_phi_cell_width)) {
+              fatal_crash(
+                  "model.txt: the values {:.17g} and {:.17g} of phi_edges_radians are the edges of a cell that is too "
+                  "wide. In a model with two or more cells in phi, each cell must be narrower than 3 pi / 2 by more "
+                  "than {:g} rad. Divide this cell into two or more cells in phi",
+                  model_phi_edges[i - 1], model_phi_edges[i], model_angle_edge_tolerance);
+            }
+          }
+        }
       } else {
         model_phi_edges = {0., 2 * PI};
       }
@@ -850,6 +881,28 @@ auto read_model_keyword_header(ModelFileReader& fmodel) -> GridType {
   fmodel.lines_read_ahead.push_back(std::format("#{}", columns));
 
   return detected_model_type;
+}
+
+// Give the largest values of the elements with the symbol of each element, in decreasing order, e.g.
+// "Si 0.496, S 0.284". An element with the value zero gets no entry.
+auto get_text_of_largest_element_values(const std::array<double, max_atomic_number>& values_of_elem_z_index,
+                                        const int max_num_elements) -> std::string {
+  std::vector<int> atomic_numbers;
+  for (int elem_z_index = 0; elem_z_index < max_atomic_number; elem_z_index++) {
+    if (values_of_elem_z_index[elem_z_index] > 0.) {
+      atomic_numbers.push_back(elem_z_index + 1);
+    }
+  }
+  std::ranges::stable_sort(atomic_numbers, std::ranges::greater{},
+                           [&](const int atomic_number) { return values_of_elem_z_index[atomic_number - 1]; });
+  std::string text;
+  for (const int atomic_number : atomic_numbers | std::views::take(max_num_elements)) {
+    // decay::get_elname() has the symbols of the elements up to Z=118
+    text += std::format("{}{} {:.3g}", text.empty() ? "" : ", ",
+                        atomic_number <= 118 ? decay::get_elname(atomic_number) : std::format("Z={}", atomic_number),
+                        values_of_elem_z_index[atomic_number - 1]);
+  }
+  return text;
 }
 
 }  // anonymous namespace
@@ -910,6 +963,23 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
     // Every log line gets a timestamp and a flush, so a large 3D model must not warn per cell.
     constexpr int max_warnings = 10;
 
+    // an element has atomic data if compositiondata.txt gives it one ion or more
+    std::array<bool, max_atomic_number> has_atomic_data_of_elem_z_index{};
+    for (int element = 0; element < nelements; element++) {
+      has_atomic_data_of_elem_z_index[get_atomicnumber(element) - 1] = (get_nions(element) > 0);
+    }
+    // the mass [Msun] in the input model of each element without atomic data
+    std::array<double, max_atomic_number> masses_without_atomic_data_msun{};
+    // the mass fractions of the elements without atomic data in one cell
+    struct CellMassfracsWithoutAtomicData {
+      double massfrac_sum{0.};
+      int mgi{-1};
+      std::array<double, max_atomic_number> massfracs_of_elem_z_index{};
+    };
+    // the cells with the largest sums of these mass fractions, in decreasing order of the sum
+    std::vector<CellMassfracsWithoutAtomicData> cells_with_largest_massfrac_without_atomic_data;
+    constexpr ptrdiff_t max_cells_listed = 5;
+
     // Check the element mass fractions of one cell with density, and store those of the elements with atomic data.
     // elem_massfracs_in holds the mass fraction of each element from Z=1 upwards.
     const auto store_cell_elem_massfracs = [&](const int mgi,
@@ -947,6 +1017,29 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
         has_mass_in_composition_elements =
             has_mass_in_composition_elements ||
             (get_nions(element) > 0 && (elemmassfrac > 0.F || tracked_isotope_massfrac_sum > 0.));
+      }
+
+      CellMassfracsWithoutAtomicData cell_without_atomic_data{.mgi = mgi};
+      const double cell_mass_msun = get_rho_tmin(mgi) * get_inputcellvolume(mgi) / MSUN;
+      for (int elem_z_index = 0; elem_z_index < max_atomic_number; elem_z_index++) {
+        if (!has_atomic_data_of_elem_z_index[elem_z_index]) {
+          // the nuclide columns of model.txt can give an element more mass than abundances.txt
+          const double massfrac = std::max<double>(elem_massfracs_in[elem_z_index],
+                                                   tracked_isotope_massfrac_sum_by_atomic_number[elem_z_index + 1]);
+          cell_without_atomic_data.massfracs_of_elem_z_index[elem_z_index] = massfrac;
+          cell_without_atomic_data.massfrac_sum += massfrac;
+          masses_without_atomic_data_msun[elem_z_index] += massfrac * cell_mass_msun;
+        }
+      }
+      const auto position_in_largest = std::ranges::upper_bound(
+          cells_with_largest_massfrac_without_atomic_data, cell_without_atomic_data.massfrac_sum,
+          std::ranges::greater{}, &CellMassfracsWithoutAtomicData::massfrac_sum);
+      if (cell_without_atomic_data.massfrac_sum > 0. &&
+          (position_in_largest - cells_with_largest_massfrac_without_atomic_data.begin()) < max_cells_listed) {
+        cells_with_largest_massfrac_without_atomic_data.insert(position_in_largest, cell_without_atomic_data);
+        if (std::ssize(cells_with_largest_massfrac_without_atomic_data) > max_cells_listed) {
+          cells_with_largest_massfrac_without_atomic_data.pop_back();
+        }
       }
 
       if (!has_mass_in_composition_elements) {
@@ -1047,6 +1140,29 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
           store_cell_elem_massfracs(mgi, elem_massfracs_in);
         }
       }
+    }
+
+    sentences_on_elements_without_atomic_data.clear();
+    if (cells_with_largest_massfrac_without_atomic_data.empty()) {
+      sentences_on_elements_without_atomic_data.emplace_back(
+          "each element with mass in the model has an ion in compositiondata.txt.");
+    } else {
+      sentences_on_elements_without_atomic_data.push_back(
+          std::format("these elements of the model have no ion in compositiondata.txt. Their masses [Msun]: {}.",
+                      get_text_of_largest_element_values(masses_without_atomic_data_msun, max_atomic_number)));
+      std::string cells_text;
+      for (const auto& cell : cells_with_largest_massfrac_without_atomic_data) {
+        cells_text +=
+            std::format("{}cell {} with {:.3g} ({})", cells_text.empty() ? "" : ", ", cell.mgi, cell.massfrac_sum,
+                        get_text_of_largest_element_values(cell.massfracs_of_elem_z_index, 3));
+      }
+      sentences_on_elements_without_atomic_data.push_back(std::format(
+          "the cells with the largest sums of the mass fractions of these elements, with their three largest "
+          "elements: {}.",
+          cells_text));
+    }
+    for (const auto& sentence : sentences_on_elements_without_atomic_data) {
+      printlnlog("{}", sentence);
     }
 
     if (!atomic_numbers_without_atomic_data.empty()) {
@@ -1463,8 +1579,9 @@ void read_ejecta_model() {
   printlnlog("npts_model: {}", get_npts_model());
   globals::rmax = globals::vmax * globals::tmin;
   printlnlog("vmax {:g} [cm/s] ({:.2f}c)", globals::vmax, globals::vmax / CLIGHT);
-  if (!(globals::vmax < CLIGHT)) {
-    fatal_crash("model.txt gives vmax = {:g} cm/s, but vmax must be below the speed of light", globals::vmax);
+  if (!(globals::vmax < std::min(CLIGHT, CLIGHT_PROP))) {
+    fatal_crash("model.txt gives vmax = {:g} cm/s, but vmax must be below {:.3f}c", globals::vmax,
+                std::min(CLIGHT, CLIGHT_PROP) / CLIGHT);
   }
   printlnlog("tmin {:g} [s] = {:.2f} [d]", globals::tmin, globals::tmin / DAY);
   printlnlog("rmax {:g} [cm] (at t=tmin)", globals::rmax);

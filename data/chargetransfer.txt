@@ -34,7 +34,7 @@
 #   PARAMETERS. The tables resolve the final state; the fit uses the sum over the final states.
 #
 # PARAMETERS
-# SS11 fits: ln k = ln a + b ln t4 - eexp/T, so c = d = 0. A fit uses the tabulated totals between
+# SS11 fits: ln k = ln a + b ln t4 - eexp/T, with c = d = 0. A fit uses the tabulated totals between
 #   1000 and 40000 K that lie above 1.2e-14 cm3/s. The tables floor each total of
 #   a reaction that releases energy at 1e-14 cm3/s. tmin and tmax of a fitted entry span the points that
 #   the fit used. A curve with fewer than 4 usable points gets the flat value of its 20000 K
@@ -42,6 +42,10 @@
 #   has fewer usable points, the fit takes each tabulated total above zero in that temperature range.
 #   The comment of each line gives the largest relative error of the fit or the flat value
 #   over the usable points. eexp of an SS11 entry is a fit coefficient and not a measured energy.
+#   A curve on the floor with 2 or 3 usable points gets k = floor * (1 + c * exp(d * t4)), so a is
+#   1e-05 and b = eexp = 0. The rate goes to the floor at low temperatures. The fit is a line
+#   through ln(k/floor - 1) at the usable points. tmin and tmax are 1000 and 40000 K, and the
+#   error in the comment covers each tabulated total in that range, also the totals on the floor.
 #   Below tmin, an entry with eexp > 0 keeps falling and an entry with eexp = 0 holds its value at tmin.
 # autoreverse: set from the full list of reactions in this file, not from one source alone.
 157
@@ -169,7 +173,7 @@
 18 5 2 1 1 -0.3 0 0 0 1000 30000 1 # AR85; Cloudy: 1.6e-8*Te^-0.30 = AR85
 32 2 1 1 0.000749781 0.00101538 0 0 64446.9 1000 40000 0 # SS11; fit to their tabulated k(T) over 1000-40000 K, max fit error 0% (the reaction needs energy, so the fit takes each value above zero)
 32 3 1 1 6.11594 0.784162 0 0 1555.97 1000 40000 1 # SS11; fit to their tabulated k(T) over 1000-40000 K, max fit error 9%
-32 4 1 1 3.36e-05 0 0 0 0 20000 20000 1 # SS11; flat value from their 20000 K entry (2 usable points over 1000-40000 K, max error 94%)
+32 4 1 1 1e-05 0 0.0939224 1.61197 0 1000 40000 1 # SS11; radiative floor plus an exponential, fit to their 2 values above the floor; max fit error 47% over 1000-40000 K
 32 5 1 1 6.32516 0.150424 0 0 0 1000 40000 1 # SS11; fit to their tabulated k(T) over 1000-40000 K, max fit error 4%
 32 6 1 1 8.86295 0.186951 0 0 0 1000 40000 1 # SS11; fit to their tabulated k(T) over 1000-40000 K, max fit error 9%
 34 2 1 1 9.97987e-15 10.9513 0 0 68825.3 1000 40000 0 # SS11; fit to their tabulated k(T) over 1000-40000 K, max fit error 437% (the reaction needs energy, so the fit takes each value above zero)
