@@ -2702,7 +2702,6 @@ auto main() -> int {
   // the solver/integrator throw std::domain_error only on precondition violations that this test does not trigger
   // cppcheck-suppress throwInEntryPoint
   test_toms748_and_gauss_kronrod();
-  // cppcheck-suppress throwInEntryPoint
   test_simpson_integrator();
 #ifdef USE_ZSTD
   {
