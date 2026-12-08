@@ -38,9 +38,9 @@ env:
     ASAN_OPTIONS: detect_stack_use_after_return=1:detect_leaks=0
 
 jobs:
-    # A branch that changes only text files, e.g. the pages of docs/, gets no simulation. Each step of the simulation
-    # jobs then does nothing, so the required checks of the jobs pass in seconds. A job-level condition leaves the
-    # required checks of the matrix jobs pending. The job compares the branch head with its merge base on main,
+    # A branch that changes only text files, e.g. the pages of docs/, gets no simulation. Each step of the test job
+    # then does nothing, so the required checks of the test job pass in seconds. A job-level condition leaves the
+    # required checks of a matrix job pending. The job compares the branch head with its merge base on main,
     # so a text-only commit after a code commit also runs the simulations.
     text_only_change:
         runs-on: ubuntu-26.04-arm
@@ -60,8 +60,10 @@ jobs:
                   EVENT_NAME: ${{ github.event_name }}
                   REF: ${{ github.ref }}
               run: |
-                  # The merge queue, main, the release branch, a schedule, and a manual start always run the
-                  # simulations. A branch of the merge queue gets a push event and a merge_group event.
+                  # The simulations always run for:
+                  # - an event other than a push, e.g. merge_group, a schedule, or a manual start;
+                  # - a push to main or to release;
+                  # - a push to a branch of the merge queue, which also gets a merge_group event.
                   if [ "$EVENT_NAME" != push ] || [ "$REF" = refs/heads/main ] || [ "$REF" = refs/heads/release ] \
                       || [[ "$REF" == refs/heads/gh-readonly-queue/* ]]; then
                       echo "The simulations run for the event ${EVENT_NAME} on ${REF}."

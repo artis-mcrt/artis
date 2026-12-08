@@ -8,8 +8,14 @@ The script reads the paths from the standard input. Separate the paths with NUL 
 `git diff --name-only -z` does, or with newlines. The script prints "true" for a text-only change, and "false"
 otherwise. An empty list gives "false". ci.yml uses the result to skip the simulations of a text-only branch.
 
-Each path that is not on the allowlist gives "false", e.g. a file of tests/, .github/, scripts/, or data/, the
-Makefile, a C++ file, or a preset. Give a rename as two paths, the old path and the new path (git diff --no-renames).
+Each path that is not on the allowlist gives "false". Examples of these paths are:
+
+- a file of tests/, .github/, scripts/, or data/;
+- the Makefile;
+- a C++ file;
+- a preset.
+
+Give a rename as two paths, the old path and the new path (git diff --no-renames).
 """
 
 import sys

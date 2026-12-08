@@ -393,12 +393,18 @@ simulation. Its first job compares the branch head with its merge base on
 `main`, so a text-only commit after a code commit runs the simulations.
 `scripts/text_only_change.py` reads the list of changed files and holds the
 allowlist of text files, e.g. the pages of `docs/` and `artisoptions_doc.md`.
-Each other path runs the simulations, and so do the merge queue, `main`, a
-schedule, and a manual start. `ci-checks.yml` runs in full for each push.
+Each other path runs the simulations. `ci-checks.yml` runs in full for each
+push. These events always run the simulations:
 
-The condition is on each step of the simulation jobs, so their required checks
-pass in seconds. A `paths` filter or a job-level condition leaves the required
-check of a matrix job pending, and the pull request then cannot merge. A
+- the merge queue;
+- a push to `main` or to `release`;
+- a schedule;
+- a manual start.
+
+The condition is on each step of the test job, so its required checks pass in
+seconds. A `paths` filter or a job-level condition leaves the required check of
+a matrix job pending, and the pull request then cannot merge. The `OPENMP=ON`
+and `STDPAR=ON` jobs are not required checks, so they skip at the job level. A
 skipped run uploads no `checksums` artifact, so `updatechecksums.yml` takes the
 artifact of an older commit. Add a path to the allowlist only if no build and
 no simulation reads the file.
