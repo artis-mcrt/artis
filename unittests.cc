@@ -1164,6 +1164,102 @@ void test_planck() {
   constexpr double zeta5 = 1.03692775514337;
   check_close(nu_bar, KB * temperature / H * 4. * zeta5 / zeta4, 1e-6,
               "intensity-weighted mean frequency of the full Planck spectrum");
+
+  // the reference integrals come from a calculation with 30 or more digits
+  struct PlanckBin {
+    double x_low;
+    double x_high;
+    double integral_x3_over_expm1_x;
+    double integral_x4_over_expm1_x;
+  };
+  const double nu_over_x = KB * temperature / H;
+  constexpr auto planck_bins = std::to_array<PlanckBin>({
+      {
+          .x_low = 0.002,
+          .x_high = 0.004,
+          .integral_x3_over_expm1_x = 1.8636683199996775e-8,
+          .integral_x4_over_expm1_x = 5.9900855999988667e-11,
+      },
+      {
+          .x_low = 0.012,
+          .x_high = 0.1,
+          .integral_x3_over_expm1_x = 3.2042656801521083e-4,
+          .integral_x4_over_expm1_x = 2.4008727994836471e-5,
+      },
+      {
+          .x_low = 0.0144,
+          .x_high = 0.0164,
+          .integral_x3_over_expm1_x = 4.7132845585976464e-7,
+          .integral_x4_over_expm1_x = 7.2787550072364121e-9,
+      },
+      {
+          .x_low = 0.3,
+          .x_high = 0.302,
+          .integral_x3_over_expm1_x = 1.5529752356093383e-4,
+          .integral_x4_over_expm1_x = 4.6744871370527334e-5,
+      },
+      {
+          .x_low = 0.002,
+          .x_high = 2.,
+          .integral_x3_over_expm1_x = 1.1763425939423306,
+          .integral_x4_over_expm1_x = 1.6475709468675444,
+      },
+      {
+          .x_low = 2.,
+          .x_high = 2.1,
+          .integral_x3_over_expm1_x = 0.12727031645485118,
+          .integral_x4_over_expm1_x = 0.26093763302268627,
+      },
+      {
+          .x_low = 5.,
+          .x_high = 6.,
+          .integral_x3_over_expm1_x = 0.68596322250035561,
+          .integral_x4_over_expm1_x = 3.7467987344922095,
+      },
+      {
+          .x_low = 99.,
+          .x_high = 100.,
+          .integral_x3_over_expm1_x = 6.2813361936692392e-38,
+          .integral_x4_over_expm1_x = 6.2449307820043470e-36,
+      },
+      {
+          .x_low = 0.002,
+          .x_high = 4.,
+          .integral_x3_over_expm1_x = 3.8770541588665274,
+          .integral_x4_over_expm1_x = 9.7186952055460973,
+      },
+      {
+          .x_low = 0.5,
+          .x_high = 4.,
+          .integral_x3_over_expm1_x = 3.8426807044905182,
+          .integral_x4_over_expm1_x = 9.7059788666169638,
+      },
+  });
+  for (const auto& [x_low, x_high, integral_x3_over_expm1_x, integral_x4_over_expm1_x] : planck_bins) {
+    const double nu_low = x_low * nu_over_x;
+    const double nu_high = x_high * nu_over_x;
+    check_close(radfield::calculate_planck_integral(temperature, nu_low, nu_high, false),
+                2. * H * pow4(nu_over_x) / pow2(CLIGHT) * integral_x3_over_expm1_x, 1e-12,
+                "the Planck integral of a bin matches the reference");
+    check_close(radfield::calculate_planck_integral(temperature, nu_low, nu_high, true),
+                2. * H * pow5(nu_over_x) / pow2(CLIGHT) * integral_x4_over_expm1_x, 1e-12,
+                "the integral of nu times the Planck function over a bin matches the reference");
+  }
+
+  // bin 0 of the presets. From 90000 K to 250000 K, its mean frequency changes by only 1e-5 to 3e-5 of its value for a
+  // change of 1 in ln(T_R), so the fit of T_R needs a mean frequency that increases with T_R
+  constexpr double nu_low_bin0 = CLIGHT / 40000e-8;
+  constexpr double nu_high_bin0 = nu_low_bin0 + (((CLIGHT / 1085e-8) - nu_low_bin0) / 255);
+  double previous_nu_bar_bin0 = 0.;
+  bool nu_bar_bin0_increases = true;
+  for (int T_R_step = 0; T_R_step <= 1000; T_R_step++) {
+    const double T_R = 90000. + (160. * T_R_step);
+    const double nu_bar_bin0 = radfield::calculate_planck_integral(T_R, nu_low_bin0, nu_high_bin0, true) /
+                               radfield::calculate_planck_integral(T_R, nu_low_bin0, nu_high_bin0, false);
+    nu_bar_bin0_increases = nu_bar_bin0_increases && (nu_bar_bin0 > previous_nu_bar_bin0);
+    previous_nu_bar_bin0 = nu_bar_bin0;
+  }
+  check(nu_bar_bin0_increases, "the Planck mean frequency of a bin at small x increases with T_R");
 }
 
 void test_nuclide_names() {
