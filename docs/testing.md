@@ -83,7 +83,8 @@ CI runs on every push, except on a branch whose name starts with `classic`. It b
 output files with the reference checksums in the `tests/*_inputfiles` folders. It also compiles every
 `artisoptions_*.h` preset with gcc and clang, and the classic and the NLTE nebular presets additionally with Apple
 Clang, nvc++, and hipcc, including the GPU code paths. CI installs artistools and plots the output of each test, so a
-change of an output format fails CI there.
+change of an output format fails CI there. CI installs the artistools requirement of `tests/artistools_requirement.txt`.
+A pull request can set it to a branch of artistools, but the merge queue accepts only a release.
 
 Once each week, a separate workflow builds the site with the `linkcheck` builder of Sphinx and tests every link.
 

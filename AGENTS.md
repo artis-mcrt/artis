@@ -386,7 +386,10 @@ must therefore compile with each of these compilers, and also on the paths for
 preset, because CI finds the presets with a glob.
 
 CI also installs the artistools Python package and plots the output of each
-test (see "Input and output files").
+test (see "Input and output files"). `tests/artistools_requirement.txt` holds
+the requirement that CI installs, and a pull request can set it to a branch of
+artistools. The job `Checksums agree with the queue base` stops the merge
+group until the file names a release again.
 
 ## Linting and formatting
 
