@@ -54,7 +54,7 @@ struct CellWarningMarker {
 THREADLOCALONHOST CellWarningMarker neutralcell_warned;
 THREADLOCALONHOST CellWarningMarker nne_maxit_warned;
 THREADLOCALONHOST CellWarningMarker uppermost_ion_warned;
-THREADLOCALONHOST CellWarningMarker ionfract_overflow_warned;
+THREADLOCALONHOST CellWarningMarker ionfractions_overflow_warned;
 
 // LTE ionisation balance from the Saha equation. Returns phi = N_ion / (N_(ion+1) * nne) in [cm^3], the same
 // quantity that phi_rate_balance() returns for the nebular approximation.
@@ -143,8 +143,7 @@ THREADLOCALONHOST CellWarningMarker ionfract_overflow_warned;
 
 // assume a value for nne and then calculate the resulting nne
 // the difference between the assumed and calculated nne is returned
-// With zero_fractions_after_overflow, an element whose product of the ion population ratios overflows gives no
-// electrons.
+// With zero_fractions_after_overflow, an element gives no electrons if the calculation of its ion fractions overflows.
 auto nne_solution_f(const double nne_assumed, const int nonemptymgi, const bool force_saha,
                     const bool zero_fractions_after_overflow) -> double {
   double nne_after = 0.;  // the resulting nne after setting the ion balance with nne_assumed
@@ -305,7 +304,7 @@ auto find_converged_nne(const int nonemptymgi, double nne_max, const bool force_
 
   constexpr double nne_min = 0.;
   const auto f_nne_min = f_nne(nne_min);
-  // At the upper limit, an element whose product of the ion population ratios overflows gives no electrons.
+  // At nne_max, an element gives no electrons if the calculation of its ion fractions overflows.
   auto f_nne_max = nne_solution_f(nne_max, nonemptymgi, force_saha, true);
   // Nearly pure hydrogen with an atomic mass below MH can have more electrons than rho / MH. The bound is then the
   // total electron density. The factor covers the rounding of the float nnetot.
@@ -383,15 +382,15 @@ auto find_converged_nne(const int nonemptymgi, double nne_max, const bool force_
   return uppermost_ion;
 }
 
-void calculate_ionfractions_from_pop_ratios(const std::span<const double> pop_ratios_to_next_ion,
+void calculate_ionfractions_from_pop_ratios(const std::span<const double> pop_ratios_ion_to_upperion,
                                             const std::span<double> ionfractions) {
-  const auto uppermost_ion = pop_ratios_to_next_ion.size();
+  const auto uppermost_ion = pop_ratios_ion_to_upperion.size();
   assert_always(ionfractions.size() == uppermost_ion + 1);
 
-  // logarithm of the population of each ion relative to the uppermost ion
+  // the logarithm of the population of each ion relative to the uppermost ion
   ionfractions[uppermost_ion] = 0.;
   for (auto ion = uppermost_ion; ion-- > 0;) {
-    const double finite_pop_ratio = std::min(pop_ratios_to_next_ion[ion], std::numeric_limits<double>::max());
+    const double finite_pop_ratio = std::min(pop_ratios_ion_to_upperion[ion], std::numeric_limits<double>::max());
     ionfractions[ion] = ionfractions[ion + 1] + std::log(finite_pop_ratio);
   }
 
@@ -434,20 +433,21 @@ void calculate_ionfractions(const int element, const int nonemptymgi, const doub
       std::ranges::fill(ionfractions, 0.);
       return;
     }
-    if (ionfract_overflow_warned.is_first_occurrence(nonemptymgi)) {
+    if (ionfractions_overflow_warned.is_first_occurrence(nonemptymgi)) {
       printlnlog(
-          "[warning] calculate_ionfractions: cell {} timestep {}: the product of the ion population ratios overflows "
-          "for Z={}, so the code uses their logarithms (nne {:g} [cm^-3], T_e {:g} [K]; repeats suppressed)",
+          "[warning] calculate_ionfractions: cell {} timestep {}: the calculation of the ion fractions overflows for "
+          "Z={}, so the code uses the logarithms of the population ratios (nne {:g} [cm^-3] and T_e {:g} [K] of this "
+          "evaluation; repeats suppressed)",
           grid::get_mgi_of_nonemptymgi(nonemptymgi), globals::timestep, get_atomicnumber(element), nne,
           grid::Te_allcells[nonemptymgi]);
     }
-    THREADLOCALONHOST std::vector<double> pop_ratios_to_next_ion;
-    reserve_resize(pop_ratios_to_next_ion, static_cast<size_t>(uppermost_ion));
+    THREADLOCALONHOST std::vector<double> pop_ratios_ion_to_upperion;
+    reserve_resize(pop_ratios_ion_to_upperion, static_cast<size_t>(uppermost_ion));
     for (int ion = 0; ion < uppermost_ion; ion++) {
-      pop_ratios_to_next_ion[ion] =
+      pop_ratios_ion_to_upperion[ion] =
           nne * (use_phi_saha ? phi_saha(element, ion, nonemptymgi) : phi_rate_balance(element, ion, nonemptymgi));
     }
-    calculate_ionfractions_from_pop_ratios(pop_ratios_to_next_ion, ionfractions);
+    calculate_ionfractions_from_pop_ratios(pop_ratios_ion_to_upperion, ionfractions);
     return;
   }
 

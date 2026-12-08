@@ -2216,20 +2216,25 @@ void test_ionfractions_from_pop_ratios() {
   std::println("Ion fractions from population ratios...");
   std::array<double, 3> ionfractions{};
   calculate_ionfractions_from_pop_ratios(std::array{6., 0.5}, ionfractions);
-  check_close(ionfractions[0], 3. / 4.5, 1e-14, "ion fraction of the lowest ion from the population ratios");
-  check_close(ionfractions[1], 0.5 / 4.5, 1e-14, "ion fraction of the middle ion from the population ratios");
-  check_close(ionfractions[2], 1. / 4.5, 1e-14, "ion fraction of the uppermost ion from the population ratios");
+  check_close(ionfractions[0], 3. / 4.5, 1e-14, "the ion fraction of the lowest ion from the population ratios");
+  check_close(ionfractions[1], 0.5 / 4.5, 1e-14, "the ion fraction of the middle ion from the population ratios");
+  check_close(ionfractions[2], 1. / 4.5, 1e-14, "the ion fraction of the uppermost ion from the population ratios");
 
   // the product of the ratios is 2.5e399, which is larger than the maximum of a double
-  std::array<double, 4> ionfractions_of_overflow{};
-  calculate_ionfractions_from_pop_ratios(std::array{0.25, 1e200, 1e200}, ionfractions_of_overflow);
-  check_close(ionfractions_of_overflow[0], 0.2, 1e-12, "ion fraction of the lowest ion after an overflow");
-  check_close(ionfractions_of_overflow[1], 0.8, 1e-12, "ion fraction of the dominant ion after an overflow");
-  check_close(ionfractions_of_overflow[2], 0.8e-200, 1e-12, "ion fraction of a trace ion after an overflow");
-  check(ionfractions_of_overflow[3] == 0., "an ion fraction below the range of a double is zero");
+  std::array<double, 4> ionfractions_of_overflowing_product{};
+  calculate_ionfractions_from_pop_ratios(std::array{0.25, 1e200, 1e200}, ionfractions_of_overflowing_product);
+  check_close(ionfractions_of_overflowing_product[0], 0.2, 1e-12,
+              "the ion fraction of the lowest ion after an overflow");
+  check_close(ionfractions_of_overflowing_product[1], 0.8, 1e-12,
+              "the ion fraction of the dominant ion after an overflow");
+  check_close(ionfractions_of_overflowing_product[2], 0.8e-200, 1e-12,
+              "the ion fraction of a trace ion after an overflow");
+  check(ionfractions_of_overflowing_product[3] == 0., "an ion fraction below the range of a double is zero");
 
   calculate_ionfractions_from_pop_ratios(std::array{std::numeric_limits<double>::infinity(), 2.}, ionfractions);
   check_close(ionfractions[0], 1., 1e-14, "an infinite population ratio puts the element into the lower ion");
+  check(ionfractions[1] < 1e-300 && ionfractions[2] < 1e-300,
+        "an infinite population ratio leaves almost no population in the upper ions");
 }
 
 void test_nonthermal_solve_upper_triangular() {
