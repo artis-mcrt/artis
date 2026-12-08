@@ -1167,9 +1167,15 @@ void open_log_files_and_log_job_configuration(const CommandLineOptions& options)
 #ifdef USE_SIMPSON_INTEGRATOR
   printlnlog("Simpson rule");
 #else
-  printlnlog(RATECOEFF_INTEGRALS_USE_SIMPSON_RULE
-                 ? "Simpson rule for the rate coefficients, Gauss-Kronrod quadrature for the free-bound frequency"
-                 : "Gauss-Kronrod quadrature");
+  if constexpr (!RATECOEFF_INTEGRALS_USE_SIMPSON_RULE) {
+    printlnlog("Gauss-Kronrod quadrature");
+  } else if constexpr (FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL) {
+    printlnlog("Simpson rule for the rate coefficients");
+  } else {
+    printlnlog(
+        "Simpson rule for the rate coefficients, Gauss-Kronrod quadrature to sample the frequency of a "
+        "free-bound photon");
+  }
 #endif
 
   if (!options.walltime_limit_hours_str.empty()) {

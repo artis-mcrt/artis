@@ -67,12 +67,14 @@ auto ratecoeff_integrator(const F& func_integrand, const double a, const double 
                           double* abserr) -> double {
   if constexpr (RATECOEFF_INTEGRALS_USE_SIMPSON_RULE) {
     // a sample at each table point and at the middle of each table interval
+    // nearest integer, because nvc++ has no std::lround for a device
     const int table_interval_count =
-        static_cast<int>(std::lround((last_phixs_nuovernuedge - 1.) / globals::NPHIXSNUINCREMENT));
+        static_cast<int>(std::floor(((last_phixs_nuovernuedge - 1.) / globals::NPHIXSNUINCREMENT) + 0.5));
     *abserr = 0.;
     return simpson_integrator(func_integrand, a, b, std::max(3, (2 * table_interval_count) + 1));
+  } else {
+    return integrator(func_integrand, a, b, epsrel, abserr);
   }
-  return integrator(func_integrand, a, b, epsrel, abserr);
 }
 
 #endif  // INTEGRATOR_H

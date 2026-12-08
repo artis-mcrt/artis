@@ -2429,6 +2429,47 @@ void test_chargetransfer_helpers() {
         "singly_charged_ratecoeff gives zero for an endothermic reaction");
 }
 
+// the composite Simpson rule of the rate coefficient integrals
+void test_simpson_integrator() {
+  std::println("Simpson integrator...");
+  check(std::fabs(simpson_integrator([](const double x) { return std::sin(x); }, 0., std::numbers::pi, 1001) - 2.) <
+            1e-10,
+        "simpson_integrator of sin over [0, pi] is 2");
+
+#ifndef USE_SIMPSON_INTEGRATOR
+  // The reference is the sum of one Gauss-Kronrod quadrature for each table interval, which a GPU build does not have.
+  // The function has a change of gradient at each inner table point, as a cross-section table with linear
+  // interpolation gives. The table points are at multiples of 0.01.
+  const auto zigzag_times_exp = [](const double x) {
+    const double table_position = x * 100.;
+    const int interval = std::min(static_cast<int>(table_position), 99);
+    const double fraction = table_position - interval;
+    const double table_value = (interval % 2 == 0) ? 1. + (2. * fraction) : 3. - (2. * fraction);
+    return table_value * std::exp(-3. * x);
+  };
+  double abserr{NAN};
+  double integral_each_interval = 0.;
+  for (int interval = 0; interval < 90; interval++) {
+    integral_each_interval += integrator<31>(zigzag_times_exp, interval / 100., (interval + 1) / 100., 1e-10, &abserr);
+  }
+  const double integral_simpson = simpson_integrator(zigzag_times_exp, 0., 0.9, 181);
+  check(std::fabs((integral_simpson / integral_each_interval) - 1.) < 1e-9,
+        "simpson_integrator with a sample at each table point and at the middle of each table interval resolves a "
+        "table with linear interpolation");
+
+  // the table layout of a phixsdata.txt file without phixsdata_v2.txt, which has 90 table intervals below the upper
+  // limit of the integrals
+  globals::NPHIXSPOINTS = 100;
+  globals::NPHIXSNUINCREMENT = 0.1;
+  last_phixs_nuovernuedge = 10.;
+  const double integral_selected_quadrature =
+      RATECOEFF_INTEGRALS_USE_SIMPSON_RULE ? integral_simpson : integrator(zigzag_times_exp, 0., 0.9, 1e-10, &abserr);
+  check(std::fabs((ratecoeff_integrator(zigzag_times_exp, 0., 0.9, 1e-10, &abserr) / integral_selected_quadrature) -
+                  1.) < 1e-12,
+        "ratecoeff_integrator uses the quadrature that RATECOEFF_INTEGRALS_USE_SIMPSON_RULE selects");
+#endif
+}
+
 // the TOMS 748 root finder and Gauss-Kronrod quadrature extracted from Boost.Math
 void test_toms748_and_gauss_kronrod() {
   std::println("TOMS 748 root finder and Gauss-Kronrod quadrature...");
@@ -2440,30 +2481,9 @@ void test_toms748_and_gauss_kronrod() {
   check(std::fabs(root - 0.7390851332151607) < 1e-10, "toms748_solve finds the fixed point of cos(x)");
   check(iterations < 50, "toms748_solve converges in fewer than the maximum iterations");
 
-  check(std::fabs(simpson_integrator([](const double x) { return std::sin(x); }, 0., std::numbers::pi, 1001) - 2.) <
-            1e-10,
-        "simpson_integrator of sin over [0, pi] is 2");
-
 #ifndef USE_SIMPSON_INTEGRATOR
-  // A function with a change of gradient at each of 101 table points, as a cross-section table with linear
-  // interpolation gives. The reference is the sum of one rule for each interval of the table.
-  const auto zigzag_times_exp = [](const double x) {
-    const double table_position = x * 100.;
-    const int interval = std::min(static_cast<int>(table_position), 99);
-    const double fraction = table_position - interval;
-    const double table_value = (interval % 2 == 0) ? 1. + (2. * fraction) : 3. - (2. * fraction);
-    return table_value * std::exp(-3. * x);
-  };
+  // in a GPU build, integrator() is the Simpson rule, which gives no error estimate
   double abserr{NAN};
-  double integral_each_interval = 0.;
-  for (int interval = 0; interval < 100; interval++) {
-    integral_each_interval += integrator<31>(zigzag_times_exp, interval / 100., (interval + 1) / 100., 1e-10, &abserr);
-  }
-  check(std::fabs((simpson_integrator(zigzag_times_exp, 0., 1., 201) / integral_each_interval) - 1.) < 1e-9,
-        "simpson_integrator with a sample at each table point and at the middle of each table interval resolves a "
-        "table with linear interpolation");
-
-  // the Simpson integrator of a GPU build gives no error estimate and uses only three sample points here
   const double integral_sin =
       integrator([](const double x) { return std::sin(x); }, 0., std::numbers::pi, 1e-10, &abserr);
   check(std::fabs(integral_sin - 2.) < 1e-12, "gauss_kronrod_integrate of sin over [0, pi] is 2");
@@ -2682,6 +2702,8 @@ auto main() -> int {
   // the solver/integrator throw std::domain_error only on precondition violations that this test does not trigger
   // cppcheck-suppress throwInEntryPoint
   test_toms748_and_gauss_kronrod();
+  // cppcheck-suppress throwInEntryPoint
+  test_simpson_integrator();
 #ifdef USE_ZSTD
   {
     const ZstdTestFolder zstd_test_folder;
