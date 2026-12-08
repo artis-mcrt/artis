@@ -71,8 +71,8 @@ const double LZ_VGRID_DLOG = std::log(LZ_VGRID_MAX_CMS / LZ_VGRID_MIN_CMS) / (LZ
 // the temperature grid of the rate coefficient tables, the same grid as in ratecoeff.cc
 const double T_STEP_LOG = (std::log(MAXTEMP) - std::log(MINTEMP)) / (RATECOEFF_TABLESIZE - 1.);
 
-// nodes of the impact parameter integral for one channel. The cross section then has an error of about 1% or less.
-constexpr int LZ_IMPACT_PARAMETER_NODES = 24;
+// With this node count, the cross section has an error below 1% where sigma v is above RADIATIVE_CT_FLOOR.
+constexpr int LZ_INCIDENCE_ANGLE_NODES_PER_HALF_PI = 24;
 
 // nodes of the thermal average integral
 constexpr int LZ_THERMALNODES = 48;
@@ -211,9 +211,9 @@ auto sigma_lz_sorted_channels(const std::span<const LZChannel> channels, const d
   std::vector<double> p_pass(channels.size());
   std::vector<double> captured(channels.size());
 
-  // Between adjacent crossing radii, integrate over the angle between the trajectory and the radius at the outer
-  // crossing, with b = rx sin(angle) and b db = rx^2 sin(angle) cos(angle) dangle. The integrand is then smooth where
-  // the radial velocity goes to zero.
+  // The integral has one segment below each crossing radius rx, down to the next radius or to b = 0. The variable of a
+  // segment is the incidence angle of the trajectory on the sphere of radius rx, with b = rx sin(angle). The factor
+  // cos(angle) of b db then cancels the factor 1 / cos(angle) in the transfer probability of a weak channel.
   double integral_au2 = 0.;
   for (std::size_t outer_channel = 0; outer_channel < channels.size(); outer_channel++) {
     const double rx_outer_au = channels[outer_channel].rx_au;
@@ -222,14 +222,15 @@ auto sigma_lz_sorted_channels(const std::span<const LZChannel> channels, const d
       // levels with equal energies have equal crossing radii
       continue;
     }
-    const double crossing_angle_min = std::asin(rx_inner_au / rx_outer_au);
-    const double crossing_angle_range = (PI / 2.) - crossing_angle_min;
-    const int nnodes = static_cast<int>(std::ceil(LZ_IMPACT_PARAMETER_NODES * crossing_angle_range / (PI / 2.)));
-    const double crossing_angle_step = crossing_angle_range / nnodes;
+    const double incidence_angle_min = std::asin(rx_inner_au / rx_outer_au);
+    const double incidence_angle_range = (PI / 2.) - incidence_angle_min;
+    const int nnodes =
+        static_cast<int>(std::ceil(LZ_INCIDENCE_ANGLE_NODES_PER_HALF_PI * incidence_angle_range / (PI / 2.)));
+    const double incidence_angle_step = incidence_angle_range / nnodes;
 
     for (int i = 0; i < nnodes; i++) {
-      const double crossing_angle = crossing_angle_min + ((i + 0.5) * crossing_angle_step);
-      const double b_au = rx_outer_au * std::sin(crossing_angle);
+      const double incidence_angle = incidence_angle_min + ((i + 0.5) * incidence_angle_step);
+      const double b_au = rx_outer_au * std::sin(incidence_angle);
 
       // inbound: a crossing takes the fraction (1 - p) out of the entrance channel. The crossings after
       // the entrance channel is almost empty have a negligible effect.
@@ -253,8 +254,8 @@ auto sigma_lz_sorted_channels(const std::span<const LZChannel> channels, const d
         p_entrance = p_entrance_new;
       }
 
-      integral_au2 += (1. - p_entrance) * rx_outer_au * rx_outer_au * std::sin(crossing_angle) *
-                      std::cos(crossing_angle) * crossing_angle_step;
+      integral_au2 += (1. - p_entrance) * rx_outer_au * rx_outer_au * std::sin(incidence_angle) *
+                      std::cos(incidence_angle) * incidence_angle_step;
     }
   }
 

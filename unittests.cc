@@ -2303,8 +2303,8 @@ void test_chargetransfer_helpers() {
   // in the weak coupling limit, the cross section of a channel is 4 pi w rx^2 / v, and the channels add
   const auto sigma_weak_coupling_charge2 = [ip_donor](const double deltae_erg, const double v_cms) {
     const double rx_au = E_HARTREE / deltae_erg;
-    const double splitting_au = rx_au * rx_au * std::exp(-std::sqrt(2. * ip_donor / E_HARTREE) * rx_au);
-    const double w_au = PI / 2. * splitting_au * splitting_au * rx_au * rx_au;
+    const double du_au = rx_au * rx_au * std::exp(-std::sqrt(2. * ip_donor / E_HARTREE) * rx_au);
+    const double w_au = PI / 2. * du_au * du_au * rx_au * rx_au;
     return 4. * PI * w_au * rx_au * rx_au * A_BOHR_CM * A_BOHR_CM * V_ATOMIC_CMS / v_cms;
   };
   check_close(chargetransfer::sigma_lz_channel(2, deltae, ip_donor, 1e9), sigma_weak_coupling_charge2(deltae, 1e9),
@@ -2314,8 +2314,13 @@ void test_chargetransfer_helpers() {
               sigma_weak_coupling_charge2(deltae_weak[0], 1e9) + sigma_weak_coupling_charge2(deltae_weak[1], 1e9) +
                   sigma_weak_coupling_charge2(deltae_weak[2], 1e9),
               2e-3, "sigma_lz_channels gives the sum of the weak coupling limits of the channels");
+  const auto deltae_equal = std::array{deltae, deltae};
+  check_close(chargetransfer::sigma_lz_channels(2, deltae_equal, ip_donor, 1e9),
+              2. * sigma_weak_coupling_charge2(deltae, 1e9), 2e-3,
+              "sigma_lz_channels gives the sum of the weak coupling limits of two channels with equal energies");
 
-  // the converged values of the impact parameter integral, from Gauss-Legendre quadrature
+  // the converged values of the impact parameter integral, from Gauss-Legendre quadrature over the incidence angle on
+  // each segment, with no early stop of the inbound walk
   check_close(chargetransfer::sigma_lz_channel(2, deltae, ip_donor, 1e7), 3.959259e-17, 1e-2,
               "sigma_lz_channel agrees with the converged integral of one channel");
   check_close(chargetransfer::sigma_lz_channel(2, deltae, 6. * EV, 1.5e6), 3.041778e-24, 1e-2,
