@@ -333,7 +333,7 @@ Select the quadrature of the rate coefficient integrals over the frequency range
 
 The values of the option select these quadratures:
 
-- false: adaptive 61-point Gauss-Kronrod quadrature over the frequency range of the integral. The quadrature compares its error estimate with a tolerance on the scale of the frequency interval in Hz, so it never divides the interval. A table usually has more than 61 table points, so the quadrature does not resolve the structure of the cross section. For the Fe I ground state of a test data set with 500 table points in each table, the spontaneous recombination coefficient is 9% too low at 10000 K.
+- false: adaptive 61-point Gauss-Kronrod quadrature over the frequency range of the integral. The quadrature compares its error estimate with a tolerance on the scale of the frequency interval in Hz, so it never divides the interval. A table has NPHIXSPOINTS table points, usually more than 61, so the quadrature does not resolve the structure of the cross section. For the Fe I ground state of a test data set with 500 table points in each table, the spontaneous recombination coefficient is 9% too low at 10000 K.
 
 - true: the composite Simpson rule with a sample at each table point and at the middle of each table interval. The integral over a table interval from nu_a to nu_b is (nu_b - nu_a) / 6 * (f(nu_a) + 4 f(nu_mid) + f(nu_b)). Here f is the integrand, and nu_mid is the middle of the interval. The rule needs about 16 times more evaluations of the integrand for 500 table points.
 
