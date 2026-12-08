@@ -263,6 +263,9 @@ The header:
   number of values. The rule of the corner velocity of format version 1 also applies.
 - The values of `costheta_edges` are the cosines of the polar angles. The first value is exactly -1 at the -z axis,
   or exactly 0 at the mirror plane. The last value is exactly 1 at the +z axis. An edge at 0 is the plane z = 0.
+- `sn3d` takes each value of `costheta_edges` between the first and the last as exactly 0 if its absolute value is
+  1e-8 or less. An example is the result 6.1e-17 of `numpy.cos(numpy.pi / 2)`. The other rules of this list apply
+  to the values after this change. `sn3d` stops if a changed value follows a value of 0.
 - The last value of `phi_edges_radians` must be 2 pi. `sn3d` accepts a difference of 1e-8 and then uses the exact
   value.
 - Each cell in cos(theta) must be wider than 1e-8, and each cell in phi must be wider than 1e-8 rad. A polar edge

@@ -2,7 +2,8 @@
 
 This page gives each method of ARTIS: a short description, the options that select it, and its reference. Use it when
 you describe the method of your results. [How a simulation works](simulation.md) gives the sequence of the steps, and
-[Compile-time options](options.md) describes each option in full.
+[Compile-time options](options.md) describes each option in full. [The limits of the method](#the-limits-of-the-method)
+lists the main approximations.
 
 The log file of {term}`rank` 0 holds the git version and the options of a run (see [Running sn3d](running.md)).
 `artistools describe <model folder>` gives the main options of a run together with their effect.
@@ -650,3 +651,86 @@ not become a k-packet. With the remaining probability, the packet scatters and k
     - the line-binned opacity: Fontes, Fryer, Hungerford, Wollaeger & Korobkin (2020), MNRAS, 493, 4143-4171,
       doi:10.1093/mnras/staa485;
     - these modes in ARTIS: Shingles et al. (in prep).
+
+## The limits of the method
+
+This section lists the main approximations of the present code. Each item names the options or the
+{term}`presets <preset>` that it applies to. [Option presets](presets.md) gives the values of the options in each
+preset.
+
+### The motion of the ejecta
+
+The ejecta are in {term}`homologous expansion` for the whole simulation, with every preset. The code solves no
+equation of hydrodynamics, so the energy of the decays and of the radiation does not change the velocity of the
+matter. The composition of a cell changes only by the decays.
+
+### The lines
+
+- In the default mode, each line has a {term}`Sobolev <Sobolev approximation>` optical depth (see
+  [the opacity of the r-packets](#the-opacity-of-the-r-packets)). A line has no width in the comoving frame, so a
+  packet meets the line at one point. The binned opacities also take the weight of a line from its Sobolev optical
+  depth.
+- With [RPKT_USE_BINNED_OPACITIES](options.md#rpkt_use_binned_opacities) or
+  [VPKT_USE_BINNED_OPACITIES](options.md#vpkt_use_binned_opacities), the wavelength bins span 60 to 40000 Angstroms.
+  A line outside this range adds to no bin, so the binned opacities give it no opacity.
+
+### The terms of order v/c
+
+- With [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift) false, the Doppler factor of
+  the frequency is the first-order factor $1 - \mathbf{n} \cdot \mathbf{v} / c$. The `classic`, the `nltenebular`,
+  and the `nltephotospheric` presets have this value.
+- With the value true, which the `kilonova_lte` preset has, the Sobolev optical depth also uses the time $t$. The
+  velocity gradient of a relativistic homologous flow is $\gamma / t$ in the comoving frame, so the optical depth is
+  a factor $\gamma$ too large. The densities use the volume in the rest frame and the time $t$ ([issue
+  694](https://github.com/artis-mcrt/artis/issues/694)).
+- The {term}`estimators <estimator>` of the r-packets add $\varepsilon_\mathrm{cmf} \, ds$ for a path $ds$ in the
+  rest frame (see [the radiation field model](#the-radiation-field-model)). The estimator of the gamma-ray deposition
+  has one more Doppler factor. The two forms differ by a term of order v/c ([issue
+  692](https://github.com/artis-mcrt/artis/issues/692)).
+
+### The gas state
+
+- No preset gives a value to
+  [NLTE_TIME_DEPENDENT_FIRST_TIMESTEP](options.md#nlte_time_dependent_first_timestep). The ionisation balance and the
+  thermal balance of these presets then have no time term (see [the NLTE populations](#the-nlte-populations)).
+- The first `num_lte_timesteps` timesteps use {term}`LTE` (see [Plan a simulation](planning.md#the-first-timesteps)).
+  The `classic` and the `kilonova_lte` presets have no NLTE levels, so every ion has Boltzmann excitation (see
+  [the populations without NLTE levels](#the-populations-without-nlte-levels)).
+- Only the NLTE solver has the autoionisation and the dielectronic capture, and only for the levels of
+  [autoion.txt](inputfiles.md#autoiontxt). The macro atom, the k-packets, and the thermal balance have neither
+  process ([issue 219](https://github.com/artis-mcrt/artis/issues/219)).
+
+### The atomic data
+
+A transition without a collision strength in [transitiondata.txt](inputfiles.md#transitiondatatxt) gets an
+approximate collisional rate:
+
+- The thermal collisions of a permitted line use the formula of van Regemorter (1962), ApJ, 136, 906-915,
+  doi:10.1086/147445. The mean Gaunt factor `g_bar` in `macroatom.cc` has the value 0.2 for every
+  line.
+- The thermal collisions of a forbidden line use the effective collision strength
+  $\Omega = 0.01 \, g_l \, g_u$ of Axelrod (1980). $g_l$ and $g_u$ are the statistical weights of the two levels.
+- The non-thermal excitation of a permitted line also uses the formula of van Regemorter (1962). A forbidden line
+  without a collision strength has no non-thermal excitation.
+
+The thermal collisional ionisation uses the formula of Mihalas (1978), eq. 5-79, with the photoionisation cross
+section at the threshold. Its Gaunt factor is 0.1 for the ion stage I, 0.2 for the ion stage II, and 0.3 for a
+higher ion stage.
+
+### The non-thermal particles
+
+- The `classic` and the `kilonova_lte` presets have no non-thermal ionisation and no non-thermal excitation
+  ([NT_SCHEME](options.md#nt_scheme)). All of the deposited lepton energy then heats the gas.
+- The deposited energy of the alpha particles and of the fission fragments is heat only (see
+  [the decays](#the-decays-and-the-thermalisation-of-the-particles)).
+- The `classic`, the `nltenebular`, and the `nltephotospheric` presets deposit the energy of the decay particles at
+  once ([PARTICLE_THERMALISATION_SCHEME](options.md#particle_thermalisation_scheme)).
+- The `kilonova_lte` preset gives the adiabatic loss rate $E / t$ to every particle
+  ([PARTICLE_THERMALISATION_SCHEME](options.md#particle_thermalisation_scheme)). The exact rate of
+  `TIMEDEPENDENT_WITH_ADIABATIC_LOSS` is $E (E + 2 m c^2) / ((E + m c^2) \, t)$, which is $2 E / t$ for a
+  non-relativistic particle ([issue 693](https://github.com/artis-mcrt/artis/issues/693)).
+
+### The Monte Carlo noise
+
+The estimators of each cell have Monte Carlo noise, and no check of the code measures it. [Analyse the
+results](analysis.md#is-the-packet-count-sufficient) gives a test with a second run.

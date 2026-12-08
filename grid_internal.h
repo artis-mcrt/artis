@@ -129,6 +129,8 @@ void set_rho_tmin(int modelgridindex, float x);
 [[nodiscard]] auto get_tracked_isotope_massfrac_sum_by_atomic_number(int mgi)
     -> std::array<double, max_atomic_number + 1>;
 void calc_modelinit_totmassnuclides();
+// the volume [cm3] at tmin of a cell of the input model, from the cell edges of model.txt
+[[nodiscard]] auto get_inputcellvolume(int mgi) -> double;
 
 // grid_geometry.cc
 [[gnu::pure]] DEVICE_FUNC auto get_propgridtype() -> GridType;
