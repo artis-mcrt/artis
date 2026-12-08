@@ -116,7 +116,7 @@ constexpr auto engrid(int index) -> double { return SF_EMIN + (index * DELTA_E);
 // column j at engrid_mid(j), and the solution y of column j is at that energy. The grid error of the deposition
 // fractions and of the rate coefficients is smaller with these inputs at engrid_mid(j) than at engrid(j). The code
 // uses engrid() for these quantities:
-// - the rows;
+// - the row energy;
 // - the source;
 // - the secondary-electron distribution;
 // - the energy of each matrix term.
