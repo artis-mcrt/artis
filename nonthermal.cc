@@ -2573,7 +2573,8 @@ DEVICE_FUNC void do_ntlepton_deposit(Packet& pkt) {
 // The discretised equation is the integral form of the degradation equation (equation 7 of Kozma & Fransson 1992;
 // equation 2 of Li, Hillier & Dessart 2012) extended with the Auger-electron source term: equation 8 of Shingles et al.
 // (2020), section 2.5.
-auto solve_spencerfano(const int nonemptymgi, const int timestep, const int iteration) -> bool {
+auto solve_spencerfano(const int nonemptymgi, const int timestep, const int iteration,
+                       const bool lte_fallback_changed_after_last_solution) -> bool {
   const auto modelgridindex = grid::get_mgi_of_nonemptymgi(nonemptymgi);
   bool skip_solution = false;
   if (timestep < globals::num_lte_timesteps + 1) {
@@ -2604,13 +2605,10 @@ auto solve_spencerfano(const int nonemptymgi, const int timestep, const int iter
       "{:g} fracdiff {:g}",
       timestep, timestep_last_solved, nne_per_ion, nne_per_ion_last, nne_per_ion_fracdiff);
 
-  // the excitation list of the last solution can hold an element that fell back to LTE in a later pass
-  const bool cell_has_lte_fallback = COLLISIONAL_HEATING_FROM_LEVELPOPS &&
-                                     std::ranges::any_of(std::views::iota(0, get_nelements()), [&](const int element) {
-                                       return elem_nlte_solve_fell_back_to_lte(nonemptymgi, element);
-                                     });
+  // The excitation list holds no transition of an element in the LTE fallback (see
+  // COLLISIONAL_HEATING_FROM_LEVELPOPS), so a change of that state of an element needs a new list.
   if (timestep_last_solved == timestep && nne_per_ion_fracdiff < SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF &&
-      !cell_has_lte_fallback) {
+      !(COLLISIONAL_HEATING_FROM_LEVELPOPS && lte_fallback_changed_after_last_solution)) {
     printlnlog("Keeping Spencer-Fano solution of timestep {} because x_e fracdiff {:g} < {:g}", timestep,
                nne_per_ion_fracdiff, SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF);
 
