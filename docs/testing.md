@@ -79,7 +79,12 @@ change that must not alter the results, a mismatch in CI is an error in the chan
 
 ## Continuous integration
 
-CI runs on every push, except on a branch whose name starts with `classic`. It builds with `REPRODUCIBLE=ON ZSTD=ON FASTMATH=OFF MAX_NODE_SIZE=2` and compares md5 checksums of the
+CI runs on every push, except on a branch whose name starts with `classic`. For a branch that changes only text files,
+e.g. the pages of `docs/`, the tests run no simulation. `ci.yml` finds such a branch from the files that changed since
+its merge base on `main`, and `scripts/text_only_change.py` holds the list of the text files. The required checks of the
+tests then pass in seconds. The merge queue and `main` always run the simulations.
+
+CI builds with `REPRODUCIBLE=ON ZSTD=ON FASTMATH=OFF MAX_NODE_SIZE=2` and compares md5 checksums of the
 output files with the reference checksums in the `tests/*_inputfiles` folders. It also compiles every
 `artisoptions_*.h` preset with gcc and clang, and the classic and the NLTE nebular presets additionally with Apple
 Clang, nvc++, and hipcc, including the GPU code paths. CI installs artistools and plots the output of each test, so a
@@ -165,4 +170,5 @@ step is in the valid time range of the new test.
 without a reference file compares nothing and gives a warning. After the first complete CI run, the "Update checksums"
 workflow writes the reference checksums.
 
-A new test must run in CI in about ten minutes or less. Every push runs the full matrix.
+A new test must run in CI in about ten minutes or less. Each push runs the full matrix, except for a branch that changes
+only text files.

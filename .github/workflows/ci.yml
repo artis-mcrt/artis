@@ -38,6 +38,46 @@ env:
     ASAN_OPTIONS: detect_stack_use_after_return=1:detect_leaks=0
 
 jobs:
+    # A branch that changes only text files, e.g. the pages of docs/, gets no simulation. Each step of the simulation
+    # jobs then does nothing, so the required checks of the jobs pass in seconds. A job-level condition leaves the
+    # required checks of the matrix jobs pending. The job compares the branch head with its merge base on main,
+    # so a text-only commit after a code commit also runs the simulations.
+    text_only_change:
+        runs-on: ubuntu-26.04-arm
+        timeout-minutes: 5
+        name: Find a text-only change
+        outputs:
+            text_only_change: ${{ steps.compare.outputs.text_only_change }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+                  filter: blob:none
+
+            - name: Compare the branch head with its merge base on main
+              id: compare
+              env:
+                  EVENT_NAME: ${{ github.event_name }}
+                  REF: ${{ github.ref }}
+              run: |
+                  # The merge queue, main, the release branch, a schedule, and a manual start always run the
+                  # simulations. A branch of the merge queue gets a push event and a merge_group event.
+                  if [ "$EVENT_NAME" != push ] || [ "$REF" = refs/heads/main ] || [ "$REF" = refs/heads/release ] \
+                      || [[ "$REF" == refs/heads/gh-readonly-queue/* ]]; then
+                      echo "The simulations run for the event ${EVENT_NAME} on ${REF}."
+                      echo "text_only_change=false" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+                  if ! merge_base=$(git merge-base origin/main HEAD); then
+                      echo "The simulations run, because the job found no merge base of HEAD and origin/main."
+                      echo "text_only_change=false" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+                  echo "The job compares HEAD with the merge base ${merge_base}."
+                  # --no-renames lists both paths of a rename, so a move of a C++ file into docs/ runs the simulations
+                  text_only_change=$(git diff --name-only --no-renames -z "$merge_base" HEAD | python3 scripts/text_only_change.py)
+                  echo "text_only_change=${text_only_change}" >> "$GITHUB_OUTPUT"
+
     # The stored checksums of a pull request are correct only for the code of its own CI run.
     # The results of two pull requests that change the results do not add, so the combined code needs new checksums.
     # This job fails in seconds for such a merge group. The other jobs do not wait for it.
@@ -80,6 +120,9 @@ jobs:
                   exit 1
 
     testmodels:
+        needs: text_only_change
+        # a failed text_only_change job gives no output, and the simulations then run
+        if: ${{ !cancelled() }}
         strategy:
             matrix:
                 testname:
@@ -116,13 +159,21 @@ jobs:
         env:
             OMPI_MCA_memory: ${{ inputs.testmode == 'ON' && '^patcher' || '' }}
             TESTMODE: ${{ inputs.testmode }}
+            # each step of the job has a condition on this value
+            TEXT_ONLY_CHANGE: ${{ needs.text_only_change.outputs.text_only_change }}
 
         steps:
+            - name: Skip the simulation of a text-only change
+              if: env.TEXT_ONLY_CHANGE == 'true'
+              run: echo "::notice::The branch changes only text files, so the job runs no simulation and uploads no checksums."
+
             - uses: actions/checkout@v7
+              if: env.TEXT_ONLY_CHANGE != 'true'
               with:
                   fetch-depth: 0
 
             - name: Install Open MPI and set compiler to g++-16
+              if: env.TEXT_ONLY_CHANGE != 'true'
               run: |
                   echo "CXX=g++-16" >> $GITHUB_ENV
                   echo "OMPI_CXX=g++-16" >> $GITHUB_ENV
@@ -130,12 +181,13 @@ jobs:
                   sudo apt-get install -y --no-install-recommends g++-16 openmpi-bin libopenmpi-dev libzstd-dev zstd
 
             - name: Show CPU type and core count
+              if: env.TEXT_ONLY_CHANGE != 'true'
               run: |
                   g++ -march=native -Q --help=target | grep -- '-march=  ' | cut -f3
                   python3 -c 'import multiprocessing; print(f"CPU count: {multiprocessing.cpu_count()}")'
 
             - name: Cache test atomic data
-              if: ${{ !startsWith(matrix.testname, 'classicmode') && !startsWith(matrix.testname, 'nltephotospheric') && matrix.testname != 'kilonova_1d_timedepnlte' }}
+              if: ${{ !startsWith(matrix.testname, 'classicmode') && !startsWith(matrix.testname, 'nltephotospheric') && matrix.testname != 'kilonova_1d_timedepnlte' && env.TEXT_ONLY_CHANGE != 'true' }}
               uses: actions/cache@v6
               id: cache-testatomicdata
               with:
@@ -145,7 +197,7 @@ jobs:
                   key: atomicdata_feconi-${{ hashFiles('tests/atomic_data_release.txt') }}
 
             - name: Cache test atomic data classic
-              if: ${{ startsWith(matrix.testname, 'classicmode') }}
+              if: ${{ startsWith(matrix.testname, 'classicmode') && env.TEXT_ONLY_CHANGE != 'true' }}
               uses: actions/cache@v6
               id: cache-testatomicdata-classic
               with:
@@ -153,7 +205,7 @@ jobs:
                   key: atomicdata_classic-${{ hashFiles('tests/atomic_data_release.txt') }}
 
             - name: Cache test atomic data nltephotospheric
-              if: ${{ startsWith(matrix.testname, 'nltephotospheric') }}
+              if: ${{ startsWith(matrix.testname, 'nltephotospheric') && env.TEXT_ONLY_CHANGE != 'true' }}
               uses: actions/cache@v6
               id: cache-testatomicdata-nltephotospheric
               with:
@@ -161,7 +213,7 @@ jobs:
                   key: atomicdata_hefeconi_fe_i_to_vii-${{ hashFiles('tests/atomic_data_release.txt') }}
 
             - name: Cache test atomic data kilonova_1d_timedepnlte
-              if: ${{ startsWith(matrix.testname, 'kilonova_1d_timedepnlte') }}
+              if: ${{ startsWith(matrix.testname, 'kilonova_1d_timedepnlte') && env.TEXT_ONLY_CHANGE != 'true' }}
               uses: actions/cache@v6
               id: cache-testatomicdata-sryzrlace
               with:
@@ -170,46 +222,50 @@ jobs:
 
             # tests/runtest.sh holds the commands of each step of a test
             - name: Download/extract test data
+              if: env.TEXT_ONLY_CHANGE != 'true'
               run: tests/runtest.sh ${{ matrix.testname }} setup
 
             - name: cat artisoptions.h
+              if: env.TEXT_ONLY_CHANGE != 'true'
               run: cat tests/${{ matrix.testname }}_testrun/artisoptions.h
 
             - name: Compile
+              if: env.TEXT_ONLY_CHANGE != 'true'
               run: tests/runtest.sh ${{ matrix.testname }} build
 
             - name: Copy the model folder for a simulation in one job
-              if: matrix.testname == 'nebular_1d_3dgrid' && inputs.testmode != 'ON'
+              if: matrix.testname == 'nebular_1d_3dgrid' && inputs.testmode != 'ON' && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/
               run: cp -a ${{ matrix.testname }}_testrun ${{ matrix.testname }}_onejob
 
             - name: Check the input
+              if: env.TEXT_ONLY_CHANGE != 'true'
               id: inputcheck
               run: tests/runtest.sh ${{ matrix.testname }} inputcheck
 
             # sn3d -c reads small 1D and 2D models of format version 2, and it must stop for damaged copies of them
             - name: Check the reader of model.txt of format version 2
-              if: matrix.testname == 'classicmode_3d_formatversion2'
+              if: matrix.testname == 'classicmode_3d_formatversion2' && env.TEXT_ONLY_CHANGE != 'true'
               run: tests/runtest.sh ${{ matrix.testname }} formatcheck
 
             - name: Run test job0 start
               id: run_job0
-              if: always()
+              if: always() && env.TEXT_ONLY_CHANGE != 'true'
               run: tests/runtest.sh ${{ matrix.testname }} job0
 
             - name: cat job0 estimators
-              if: always()
+              if: always() && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/${{ matrix.testname }}_testrun/
               # zstdcat decompresses to the standard output
               run: zstdcat job_from_ts0000/estimators*.out.zst
 
             - name: cat job0 output log
-              if: always()
+              if: always() && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/${{ matrix.testname }}_testrun/
               run: cat job_from_ts0000/output_0-0.txt
 
             - name: Checksum job0 output files
-              if: always()
+              if: always() && env.TEXT_ONLY_CHANGE != 'true'
               continue-on-error: ${{ inputs.testmode == 'ON' }}
               run: |
                   # The marker file shows that the run step succeeded and that the script wrote the
@@ -230,38 +286,38 @@ jobs:
 
             - name: Run test job1 resume
               id: run_job1
-              if: always()
+              if: always() && env.TEXT_ONLY_CHANGE != 'true'
               run: tests/runtest.sh ${{ matrix.testname }} resume
 
             - name: cat job1 estimators
-              if: always()
+              if: always() && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/${{ matrix.testname }}_testrun/
               # the job folder with the highest start timestep is the one of the resume run
               run: zstdcat "$(ls -d job_from_ts* | grep -v ts0000 | tail -n 1)"/estimators*.out.zst
 
             - name: cat job1 output log
-              if: always()
+              if: always() && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/${{ matrix.testname }}_testrun/
               run: cat "$(ls -d job_from_ts* | grep -v ts0000 | tail -n 1)"/output_0-0.txt
 
             - name: show deposition.out
-              if: always() && inputs.testmode != 'ON'
+              if: always() && inputs.testmode != 'ON' && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/${{ matrix.testname }}_testrun/
               run: |
                   zstdcat deposition.out.zst
 
             - name: Run exspec
               id: run_exspec
-              if: always()
+              if: always() && env.TEXT_ONLY_CHANGE != 'true'
               run: tests/runtest.sh ${{ matrix.testname }} exspec
 
             - name: cat exspec log
-              if: always()
+              if: always() && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/${{ matrix.testname }}_testrun/
               run: cat exspec.txt
 
             - name: Checksum job1 output files
-              if: always()
+              if: always() && env.TEXT_ONLY_CHANGE != 'true'
               continue-on-error: ${{ inputs.testmode == 'ON' }}
               run: |
                   # The marker has the rules of the job0 checksum step, and it needs all three run steps.
@@ -278,7 +334,7 @@ jobs:
                   exit "$checksums_status"
 
             - name: Compare the two jobs with a simulation in one job
-              if: always() && matrix.testname == 'nebular_1d_3dgrid' && inputs.testmode != 'ON'
+              if: always() && matrix.testname == 'nebular_1d_3dgrid' && inputs.testmode != 'ON' && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/${{ matrix.testname }}_onejob
               run: |
                   # A resumed job must give the same results as a simulation in one job. The comparison has no
@@ -322,7 +378,7 @@ jobs:
                   trap - EXIT
 
             - name: Prepare for next steps
-              if: always()
+              if: always() && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/${{ matrix.testname }}_testrun
               run: |
                   # the artifact upload must not follow the symlink to the repository root
@@ -330,7 +386,7 @@ jobs:
 
             - name: Upload output files
               uses: actions/upload-artifact@v7
-              if: always() && inputs.testmode != 'ON' && inputs.uploadoutputfiles == 'ON'
+              if: always() && inputs.testmode != 'ON' && inputs.uploadoutputfiles == 'ON' && env.TEXT_ONLY_CHANGE != 'true'
               with:
                   name: test-${{ matrix.testname }}-output
                   path: tests/${{ matrix.testname }}_testrun
@@ -338,64 +394,64 @@ jobs:
 
             - name: Upload checksum files
               uses: actions/upload-artifact@v7
-              if: always() && inputs.testmode != 'ON'
+              if: always() && inputs.testmode != 'ON' && env.TEXT_ONLY_CHANGE != 'true'
               with:
                   name: ${{ matrix.testname }}_inputfiles
                   path: tests/${{ matrix.testname }}_inputfiles/results_md5*
 
             - name: Setup uv
               uses: astral-sh/setup-uv@v10.4.0
-              if: always() && inputs.testmode != 'ON'
+              if: always() && inputs.testmode != 'ON' && env.TEXT_ONLY_CHANGE != 'true'
               id: setup-uv
               with:
                 enable-cache: "false"
 
             - name: Install artistools
-              if: always() && inputs.testmode != 'ON'
+              if: always() && inputs.testmode != 'ON' && env.TEXT_ONLY_CHANGE != 'true'
               run: |
                   uv tool install artistools@latest
 
             - name: Show CPU core time
-              if: always() && inputs.testmode != 'ON'
+              if: always() && inputs.testmode != 'ON' && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/${{ matrix.testname }}_testrun/
               run: |
                   artistools corehours .
 
             - name: Plot light curve
-              if: always() && inputs.testmode != 'ON'
+              if: always() && inputs.testmode != 'ON' && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/
               run: |
                   artistools plotlightcurves ${{ matrix.testname }}_testrun
                   artistools plotlightcurves --frompackets ${{ matrix.testname }}_testrun
 
             - name: Plot spectrum nebular
-              if: always() && inputs.testmode != 'ON' && startsWith(matrix.testname, 'nebular')
+              if: always() && inputs.testmode != 'ON' && startsWith(matrix.testname, 'nebular') && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/
               run: |
                   artistools plotspectra --frompackets -t 200 ${{ matrix.testname }}_testrun
 
             - name: Plot spectrum classicmode
-              if: always() && inputs.testmode != 'ON' && startsWith(matrix.testname, 'classicmode_')
+              if: always() && inputs.testmode != 'ON' && startsWith(matrix.testname, 'classicmode_') && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/
               run: |
                   artistools plotspectra --frompackets -t 4-6 ${{ matrix.testname }}_testrun
 
             - name: Plot virtual packet spectrum classicmode_1d
-              if: always() && inputs.testmode != 'ON' && startsWith(matrix.testname, 'classicmode_1d')
+              if: always() && inputs.testmode != 'ON' && startsWith(matrix.testname, 'classicmode_1d') && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/
               run: |
                   artistools plotspectra -t 4-6 -plotvspecpol 0 1 2 3 12 13 14 -- ${{ matrix.testname }}_testrun
                   artistools plotspectra -t 4-6 -plotvspecpol 0 1 2 3 12 13 14 --frompackets ${{ matrix.testname }}_testrun
 
             - name: Plot virtual packet spectrum classicmode_3d
-              if: always() && inputs.testmode != 'ON' && startsWith(matrix.testname, 'classicmode_3d')
+              if: always() && inputs.testmode != 'ON' && startsWith(matrix.testname, 'classicmode_3d') && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/
               run: |
                   artistools plotspectra -t 4-6 -plotvspecpol 0 1 2 -- ${{ matrix.testname }}_testrun
                   artistools plotspectra -t 4-6 -plotvspecpol 0 1 2 --frompackets ${{ matrix.testname }}_testrun
 
             - name: Plot spectrum kilonova
-              if: always() && inputs.testmode != 'ON' && startsWith(matrix.testname, 'kilonova')
+              if: always() && inputs.testmode != 'ON' && startsWith(matrix.testname, 'kilonova') && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/
               run: |
                   artistools plotspectra --frompackets -t ${{ startsWith(matrix.testname, 'kilonova_1d_timedepnlte') && '8.5' || '1.5' }} ${{ matrix.testname }}_testrun
@@ -403,7 +459,7 @@ jobs:
                   artistools plotspectra --frompackets --showemission -t ${{ startsWith(matrix.testname, 'kilonova_1d_timedepnlte') && '8.5' || '1.5' }} ${{ matrix.testname }}_testrun
 
             - name: Upload plot files
-              if: always() && inputs.testmode != 'ON' && inputs.uploadoutputfiles == 'ON'
+              if: always() && inputs.testmode != 'ON' && inputs.uploadoutputfiles == 'ON' && env.TEXT_ONLY_CHANGE != 'true'
               uses: actions/upload-artifact@v7
               with:
                   name: test-${{ matrix.testname }}-output-pdf
@@ -417,6 +473,8 @@ jobs:
         runs-on: ubuntu-26.04-arm
         timeout-minutes: ${{ inputs.testmode == 'ON' && 360 || 40 }}
         name: kilonova_1d_openmp_nochecksums
+        needs: text_only_change
+        if: ${{ !cancelled() && needs.text_only_change.outputs.text_only_change != 'true' }}
         env:
             OMPI_MCA_memory: ${{ inputs.testmode == 'ON' && '^patcher' || '' }}
         steps:
@@ -474,6 +532,8 @@ jobs:
         runs-on: ubuntu-26.04-arm
         timeout-minutes: ${{ inputs.testmode == 'ON' && 360 || 40 }}
         name: kilonova_1d_stdpar_nochecksums
+        needs: text_only_change
+        if: ${{ !cancelled() && needs.text_only_change.outputs.text_only_change != 'true' }}
         env:
             OMPI_MCA_memory: ${{ inputs.testmode == 'ON' && '^patcher' || '' }}
         steps:
@@ -521,8 +581,9 @@ jobs:
               run: cat job_from_ts0000/output_0-0.txt
 
     combine_checksums:
-        needs: testmodels
-        if: always() && inputs.testmode != 'ON'
+        needs: [text_only_change, testmodels]
+        # a text-only change gives no checksums artifact, so updatechecksums.yml takes the artifact of an older commit
+        if: always() && inputs.testmode != 'ON' && needs.text_only_change.outputs.text_only_change != 'true'
         runs-on: ubuntu-26.04-arm
         steps:
             - name: Download test output
