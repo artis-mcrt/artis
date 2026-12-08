@@ -276,8 +276,10 @@ error status. To run only one step, give its name as the second argument.
 
 Change a step of a test in `tests/runtest.sh`, not in `ci.yml`. The test job
 of the workflow adds only the marker files for `updatechecksums.yml`, the
-comparison with a simulation in one job, and the steps that show or upload the
-results. The `OPENMP=ON` and `STDPAR=ON` jobs have their own steps.
+comparison with a simulation in one job, and the steps that show, check, or
+upload the results. The steps with artistools stay in `ci.yml`, so
+`tests/runtest.sh` does not need artistools. The `OPENMP=ON` and `STDPAR=ON`
+jobs have their own steps.
 
 CI builds with libzstd, so the output files are `.zst`. The checksum steps of
 `tests/runtest.sh` pipe each output file through `zstdcat` and `md5sum` and
@@ -385,9 +387,8 @@ must therefore compile with each of these compilers, and also on the paths for
 `GPU=ON`. A new compile-time option must go into every `artisoptions_*.h`
 preset, because CI finds the presets with a glob.
 
-CI also installs the artistools Python package. For each test, it reads the
-estimator, NLTE, radiation field, and deposition files, and it plots the light
-curves and the spectra (see "Input and output files").
+CI also installs the artistools Python package, and it reads output files of
+each test with it (see "Input and output files").
 
 ## Linting and formatting
 
@@ -620,12 +621,12 @@ The code must compile with nvc++ and with hipcc, also with `STDPAR=ON GPU=ON`.
 
 - The artistools Python package reads the output files. Do not change their
   formats. Do not make them optional. `linelist.out` must stay
-  byte-compatible. CI reads these files of each test with artistools, so a
-  change of their format fails CI there:
-  - the estimator files;
-  - the NLTE files and the radiation field files, for the tests that write them;
-  - `deposition.out`;
-  - the files of the light curve and spectrum plots, e.g. `linelist.out`.
+  byte-compatible. CI reads these files with artistools, so a change of their
+  format fails CI there:
+  - the estimator files and `deposition.out` of each test;
+  - the NLTE files and the radiation field files of the tests that write them;
+  - the files that the plot steps of `ci.yml` read, e.g. the packet files and
+    `linelist.out`.
 - The numeric values of some enumerations are also part of that interface, e.g.
   `packet_type`, `absorption_type`, and the `EMTYPE_*` constants in `packet.h`.
   Do not renumber them.

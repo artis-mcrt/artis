@@ -359,10 +359,9 @@ jobs:
               if: always() && inputs.testmode != 'ON'
               working-directory: tests/${{ matrix.testname }}_testrun/
               env:
-                  # only these tests write the NLTE and the radiation field files
-                  HAS_NLTE_FILES: ${{ startsWith(matrix.testname, 'nebular') || startsWith(matrix.testname, 'nltephotospheric') || matrix.testname == 'kilonova_1d_timedepnlte' }}
+                  HAS_NLTE_AND_RADFIELD_FILES: ${{ startsWith(matrix.testname, 'nebular') || startsWith(matrix.testname, 'nltephotospheric') || matrix.testname == 'kilonova_1d_timedepnlte' }}
               run: |
-                  # Each reader stops for an absent file. The checks below find a short row, a text value, and an absent column.
+                  # A reader stops for an absent NLTE, radiation field, or deposition file. It skips a job folder with no estimator file.
                   "$(artistools python)" - <<'EOF'
                   import os
                   import artistools as at
@@ -374,7 +373,7 @@ jobs:
                       "nlte": ["timestep", "modelgridindex", "Z", "ion_stage", "level", "n_LTE", "n_NLTE"],
                       "radfield": ["timestep", "modelgridindex", "bin_num", "nu_lower", "nu_upper", "J", "T_R", "W"],
                   }
-                  if os.environ["HAS_NLTE_FILES"] == "true":
+                  if os.environ["HAS_NLTE_AND_RADFIELD_FILES"] == "true":
                       tables["nlte"] = at.nltepops.read_nltepops(".")
                       tables["radfield"] = at.radfield.read_radfield(".")
                   for name, table in tables.items():
@@ -383,9 +382,11 @@ jobs:
                       missing_columns = set(required_columns[name]) - set(table.columns)
                       assert not missing_columns, f"{name} has no column {sorted(missing_columns)}"
                       # artistools keeps a null in some columns of the estimators, e.g. in a ratio of two heating rates
-                      checked = table.select(required_columns[name]) if name == "estimators" else table
-                      assert checked.null_count().sum_horizontal().item() == 0, f"{name} has a row with an absent value"
-                      assert all(dtype.is_numeric() for dtype in checked.dtypes), f"{name} has a column of text"
+                      columns_without_nulls = table.select(required_columns[name]) if name == "estimators" else table
+                      assert columns_without_nulls.null_count().sum_horizontal().item() == 0, f"{name} has a row with an absent value"
+                      assert all(dtype.is_numeric() for dtype in columns_without_nulls.dtypes), f"{name} has a column of text"
+                  # a job folder with no estimator file gives no timestep of the estimators
+                  assert set(tables["estimators"]["timestep"]) == set(tables["deposition.out"]["timestep"]), "the estimators and deposition.out have different timesteps"
                   EOF
 
             - name: Show CPU core time
