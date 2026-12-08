@@ -42,7 +42,7 @@ jobs:
     # The results of two pull requests that change the results do not add, so the combined code needs new checksums.
     # This job fails in seconds for such a merge group. The other jobs do not wait for it.
     # The merge queue removes the pull request only if this job is a required check.
-    # The job also stops a merge group whose tests/artistools_requirement.txt names a branch of artistools.
+    # The job also stops a merge group whose tests/artistools_requirement.txt names no release of artistools.
     queue_checksums_base:
         if: github.event_name == 'merge_group'
         runs-on: ubuntu-26.04-arm
@@ -84,7 +84,7 @@ jobs:
               run: |
                   artistools_requirement=$(grep -v -e '^#' -e '^$' tests/artistools_requirement.txt)
                   if [[ ! "$artistools_requirement" =~ ^artistools(@latest|@[0-9][0-9A-Za-z.]*|==[0-9][0-9A-Za-z.]*)?$ ]]; then
-                      echo "::error::tests/artistools_requirement.txt names '${artistools_requirement}', which is not a release of artistools. Release artistools, then change the file to artistools@latest."
+                      echo "::error::tests/artistools_requirement.txt names '${artistools_requirement}', which is not a release of artistools. Release artistools. Then change the file to artistools@latest."
                       exit 1
                   fi
                   echo "The merge group installs the artistools release '${artistools_requirement}'."

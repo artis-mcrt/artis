@@ -1,4 +1,8 @@
 # The test jobs of ci.yml give the line below to "uv tool install".
 # A pull request can change it to a branch of artistools, e.g. git+https://github.com/artis-mcrt/artistools@<branch>.
-# The merge queue accepts only a release: artistools, artistools@latest, artistools@<version>, or artistools==<version>.
+# The merge queue accepts only a release in one of these forms:
+# - artistools
+# - artistools@latest
+# - artistools@<version>
+# - artistools==<version>
 artistools@latest
