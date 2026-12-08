@@ -656,8 +656,9 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
         // from the last solve of that partner (see sum_reaction_list() in chargetransfer.cc). The
         // elements solve in order, so a pass that changed the range of a later element gave the
         // earlier elements the previous range. One more sweep gives those elements the new range.
-        // Only the first such pass of the cell holds the convergence, because a range that
-        // oscillates would otherwise use every pass.
+        // Without the acceleration, only the first such pass of the cell holds the convergence,
+        // because a range that oscillates would otherwise use every pass. With the acceleration,
+        // this test can hold again until the test before the element solves holds once.
         const bool hold_for_range_sweep =
             ENABLE_CHARGE_TRANSFER_REACTIONS && nlte_solution_changed && !extra_range_sweep_used;
         if (hold_for_range_sweep) {
@@ -665,8 +666,7 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
               "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: the changes converged, but a "
               "solution range changed. The charge transfer rates need one more sweep.",
               mgi, nts, nlte_iter);
-          // with the acceleration, the next pass makes the sweep, and the flag stays for the test before
-          // its element solves
+          // with the acceleration, only the test before the element solves sets the flag
           if constexpr (!NLTE_TE_NNE_USE_ANDERSON_ACCEL) {
             extra_range_sweep_used = true;
           }
