@@ -108,7 +108,9 @@ the option in `artisoptions_doc.md`, not the generated text.
 A new option must go into every `artisoptions_*.h` preset and into `artisoptions_doc.md`, under the same heading and at
 the same position in each file. CI finds the presets with a glob, so a missing preset stops the build.
 `scripts/make_options_docs.py` stops when a preset declares an option that `artisoptions_doc.md` does not describe. It
-also stops when the type or the parameter list of a preset declaration differs from `artisoptions_doc.md`.
+also stops when the type or the parameter list of an option differs between a preset and `artisoptions_doc.md`. Each
+line of a preset that starts at the left margin and holds `constexpr` must declare an option in the form of
+`artisoptions_doc.md`. A helper constant with a lower-case name thus also stops the script.
 
 When you rename or remove an option, or change its type or its form, search the repository for its name:
 

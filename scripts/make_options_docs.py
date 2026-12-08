@@ -17,8 +17,9 @@ It also checks that the presets and artisoptions_doc.md declare the same options
 - a preset declares an option that the doc does not describe;
 - a preset does not declare an option of the doc;
 - the doc declares an option two times;
-- the type or the parameter list of a preset declaration differs from the doc;
-- a line of a preset holds constexpr, but it does not declare an option in the form of the doc.
+- the type or the parameter list of an option differs between a preset and the doc;
+- a line of a preset starts at the left margin and holds constexpr outside a comment, but it does not declare an
+  option in the form of the doc.
 
 These checks cover every tracked preset, also a preset that PRESETS_NOT_ON_PAGE keeps off the page.
 
@@ -49,10 +50,16 @@ PRESETS_NOT_ON_PAGE = ("kilonova_nlte",)
 GROUP_PATTERN = re.compile(r"^// --- (.+?) ---$")
 COMMENT_PATTERN = re.compile(r"^\s*//(.*)$")
 DECLARATION_PATTERN = re.compile(r"^constexpr\s+(.+?)\s*\b([A-Z][A-Z0-9_]*)\b\s*(\([^)]*\))?\s*;$")
+# a string literal, which stays in the text, or a comment
+PRESET_COMMENT_PATTERN = re.compile(r"""("(?:\\.|[^"\\\n])*")|//[^\n]*|/\*.*?\*/[ \t]*""", re.DOTALL)
 # a line that starts at the left margin and holds the word constexpr
 PRESET_CONSTEXPR_LINE_PATTERN = re.compile(r"^(?!\s).*\bconstexpr\b.*$", re.MULTILINE)
-# the type and the name of an option of a preset on one line, then the parameters, the value, or the body
-PRESET_DECLARATION_PATTERN = re.compile(r"constexpr[ \t]+([^=\n]+?)[ \t]*\b([A-Z][A-Z0-9_]*)\b\s*(\([^)]*\))?\s*[;={]")
+# the type and the name of an option of a preset on one line, then the parameter list, the value, or the body
+PRESET_DECLARATION_PATTERN = re.compile(
+    r"constexpr[ \t]+([^=(){};\n]+?)[ \t]*\b([A-Z][A-Z0-9_]*)\b\s*(\([^)]*\))?\s*[;={]"
+)
+# a space after "(" or before "," or ")", which the comparison of two declarations ignores
+SPACE_IN_PARAMETER_LIST_PATTERN = re.compile(r"(?<=\() | (?=[,)])")
 # the full stop that ends the first sentence of a description, but not the full stop of "e.g.", "i.e.", or "et al."
 END_OF_SENTENCE_PATTERN = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<!\bet al)\.(?=\s+[A-Z(])")
 
@@ -393,18 +400,21 @@ def read_presets() -> dict[str, str]:
 
 
 def check_presets_match_doc(presets: dict[str, str], groups: list[Group]) -> None:
-    """Stop when the option declarations of a preset and of artisoptions_doc.md differ.
+    """Stop when a declaration of a preset has no equal declaration in artisoptions_doc.md.
 
-    The form of a preset declaration has one space between the words and no attribute [[maybe_unused]].
+    Also stop when artisoptions_doc.md declares an option two times. The comparison reads a preset without its comments
+    and without each attribute [[maybe_unused]]. It ignores the line breaks, a second space between two words, and a
+    space after "(" or before "," or ")".
     """
     doc_forms: dict[str, str] = {}
     for option in (option for group in groups for option in group.options):
         if option.name in doc_forms:
             message = f"{DOC_PATH.name} declares the option {option.name} two times"
             raise ValueError(message)
-        doc_forms[option.name] = f"{option.type_name} {option.name}{option.parameters}"
+        doc_form = " ".join(f"{option.type_name} {option.name}{option.parameters}".split())
+        doc_forms[option.name] = SPACE_IN_PARAMETER_LIST_PATTERN.sub("", doc_form)
     for preset, text in presets.items():
-        text_without_comments = re.sub(r"//[^\n]*|/\*.*?\*/[ \t]*", "", text, flags=re.DOTALL)
+        text_without_comments = PRESET_COMMENT_PATTERN.sub(r"\1", text)
         undocumented: set[str] = set()
         for line_match in PRESET_CONSTEXPR_LINE_PATTERN.finditer(text_without_comments):
             match = PRESET_DECLARATION_PATTERN.match(text_without_comments, line_match.start())
@@ -416,7 +426,7 @@ def check_presets_match_doc(presets: dict[str, str], groups: list[Group]) -> Non
                 raise ValueError(message)
             name = match.group(2)
             preset_form = " ".join(f"{match.group(1)} {name}{match.group(3) or ''}".split())
-            preset_form = preset_form.replace("[[maybe_unused]] ", "").replace("( ", "(")
+            preset_form = SPACE_IN_PARAMETER_LIST_PATTERN.sub("", preset_form.replace("[[maybe_unused]] ", ""))
             if name not in doc_forms:
                 undocumented.add(name)
             elif preset_form != doc_forms[name]:
