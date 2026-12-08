@@ -498,7 +498,7 @@ The accelerator forgets its history when an element falls back to LTE or changes
 
 - a step away from the map output that is larger than twice the residual.
 
-The convergence test comes before the injection, so a converged cell keeps the output of a plain pass. A cell that reaches [NLTE_TE_NNE_MAXITER](#nlte_te_nne_maxiter) also ends with a plain pass. A pass with a new non-thermal solution makes no injection. If nne per ion changed by more than [NLTE_TE_NNE_RELTOL](#nlte_te_nne_reltol) since the previous non-thermal solution, the loop tests the convergence after the NLTE solutions of that pass. These NLTE solutions are the first with the new non-thermal solution.
+The convergence test comes before the injection, so a converged cell keeps the output of a plain pass. A cell that reaches [NLTE_TE_NNE_MAXITER](#nlte_te_nne_maxiter) also ends with a plain pass. A pass with a new non-thermal solution (see [SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF](#sf_re_solve_within_timestep_min_nneperion_fracdiff)) makes no injection. If nne per ion differs by more than [NLTE_TE_NNE_RELTOL](#nlte_te_nne_reltol) from that of the previous non-thermal solution of the timestep, the loop does not stop before the NLTE solutions of that pass. These NLTE solutions are the first with the new non-thermal solution. If the test before them passed, the loop tests the convergence again after them, as it does without the acceleration.
 
 **Preset values:** classic `false`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `false`
 
@@ -508,7 +508,7 @@ The convergence test comes before the injection, so a converged cell keeps the o
 
 The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. Without the acceleration, the loop stops when the change of each value between two passes is at or below the tolerance. With the acceleration, the loop also needs an estimate of the remaining error at or below the tolerance.
 
-The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.95]. The first sample after a reset uses rho = 0.5. T_e and nne each get an estimate, and the larger one counts. A pass with a changed map skips the estimate. With the charge transfer reactions or the acceleration, the same value is the tolerance of the ion population test.
+The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.95]. The first sample after a reset uses rho = 0.5. T_e and nne each get an estimate, and the larger one counts. A pass with a changed map skips the estimate. With the charge transfer reactions or the acceleration, the same value is the tolerance of the ion population test. With the acceleration, it is also the limit for the difference of nne per ion between two non-thermal solutions (see [NLTE_TE_NNE_USE_ANDERSON_ACCEL](#nlte_te_nne_use_anderson_accel)).
 
 **Preset values:** classic `0.04`, kilonova_lte `0.01`, nltenebular `0.04`, nltephotospheric `0.04`
 
