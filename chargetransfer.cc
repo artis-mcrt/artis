@@ -242,6 +242,9 @@ auto sigma_lz_sorted_channels(const std::span<const LZChannel> channels, const d
   return 2. * PI * integral_au2 * A_BOHR_CM * A_BOHR_CM;
 }
 
+// the upper limit of x = E / kT in the thermal average integral
+constexpr double LZ_THERMAL_MAX_E_OVER_KT = 40.;
+
 // thermal average k(T) = <sigma * v> [cm3/s] over a Maxwell distribution of the relative velocity,
 // with sigma(v) interpolated from the tabulated cross section on the velocity grid
 auto lz_thermal_average(const std::array<double, LZ_VGRIDSIZE>& sigmatable, const double T, const double mu_grams)
@@ -250,8 +253,7 @@ auto lz_thermal_average(const std::array<double, LZ_VGRIDSIZE>& sigmatable, cons
 
   // integrate sigma(v(x)) * x^2 * exp(-x) over ln x, with x = E / kT
   constexpr double XMIN = 1e-3;
-  constexpr double XMAX = 40.;
-  const double dlnx = std::log(XMAX / XMIN) / (LZ_THERMALNODES - 1);
+  const double dlnx = std::log(LZ_THERMAL_MAX_E_OVER_KT / XMIN) / (LZ_THERMALNODES - 1);
 
   double integral = 0.;
   for (int i = 0; i < LZ_THERMALNODES; i++) {
@@ -269,8 +271,13 @@ auto lz_thermal_average(const std::array<double, LZ_VGRIDSIZE>& sigmatable, cons
 // tabulate the rate coefficient of a reaction on the temperature grid, with the radiative floor
 auto make_lz_ratecoeff_table(const std::span<const LZChannel> channels, const double mu_grams)
     -> std::array<double, RATECOEFF_TABLESIZE> {
+  // lz_thermal_average() reads sigma up to the node above this velocity. One more node covers the rounding.
+  const double v_thermal_max_cms = std::sqrt(2. * KB * MAXTEMP * LZ_THERMAL_MAX_E_OVER_KT / mu_grams);
+  const int nvelocities_in_thermal_range =
+      std::clamp(static_cast<int>(std::log(v_thermal_max_cms / LZ_VGRID_MIN_CMS) / LZ_VGRID_DLOG) + 3, 1, LZ_VGRIDSIZE);
+
   std::array<double, LZ_VGRIDSIZE> sigmatable{};
-  for (int i = 0; i < LZ_VGRIDSIZE; i++) {
+  for (int i = 0; i < nvelocities_in_thermal_range; i++) {
     sigmatable[i] = sigma_lz_sorted_channels(channels, lz_vgrid_v_cms(i));
   }
 
