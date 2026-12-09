@@ -404,7 +404,7 @@ void map_sphericalmodelto3dgrid() {
         (get_cellcoordmin(cellindex, 1) + get_cellcoordmax(cellindex, 1)) / 2,
         (get_cellcoordmin(cellindex, 2) + get_cellcoordmax(cellindex, 2)) / 2,
     };
-    const int mgi = get_spherical_model_cellindex_tmin(pos_mid);
+    const int mgi = get_spherical_model_mgi_from_pos_tmin(pos_mid);
     // the corner cells outside the outermost shell are empty, and so is a cell of a model cell with zero density
     set_propcell_modelgridindex(cellindex, (mgi >= 0 && modelgrid_input[mgi].rhoinit > 0) ? mgi : -1);
   }
@@ -442,46 +442,6 @@ void map_modeltogrid_direct() {
     const int mgi = (modelgrid_input[cellindex].rhoinit > 0) ? cellindex : -1;
     set_propcell_modelgridindex(cellindex, mgi);
   }
-}
-
-auto get_inputcellvolume(const int mgi) -> double {
-  switch (get_modelgridtype()) {
-    case GridType::SPHERICAL1D: {
-      const double v_inner = (mgi == 0) ? 0. : vout_model[mgi - 1];
-      return (pow3(vout_model[mgi]) - pow3(v_inner)) * 4 * PI * pow3(globals::tmin) / 3.;
-    }
-
-    case GridType::CYLINDRICAL2D: {
-      const int n_r = mgi % ncoord_model[0];
-      const double delta_rcyl = globals::vmax * t_model / ncoord_model[0];
-      // the z axis of a mirrored model is from 0 to vmax, and each cell also fills its mirror cell
-      const double delta_z = (model_mirror_z ? 1. : 2.) * globals::vmax * t_model / ncoord_model[1];
-      const double mirrorfactor = model_mirror_z ? 2. : 1.;
-      return mirrorfactor * pow3(globals::tmin / t_model) * delta_z * PI *
-             (pow2((n_r + 1) * delta_rcyl) - pow2(n_r * delta_rcyl));
-    }
-
-    case GridType::CARTESIAN3D: {
-      // Assumes cells are cubes here - all same volume.
-      return pow3(2 * globals::vmax * globals::tmin) / (ncoordgrid[0] * ncoordgrid[1] * ncoordgrid[2]);
-    }
-
-    case GridType::SPHERICAL2D:
-    case GridType::SPHERICAL3D: {
-      // the radial index of a cell changes fastest. A 2D spherical model has one cell of phi from 0 to 2 pi.
-      const int index_r = mgi % ncoord_model[0];
-      const int index_costheta = (mgi / ncoord_model[0]) % ncoord_model[1];
-      const int index_phi = mgi / (ncoord_model[0] * ncoord_model[1]);
-      const double radialpart =
-          (pow3(model_vel_r_edges[index_r + 1]) - pow3(model_vel_r_edges[index_r])) * pow3(globals::tmin) / 3.;
-      const double polarpart = model_costheta_edges[index_costheta + 1] - model_costheta_edges[index_costheta];
-      // each cell of a mirrored model also fills its mirror cell
-      const double mirrorfactor = model_mirror_z ? 2. : 1.;
-      return mirrorfactor * radialpart * polarpart * (model_phi_edges[index_phi + 1] - model_phi_edges[index_phi]);
-    }
-  }
-
-  fatal_crash("Unknown model grid type {}", static_cast<int>(get_modelgridtype()));
 }
 
 void read_grid_restart_data(const int timestep) {
@@ -725,6 +685,46 @@ auto get_element_meanweight(const std::ptrdiff_t nonemptymgi, const int element)
 }
 
 }  // anonymous namespace
+
+auto get_inputcellvolume(const int mgi) -> double {
+  switch (get_modelgridtype()) {
+    case GridType::SPHERICAL1D: {
+      const double v_inner = (mgi == 0) ? 0. : vout_model[mgi - 1];
+      return (pow3(vout_model[mgi]) - pow3(v_inner)) * 4 * PI * pow3(globals::tmin) / 3.;
+    }
+
+    case GridType::CYLINDRICAL2D: {
+      const int n_r = mgi % ncoord_model[0];
+      const double delta_rcyl = globals::vmax * t_model / ncoord_model[0];
+      // the z axis of a mirrored model is from 0 to vmax, and each cell also fills its mirror cell
+      const double delta_z = (model_mirror_z ? 1. : 2.) * globals::vmax * t_model / ncoord_model[1];
+      const double mirrorfactor = model_mirror_z ? 2. : 1.;
+      return mirrorfactor * pow3(globals::tmin / t_model) * delta_z * PI *
+             (pow2((n_r + 1) * delta_rcyl) - pow2(n_r * delta_rcyl));
+    }
+
+    case GridType::CARTESIAN3D: {
+      // Assumes cells are cubes here - all same volume.
+      return pow3(2 * globals::vmax * globals::tmin) / (ncoordgrid[0] * ncoordgrid[1] * ncoordgrid[2]);
+    }
+
+    case GridType::SPHERICAL2D:
+    case GridType::SPHERICAL3D: {
+      // the radial index of a cell changes fastest. A 2D spherical model has one cell of phi from 0 to 2 pi.
+      const int index_r = mgi % ncoord_model[0];
+      const int index_costheta = (mgi / ncoord_model[0]) % ncoord_model[1];
+      const int index_phi = mgi / (ncoord_model[0] * ncoord_model[1]);
+      const double radialpart =
+          (pow3(model_vel_r_edges[index_r + 1]) - pow3(model_vel_r_edges[index_r])) * pow3(globals::tmin) / 3.;
+      const double polarpart = model_costheta_edges[index_costheta + 1] - model_costheta_edges[index_costheta];
+      // each cell of a mirrored model also fills its mirror cell
+      const double mirrorfactor = model_mirror_z ? 2. : 1.;
+      return mirrorfactor * radialpart * polarpart * (model_phi_edges[index_phi + 1] - model_phi_edges[index_phi]);
+    }
+  }
+
+  fatal_crash("Unknown model grid type {}", static_cast<int>(get_modelgridtype()));
+}
 
 void set_rho_tmin(const int modelgridindex, const float x) { modelgrid_input[modelgridindex].rhoinit = x; }
 

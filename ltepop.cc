@@ -10,6 +10,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
+#include <span>
 #include <tuple>
 #include <vector>
 
@@ -33,7 +35,7 @@ namespace {
 THREADLOCALONHOST CellWarningMarker neutralcell_warned;
 THREADLOCALONHOST CellWarningMarker nne_maxit_warned;
 THREADLOCALONHOST CellWarningMarker uppermost_ion_warned;
-THREADLOCALONHOST CellWarningMarker ionfract_zeroed_warned;
+THREADLOCALONHOST CellWarningMarker ionfractions_overflow_warned;
 
 // LTE ionisation balance from the Saha equation. Returns phi = N_ion / (N_(ion+1) * nne) in [cm^3], the same
 // quantity that phi_rate_balance() returns for the nebular approximation.
@@ -122,7 +124,9 @@ THREADLOCALONHOST CellWarningMarker ionfract_zeroed_warned;
 
 // assume a value for nne and then calculate the resulting nne
 // the difference between the assumed and calculated nne is returned
-auto nne_solution_f(const double nne_assumed, const int nonemptymgi, const bool force_saha) -> double {
+// With zero_fractions_after_overflow, an element gives no electrons if the calculation of its ion fractions overflows.
+auto nne_solution_f(const double nne_assumed, const int nonemptymgi, const bool force_saha,
+                    const bool zero_fractions_after_overflow) -> double {
   double nne_after = 0.;  // the resulting nne after setting the ion balance with nne_assumed
   for (int element = 0; element < get_nelements(); element++) {
     const double nnelement = grid::get_elem_numberdens(nonemptymgi, element);
@@ -133,7 +137,8 @@ auto nne_solution_f(const double nne_assumed, const int nonemptymgi, const bool 
       } else {
         const bool use_phi_saha = force_saha || FORCE_SAHA_ION_BALANCE(get_atomicnumber(element));
         THREADLOCALONHOST std::vector<double> ionfractions;
-        calculate_ionfractions(element, nonemptymgi, nne_assumed, use_phi_saha, ionfractions);
+        calculate_ionfractions(element, nonemptymgi, nne_assumed, use_phi_saha, ionfractions,
+                               zero_fractions_after_overflow);
         const int uppermost_ion = static_cast<int>(std::ssize(ionfractions) - 1);
         for (int ion = 0; ion <= uppermost_ion; ion++) {
           const double nnion = nnelement * ionfractions[ion];
@@ -275,17 +280,18 @@ void set_groundlevelpops_neutral(const ptrdiff_t nonemptymgi, const bool force_s
 // TOMS 748 root-finder on the charge-conservation residual.
 auto find_converged_nne(const int nonemptymgi, double nne_max, const bool force_saha) -> float {
   const auto f_nne = [nonemptymgi, force_saha](const double nne) {
-    return nne_solution_f(nne, nonemptymgi, force_saha);
+    return nne_solution_f(nne, nonemptymgi, force_saha, false);
   };
 
   constexpr double nne_min = 0.;
   const auto f_nne_min = f_nne(nne_min);
-  auto f_nne_max = f_nne(nne_max);
+  // At nne_max, an element gives no electrons if the calculation of its ion fractions overflows.
+  auto f_nne_max = nne_solution_f(nne_max, nonemptymgi, force_saha, true);
   // Nearly pure hydrogen with an atomic mass below MH can have more electrons than rho / MH. The bound is then the
   // total electron density. The factor covers the rounding of the float nnetot.
   if (f_nne_min * f_nne_max > 0.) {
     nne_max = std::max(nne_max, static_cast<double>(grid::get_nnetot(nonemptymgi)) * (1. + 1e-6));
-    f_nne_max = f_nne(nne_max);
+    f_nne_max = nne_solution_f(nne_max, nonemptymgi, force_saha, true);
   }
   assert_always(f_nne_min * f_nne_max <= 0.);  // there should be a root in the interval
 
@@ -357,8 +363,32 @@ auto find_converged_nne(const int nonemptymgi, double nne_max, const bool force_
   return uppermost_ion;
 }
 
+void calculate_ionfractions_from_pop_ratios(const std::span<const double> pop_ratios_ion_to_upperion,
+                                            const std::span<double> ionfractions) {
+  const auto uppermost_ion = pop_ratios_ion_to_upperion.size();
+  assert_always(ionfractions.size() == uppermost_ion + 1);
+
+  // the logarithm of the population of each ion relative to the uppermost ion
+  ionfractions[uppermost_ion] = 0.;
+  for (auto ion = uppermost_ion; ion-- > 0;) {
+    const double finite_pop_ratio = std::min(pop_ratios_ion_to_upperion[ion], std::numeric_limits<double>::max());
+    ionfractions[ion] = ionfractions[ion + 1] + std::log(finite_pop_ratio);
+  }
+
+  const double log_largest_pop = std::ranges::max(ionfractions);
+  double normfactor = 0.;
+  for (auto& ionfraction : ionfractions) {
+    ionfraction = std::exp(ionfraction - log_largest_pop);
+    normfactor += ionfraction;
+  }
+  assert_always(std::isfinite(normfactor));
+  for (auto& ionfraction : ionfractions) {
+    ionfraction /= normfactor;
+  }
+}
+
 void calculate_ionfractions(const int element, const int nonemptymgi, const double nne, const bool use_phi_saha,
-                            std::vector<double>& ionfractions) {
+                            std::vector<double>& ionfractions, const bool zero_fractions_after_overflow) {
   assert_testmodeonly(element < get_nelements());
   const int uppermost_ion = grid::get_elements_uppermost_ion(nonemptymgi, element);
 
@@ -379,19 +409,31 @@ void calculate_ionfractions(const int element, const int nonemptymgi, const doub
     normfactor += ionfractions[ion];
   }
 
+  if (!std::isfinite(normfactor)) {
+    if (zero_fractions_after_overflow) {
+      std::ranges::fill(ionfractions, 0.);
+      return;
+    }
+    if (ionfractions_overflow_warned.is_first_occurrence(nonemptymgi)) {
+      printlnlog(
+          "[warning] calculate_ionfractions: cell {} timestep {}: the calculation of the ion fractions overflows for "
+          "Z={}, so the code uses the logarithms of the population ratios (nne {:g} [cm^-3] and T_e {:g} [K] of this "
+          "evaluation; repeats suppressed)",
+          grid::get_mgi_of_nonemptymgi(nonemptymgi), globals::timestep, get_atomicnumber(element), nne,
+          grid::Te_allcells[nonemptymgi]);
+    }
+    THREADLOCALONHOST std::vector<double> pop_ratios_ion_to_upperion;
+    reserve_resize(pop_ratios_ion_to_upperion, static_cast<size_t>(uppermost_ion));
+    for (int ion = 0; ion < uppermost_ion; ion++) {
+      pop_ratios_ion_to_upperion[ion] =
+          nne * (use_phi_saha ? phi_saha(element, ion, nonemptymgi) : phi_rate_balance(element, ion, nonemptymgi));
+    }
+    calculate_ionfractions_from_pop_ratios(pop_ratios_ion_to_upperion, ionfractions);
+    return;
+  }
+
   for (int ion = 0; ion <= uppermost_ion; ion++) {
     ionfractions[ion] = ionfractions[ion] / normfactor;
-
-    if (!std::isfinite(normfactor) || !std::isfinite(ionfractions[ion])) {
-      if (ionfract_zeroed_warned.is_first_occurrence(nonemptymgi)) {
-        printlnlog(
-            "[warning] calculate_ionfractions: cell {} timestep {}: non-finite ionfract set to zero for Z={} "
-            "ionstage {} (T_e {:g} [K], T_R {:g} [K]; repeats suppressed)",
-            grid::get_mgi_of_nonemptymgi(nonemptymgi), globals::timestep, get_atomicnumber(element),
-            get_ionstage(element, ion), grid::Te_allcells[nonemptymgi], grid::TR_allcells[nonemptymgi]);
-      }
-      ionfractions[ion] = 0;
-    }
   }
 }
 
@@ -487,6 +529,7 @@ auto calculate_ion_balance_nne(const int nonemptymgi) -> void {
     if (grid::get_elem_massfrac(nonemptymgi, element) > 0) {
       // A code path that reads the NLTE solution range must keep the range from the last matrix solution.
       // The Saha balance and the rate balance do not read this range.
+      // The NLTE solver sets the range of its Saha rows.
       const bool keep_nlte_range =
           grid::NLTE_TRACK_SOLUTION_RANGES && !force_saha && elem_has_nlte_solution(nonemptymgi, element);
       const auto uppermost_ion = keep_nlte_range ? grid::get_elements_uppermost_ion(nonemptymgi, element)

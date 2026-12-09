@@ -219,11 +219,9 @@ auto get_poscoordpointnum(const double pos, const double time, const int axis) -
 
 // Check if the packet is at or (within rounding-error tolerance) past a cell boundary that it
 // is moving towards relative to the boundary's homologous motion. In that case the
-// intersection calculation finds no forward crossing (a slightly negative distance, or no
-// intersection at all for the curved boundaries), and the crossing must instead be treated as
-// immediate (zero distance). If it were silently dropped, the crossing could never be
-// detected again (the packet is outrunning the boundary), and the out-of-cell position error
-// would grow without bound along the rest of the path until the outside-boundary check fails.
+// intersection calculation finds no forward crossing (a slightly negative distance), and the
+// caller uses the distance 0. Without this check, the packet keeps its cell, and its position
+// error increases until the outside-boundary check fails. The Cartesian axes use this check.
 template <BoundaryType boundarytype>
 [[nodiscard]] constexpr auto is_boundary_overshoot_within_tolerance(const double pktposgridcoord,
                                                                     const double pktvelgridcoord,
@@ -455,6 +453,24 @@ auto get_cell_r_inner(const int cellindex, const GridType prop_gridtype) -> doub
   return std::sqrt(radius_squared);
 }
 
+// The packets escape at the outer edge of the propagation grid, and each length axis of the grid ends at vmax. With
+// FORCE_SPHERICAL_ESCAPE_SURFACE, a packet escapes when it enters a cell whose nearest point to the centre is outside
+// vmax. The cell that it leaves has its nearest point inside vmax, so the packet is at vmax plus one cell diagonal or
+// less. artistools calculates the same speed for the range of the arrival times.
+auto get_escape_surface_speed_max() -> double {
+  const int num_length_axes = get_num_length_axes(get_propgridtype());
+  const double grid_corner_speed = std::sqrt(num_length_axes) * globals::vmax;
+  if (!FORCE_SPHERICAL_ESCAPE_SURFACE) {
+    return grid_corner_speed;
+  }
+  // the cells of a Cartesian grid and of a cylindrical grid have the same widths as cell 0
+  double cell_diagonal_squared = 0.;
+  for (int axis = 0; axis < num_length_axes; axis++) {
+    cell_diagonal_squared += pow2(get_cellcoordmax(0, axis) - get_cellcoordmin(0, axis));
+  }
+  return std::min(grid_corner_speed, globals::vmax + (std::sqrt(cell_diagonal_squared) / globals::tmin));
+}
+
 // radius of the midpoint of a propagation cell at time tmin. The midpoint has the middle value of each grid
 // coordinate: r for a spherical grid, (rcyl, z) for a cylindrical grid, and (x, y, z) for a Cartesian grid.
 auto get_cellradialposmid(const int cellindex) -> double {
@@ -496,7 +512,7 @@ auto get_cellradialposmeansquared(const int cellindex) -> double {
 
 // Get the index of the cell of a 2D spherical or a 3D spherical model that holds a position at tmin, or -1 for a
 // position outside the outermost shell. The index is i_r + n_r * (i_costheta + n_costheta * i_phi).
-[[nodiscard]] auto get_spherical_model_cellindex_tmin(const Vec3d& pos_tmin) -> int {
+[[nodiscard]] auto get_spherical_model_mgi_from_pos_tmin(const Vec3d& pos_tmin) -> int {
   const double vel_r = vec_len(pos_tmin) / globals::tmin;
   if (vel_r > model_vel_r_edges.back()) {
     return -1;
@@ -791,6 +807,16 @@ void setup_spherical_grid_from_edges(const GridType spherical_grid_type, const s
   setup_grid_spherical();
 }
 
+void setup_cylindrical_grid(const int num_rcyl_cells, const int num_z_cells, const double vmax) {
+  model_type = GridType::CYLINDRICAL2D;
+  model_mirror_z = false;
+  ncoord_model = {num_rcyl_cells, num_z_cells, 0};
+  npts_model = static_cast<ptrdiff_t>(num_rcyl_cells) * num_z_cells;
+  globals::vmax = vmax;
+  globals::rmax = vmax * globals::tmin;
+  setup_grid_cylindrical_2d();
+}
+
 // identify the cell index from an (x,y,z) position and a time.
 [[nodiscard]] DEVICE_FUNC auto get_cellindex_from_pos(const Vec3d& pos, const double time) -> int {
   const auto prop_gridtype = get_propgridtype();
@@ -964,10 +990,7 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
 
     const double r_outer = cellcoordmax[0] * tstart / globals::tmin;
     const double d_coordmaxboundary =
-        is_boundary_overshoot_within_tolerance<BoundaryType::UPPER>(pktposgridcoord[0], pktvelgridcoord[0],
-                                                                    cellcoordmax[0], tstart)
-            ? 0.
-            : expanding_shell_intersection<BoundaryType::UPPER>(pos, dir, speed, r_outer, tstart);
+        expanding_shell_intersection<BoundaryType::UPPER>(pos, dir, speed, r_outer, tstart);
 
     // upper d coordinate of the current cell
     if ((d_coordmaxboundary >= 0.) && (d_coordmaxboundary < distance)) {
@@ -978,10 +1001,7 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
     const double r_inner = cellcoordmin[0] * tstart / globals::tmin;
     if (r_inner > 0.) {
       const double d_coordminboundary =
-          is_boundary_overshoot_within_tolerance<BoundaryType::LOWER>(pktposgridcoord[0], pktvelgridcoord[0],
-                                                                      cellcoordmin[0], tstart)
-              ? 0.
-              : expanding_shell_intersection<BoundaryType::LOWER>(pos, dir, speed, r_inner, tstart);
+          expanding_shell_intersection<BoundaryType::LOWER>(pos, dir, speed, r_inner, tstart);
       // lower d coordinate of the current cell
       if ((d_coordminboundary >= 0.) && (d_coordminboundary < distance)) {
         distance = d_coordminboundary;
@@ -1022,10 +1042,7 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
 
       const double r_outer = cellcoordmax[0] * tstart / globals::tmin;
       const double d_rcyl_coordmaxboundary =
-          is_boundary_overshoot_within_tolerance<BoundaryType::UPPER>(pktposgridcoord[0], pktvelgridcoord[0],
-                                                                      cellcoordmax[0], tstart)
-              ? 0.
-              : expanding_shell_intersection<BoundaryType::UPPER>(posnoz, dirnoz, xyspeed, r_outer, tstart);
+          expanding_shell_intersection<BoundaryType::UPPER>(posnoz, dirnoz, xyspeed, r_outer, tstart);
       if (d_rcyl_coordmaxboundary >= 0.) {
         // how far did the packet travel in the z direction during this time?
         const double d_z_coordmaxboundary = d_rcyl_coordmaxboundary / xyspeed * dir[2] * CLIGHT_PROP;
@@ -1042,10 +1059,7 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
       if (r_inner > 0) {
         // calculate the distance in the xy plane to the inner boundary
         const double d_rcyl_coordminboundary =
-            is_boundary_overshoot_within_tolerance<BoundaryType::LOWER>(pktposgridcoord[0], pktvelgridcoord[0],
-                                                                        cellcoordmin[0], tstart)
-                ? 0.
-                : expanding_shell_intersection<BoundaryType::LOWER>(posnoz, dirnoz, xyspeed, r_inner, tstart);
+            expanding_shell_intersection<BoundaryType::LOWER>(posnoz, dirnoz, xyspeed, r_inner, tstart);
         if (d_rcyl_coordminboundary >= 0.) {
           const double d_z_coordminboundary = d_rcyl_coordminboundary / xyspeed * dir[2] * CLIGHT_PROP;
           // distance from two perpendicular components to the r_cyl lower boundary
@@ -1062,14 +1076,12 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
       // packet to an observer at costheta = +/-1), so the
       // general-direction code above would divide by zero. The packet's cylindrical radius stays
       // constant while the grid expands: the receding outer r_cyl boundary can never be crossed, and
-      // the expanding inner boundary catches up to the packet at t_cross = rcyl / (rcyl_inner_tmin / tmin)
+      // the expanding inner boundary catches up to the packet. The constant radius acts as a Cartesian coordinate with
+      // the velocity 0. A packet at or past the inner boundary gets a negative distance and changes cell with no step.
       const double rcyl_inner_tmin = cellcoordmin[0];
       if (rcyl_inner_tmin > 0.) {
         const double d_coordminboundary_rcyl =
-            is_boundary_overshoot_within_tolerance<BoundaryType::LOWER>(pktposgridcoord[0], pktvelgridcoord[0],
-                                                                        cellcoordmin[0], tstart)
-                ? 0.
-                : ((pktposgridcoord[0] * globals::tmin / rcyl_inner_tmin) - tstart) * CLIGHT_PROP;
+            std::max(0., distance_cartesian_boundary(pktposgridcoord[0], pktvelgridcoord[0], rcyl_inner_tmin, tstart));
         if ((d_coordminboundary_rcyl >= 0.) && (d_coordminboundary_rcyl < distance)) {
           distance = d_coordminboundary_rcyl;
           next_cellindex = (cellcoordidx[0] == 0) ? -99 : cellindex - get_coordcellindexstride(0);

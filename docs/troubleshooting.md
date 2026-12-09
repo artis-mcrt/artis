@@ -188,7 +188,7 @@ The run continues after each of these warnings:
 | `timestep ... cell ...: Some bin T_R values were clamped.` | The fit of some bins gave a temperature at the lower or the upper limit of the bins. |
 | `cell ... ts ...: pop inversion greater than factor ...` | A level has a population inversion relative to the ground level of its ion that is above [STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING](options.md#strict_population_checking_inversion_factor_printout_warning). The end of the message says whether the solver keeps the solution. |
 | `cell ... timestep ...: B_planck(T_e=...) peak at ... is outside the radiation field frequency range` | The Planck function of the electron temperature has its peak outside the range from [NU_MIN_R](options.md#nu_min_r) to [NU_MAX_R](options.md#nu_max_r). |
-| `calculate_ionfractions: ... non-finite ionfract set to zero` | An ion fraction of the ionisation balance was not finite, and the code uses zero for that ion. |
+| `calculate_ionfractions: ... the calculation of the ion fractions overflows` | An intermediate value in the product of the population ratios of an element was not finite. The code then calculates the ion fractions of that element from the logarithms of the ratios. The message reports one evaluation of the ion balance, which can be at a trial nne or at a trial T_e of a solver. |
 | `NLTE (Spencer-Fano/Te/pops) solver mgi ... failed to converge` | The iteration of T_e and the NLTE populations of a cell stopped at the limit [NLTE_TE_NNE_MAXITER](options.md#nlte_te_nne_maxiter) before it converged. When [NT_SCHEME](options.md#nt_scheme) is NT_SPENCERFANO, the iteration also includes the non-thermal solution. The code keeps the solution of the last iteration. |
 ### Warnings of the temperature limits
 
@@ -238,10 +238,17 @@ data.
 - `frac_sum is ..., but should be 1.0`: the heating, ionisation, and excitation fractions of the Spencer-Fano
   solution do not sum to 1 within a relative limit of 1e-5. The matrix and the analysis of the solution count each
   energy loss with the same weights, so a correct solution gives a sum of 1 to rounding. This warning thus shows that
-  a term of the solver counts some energy two times or not at all. The run continues. Without this warning, the code
-  uses the calculated heating fraction. With this warning, the code sets the heating fraction to 1 minus the two
-  other fractions, with the limits 0 and 1. That value is the fraction of the packets that become k-packets. If the
-  two other fractions sum to more than 1, the heating fraction is 0 and the sum stays above 1.
+  a term of the solver counts some energy two times or not at all. The run continues.
+
+  A deposited lepton packet becomes a k-packet with the probability 1 minus the ionisation fraction and minus the
+  excitation fraction of the [stored list](methods.md#the-thermal-balance). For a correct solution, that probability
+  is the heating fraction of the solution plus the excitation fraction of the transitions outside the stored list.
+  The log line after the warning calls this sum the calculated heating fraction.
+
+  Without this warning, the thermal balance uses the calculated heating fraction. With this warning, it uses the
+  k-packet probability. In both cases, the code limits the heating fraction of the thermal balance to the range
+  from 0 to 1. If the ionisation fraction and the excitation fraction of the stored list sum to more than 1, this
+  heating fraction is thus 0.
 
 ### Messages that stop a run
 

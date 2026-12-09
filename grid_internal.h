@@ -127,6 +127,8 @@ void set_rho_tmin(int modelgridindex, float x);
 [[nodiscard]] auto get_tracked_isotope_massfrac_sum_by_atomic_number(int mgi)
     -> std::array<double, max_atomic_number + 1>;
 void calc_modelinit_totmassnuclides();
+// the volume [cm3] at tmin of a cell of the input model, from the cell edges of model.txt
+[[nodiscard]] auto get_inputcellvolume(int mgi) -> double;
 
 // grid_geometry.cc
 [[gnu::pure]] DEVICE_FUNC auto get_propgridtype() -> GridType;
@@ -137,7 +139,7 @@ auto get_cell_r_inner(int cellindex, GridType prop_gridtype) -> double;
 [[nodiscard]] DEVICE_FUNC auto get_cell_r_outer(int cellindex, GridType prop_gridtype) -> double;
 auto get_cellradialposmid(int cellindex) -> double;
 auto get_cellradialposmeansquared(int cellindex) -> double;
-[[nodiscard]] auto get_spherical_model_cellindex_tmin(const Vec3d& pos_tmin) -> int;
+[[nodiscard]] auto get_spherical_model_mgi_from_pos_tmin(const Vec3d& pos_tmin) -> int;
 void require_increasing_shell_radii_at_tmin(std::span<const double> vel_r_edges);
 void setup_grid_cartesian_3d();
 void setup_grid_spherical_1d();

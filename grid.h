@@ -9,7 +9,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <tuple>
+#include <vector>
 
 #include "artisoptions.h"
 #include "constants.h"
@@ -34,7 +36,8 @@ enum class BoundaryType : std::uint8_t { LOWER, UPPER };
 //   R(d) = R_0 * (t_0 + d / packet_speed) / t_0, with R_0 = shell_radius_at_tstart and t_0 = tstart.
 // For an UPPER boundary, the result is the distance to the point where the packet leaves the shell from inside. For
 // a LOWER boundary, the result is the distance to the point where the shell overtakes a packet outside the shell.
-// The function returns -1 if no such crossing lies ahead of the packet.
+// The result is 0 for a packet that is at or past the shell and leaves its cell. The function returns -1 if no
+// crossing lies ahead of the packet.
 template <BoundaryType boundarytype, size_t VECDIM>
 [[gnu::pure]] [[nodiscard]] constexpr auto expanding_shell_intersection(const std::array<double, VECDIM>& pos,
                                                                         const std::array<double, VECDIM>& dir,
@@ -56,16 +59,24 @@ template <BoundaryType boundarytype, size_t VECDIM>
 
   const double discriminant = pow2(b) - (4 * a * c);
 
-  if (discriminant < 0) {
-    // The path of the packet does not meet the shell. This occurs only for a packet that passes outside an inner shell.
-    assert_testmodeonly(boundarytype == BoundaryType::LOWER);
-    assert_testmodeonly(shell_radius_at_tstart < vec_len(pos));
-    return -1.;
+  // Rounding can put a packet at the shell on the other side of it. Only a, b, and c decide about the crossing, because
+  // a second test with a different rounding error can disagree with them.
+  if constexpr (boundarytype == BoundaryType::UPPER) {
+    // The packet is at or outside the shell, and its path does not go into the shell again.
+    if (a > 0. && c >= 0. && (b > 0. || discriminant <= 0.)) {
+      return 0.;
+    }
+  } else if (c <= 0.) {
+    // The packet is at or inside the shell, and its path goes into the shell if b <= 0. A packet that is faster than
+    // the shell (a > 0) goes to the relative depth b^2 / (8 * a * R_0^2) and then out again. If that depth is only a
+    // rounding error of about 1e-15, the packet stays in its cell. A packet at the shell speed or slower stays inside.
+    return (b <= 0. && pow2(b) > 1e-14 * a * pow2(shell_radius_at_tstart)) ? 0. : -1.;
   }
 
-  if (discriminant == 0) {
-    // The path of the packet touches the shell at one point and does not cross it, so the packet stays in its cell.
-    assert_testmodeonly(shell_radius_at_tstart <= vec_len(pos));
+  if (discriminant <= 0) {
+    // The path of the packet stays on one side of the shell. It passes outside an inner shell, or it stays inside an
+    // outer shell that is at least as fast as the packet.
+    assert_testmodeonly(boundarytype == BoundaryType::LOWER ? shell_radius_at_tstart <= vec_len(pos) : a <= 0.);
     return -1.;
   }
 
@@ -290,12 +301,17 @@ void set_element_meanweight(std::ptrdiff_t nonemptymgi, int element, float meanw
 // returns -1 for a propagation cell containing no matter, so check before indexing a per-cell array
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_propcell_nonemptymgi(int cellindex) -> int;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_cellindex_from_pos(const Vec3d& pos, double time) -> int;
+// The largest speed [cm/s] of a point of the surface where the packets escape
+[[nodiscard]] auto get_escape_surface_speed_max() -> double;
 void read_ejecta_model();
 // Set up a 2D spherical or a 3D spherical propagation grid from the cell edges of the radial velocity [cm/s], of
 // cos(theta) of the polar angle from -1 to 1, and of the azimuthal angle [rad], with no model.txt. globals::tmin must
 // have its value. A 2D spherical grid ignores phi_edges. The unit tests of the cell geometry use this function.
 void setup_spherical_grid_from_edges(GridType spherical_grid_type, std::span<const double> vel_r_edges,
                                      std::span<const double> costheta_edges, std::span<const double> phi_edges);
+// Set up a 2D cylindrical propagation grid with uniform cells up to the speed vmax [cm/s], with no model.txt.
+// globals::tmin must have its value. The unit tests of the cell geometry use this function.
+void setup_cylindrical_grid(int num_rcyl_cells, int num_z_cells, double vmax);
 void write_grid_restart_data(int timestep);
 // init_grid() sets up the rank ranges of the grid update and the output files
 [[nodiscard]] auto get_nstart(int rank) -> int;
@@ -344,6 +360,11 @@ inline void change_cell_or_escape(Packet& pkt, const int next_cellindex, const b
 // differ from mtot_input, the analytic mass of the input model.
 inline double ejecta_kinetic_energy{0.};
 inline double ejecta_mass{0.};
+
+// The sentences of read_elem_abundances() about the elements of the input model that have no ion in
+// compositiondata.txt. Only the first rank of each node holds them. The input check writes them to the standard
+// output.
+inline std::vector<std::string> sentences_on_elements_without_atomic_data;
 
 }  // namespace grid
 

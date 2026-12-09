@@ -27,11 +27,14 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 #ifdef USE_ZSTD
+#include <unistd.h>
+
 #pragma clang unsafe_buffer_usage begin
 #include <zstd.h>
 #pragma clang unsafe_buffer_usage end
@@ -49,6 +52,7 @@
 #include "input.h"
 #include "inputfilestream.h"
 #include "integrator.h"
+#include "ltepop.h"
 #include "macroatom.h"
 #include "mpi_logging.h"
 #include "nltepop.h"
@@ -249,6 +253,52 @@ void test_expanding_shell_intersection() {
   // A packet at (0, 2) with speed 2 along x passes outside the inner shell: a = 0.75, b = -1, c = 3, discriminant -8.
   check(grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(std::array{0., 2.}, outward_dir, 2., 1., 1.) < 0.,
         "a packet that passes outside the inner shell has no crossing");
+
+  // Rounding puts a packet at the shell on the other side of it.
+  const auto pos_just_outside_shell = std::array{1. + 1e-15, 0.};
+  const auto pos_just_inside_shell = std::array{1. - 1e-15, 0.};
+  check(grid::expanding_shell_intersection<grid::BoundaryType::UPPER>(pos_just_outside_shell, outward_dir, 2., 1.,
+                                                                      1.) == 0.,
+        "an outward packet that is past the outer shell by rounding leaves its cell at once");
+  check(grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(pos_just_inside_shell, inward_dir, 2., 1., 1.) ==
+            0.,
+        "an inward packet that is past the inner shell by rounding leaves its cell at once");
+  check(grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(pos_just_outside_shell, outward_dir, 2., 1., 1.) <
+                0. &&
+            grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(pos_just_inside_shell, outward_dir, 2., 1.,
+                                                                          1.) < 0.,
+        "an outward packet that is faster than the shell does not go back through it");
+  // With speed 2, the radial speed of the packet is equal to the shell speed. The radial speed then increases.
+  const auto dir_60_degrees_from_radial = std::array{0.5, std::sqrt(0.75)};
+  check(grid::expanding_shell_intersection<grid::BoundaryType::UPPER>(std::array{1., 0.}, dir_60_degrees_from_radial,
+                                                                      2., 1., 1.) == 0. &&
+            grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(std::array{1., 0.},
+                                                                          dir_60_degrees_from_radial, 2., 1., 1.) < 0.,
+        "a packet at the shell with the radial speed of the shell goes outward");
+  // With speed 2 (a = 0.75), the path goes into the shell to the relative depth b^2 / 6 and leaves it at d = -b / a.
+  // Only a depth above the rounding limit gives a zero step in the outer cell. The inner cell always gives d > 0.
+  const auto dir_into_shell_below_rounding_limit = std::array{0.5 - 4e-8, std::sqrt(1. - pow2(0.5 - 4e-8))};
+  const auto dir_into_shell_above_rounding_limit = std::array{0.5 - 1e-7, std::sqrt(1. - pow2(0.5 - 1e-7))};
+  check(grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(
+            std::array{1., 0.}, dir_into_shell_below_rounding_limit, 2., 1., 1.) < 0. &&
+            grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(
+                std::array{1., 0.}, dir_into_shell_above_rounding_limit, 2., 1., 1.) == 0.,
+        "a path into the inner shell gives a zero step only if it goes deeper than the rounding limit");
+  check_close(grid::expanding_shell_intersection<grid::BoundaryType::UPPER>(
+                  std::array{1., 0.}, dir_into_shell_below_rounding_limit, 2., 1., 1.),
+              8e-8 / 0.75, 1e-6, "a shallow path leaves the shell at the analytic distance");
+  check_close(grid::expanding_shell_intersection<grid::BoundaryType::UPPER>(
+                  std::array{1., 0.}, dir_into_shell_above_rounding_limit, 2., 1., 1.),
+              2e-7 / 0.75, 1e-6, "a deeper path leaves the shell at the analytic distance");
+  // The shell overtakes a slower packet, and the packet then stays inside it.
+  for (const double packet_speed_minus_shell_speed : {-1e-12, -1e-8, -4e-8, -1e-4, -0.5}) {
+    const double packet_speed = 1. + packet_speed_minus_shell_speed;
+    check(grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(std::array{1., 0.}, outward_dir, packet_speed,
+                                                                        1., 1.) == 0. &&
+              grid::expanding_shell_intersection<grid::BoundaryType::UPPER>(std::array{1., 0.}, outward_dir,
+                                                                            packet_speed, 1., 1.) < 0.,
+          "an outward packet at the shell that is slower than the shell goes into it and stays inside");
+  }
 
   // Compare random paths with a reference that calculates both roots of the quadratic equation. The reference selects
   // the nearest root ahead of the packet where the radial speed of the packet agrees with the boundary type: greater
@@ -821,6 +871,37 @@ void test_spherical_grid_polar_sense() {
   check(next_cellindex == 1, "an upward path goes from the first polar cell into the last polar cell");
 }
 
+void test_cylindrical_grid_path_along_z_axis() {
+  if (GRID_TYPE_OVERRIDE.has_value() || FORCE_SPHERICAL_ESCAPE_SURFACE) {
+    return;
+  }
+  std::println("paths along the z axis through a cylindrical grid...");
+  globals::tmin = 2e4;
+  globals::max_path_step = 1e35;
+  constexpr int num_rcyl_cells = 9;
+  grid::setup_cylindrical_grid(num_rcyl_cells, 4, 0.2 * CLIGHT);
+  const double rcyl_inner_tmin = globals::rmax / num_rcyl_cells;
+  const int cellindex =
+      grid::get_cellindex_from_pos(Vec3d{1.5 * rcyl_inner_tmin, 0., 0.25 * globals::rmax}, globals::tmin);
+  const int inner_cellindex =
+      grid::get_cellindex_from_pos(Vec3d{0.5 * rcyl_inner_tmin, 0., 0.25 * globals::rmax}, globals::tmin);
+
+  // The packet is 1 ulp outside the inner cylinder of its cell. The cylinder expands, and the packet keeps its radius.
+  bool inner_cylinder_overtakes_packet = true;
+  for (int i = 0; i < 2000; i++) {
+    const double tstart = globals::tmin * (1. + (0.01 * i));
+    const double rcyl = std::nextafter(rcyl_inner_tmin / globals::tmin * tstart, INFINITY);
+    for (const double dir_z : {1., -1.}) {
+      const auto [distance, next_cellindex] = grid::boundary_distance(
+          Vec3d{0., 0., dir_z}, Vec3d{rcyl, 0., 0.25 * globals::vmax * tstart}, tstart, cellindex);
+      inner_cylinder_overtakes_packet =
+          inner_cylinder_overtakes_packet && next_cellindex == inner_cellindex && distance < 1e-12 * rcyl;
+    }
+  }
+  check(inner_cylinder_overtakes_packet,
+        "a path along the z axis just outside the inner cylinder goes into the inner cell after a short distance");
+}
+
 void test_escapedirectionbin() {
   std::println("get_escapedirectionbin...");
   rngstate_type rngstate{5501};
@@ -1084,6 +1165,102 @@ void test_planck() {
   constexpr double zeta5 = 1.03692775514337;
   check_close(nu_bar, KB * temperature / H * 4. * zeta5 / zeta4, 1e-6,
               "intensity-weighted mean frequency of the full Planck spectrum");
+
+  // the reference integrals come from a calculation with 30 or more digits
+  struct PlanckBin {
+    double x_low;
+    double x_high;
+    double integral_x3_over_expm1_x;
+    double integral_x4_over_expm1_x;
+  };
+  const double nu_over_x = KB * temperature / H;
+  constexpr auto planck_bins = std::to_array<PlanckBin>({
+      {
+          .x_low = 0.002,
+          .x_high = 0.004,
+          .integral_x3_over_expm1_x = 1.8636683199996775e-8,
+          .integral_x4_over_expm1_x = 5.9900855999988667e-11,
+      },
+      {
+          .x_low = 0.012,
+          .x_high = 0.1,
+          .integral_x3_over_expm1_x = 3.2042656801521083e-4,
+          .integral_x4_over_expm1_x = 2.4008727994836471e-5,
+      },
+      {
+          .x_low = 0.0144,
+          .x_high = 0.0164,
+          .integral_x3_over_expm1_x = 4.7132845585976464e-7,
+          .integral_x4_over_expm1_x = 7.2787550072364121e-9,
+      },
+      {
+          .x_low = 0.3,
+          .x_high = 0.302,
+          .integral_x3_over_expm1_x = 1.5529752356093383e-4,
+          .integral_x4_over_expm1_x = 4.6744871370527334e-5,
+      },
+      {
+          .x_low = 0.002,
+          .x_high = 2.,
+          .integral_x3_over_expm1_x = 1.1763425939423306,
+          .integral_x4_over_expm1_x = 1.6475709468675444,
+      },
+      {
+          .x_low = 2.,
+          .x_high = 2.1,
+          .integral_x3_over_expm1_x = 0.12727031645485118,
+          .integral_x4_over_expm1_x = 0.26093763302268627,
+      },
+      {
+          .x_low = 5.,
+          .x_high = 6.,
+          .integral_x3_over_expm1_x = 0.68596322250035561,
+          .integral_x4_over_expm1_x = 3.7467987344922095,
+      },
+      {
+          .x_low = 99.,
+          .x_high = 100.,
+          .integral_x3_over_expm1_x = 6.2813361936692392e-38,
+          .integral_x4_over_expm1_x = 6.2449307820043470e-36,
+      },
+      {
+          .x_low = 0.002,
+          .x_high = 4.,
+          .integral_x3_over_expm1_x = 3.8770541588665274,
+          .integral_x4_over_expm1_x = 9.7186952055460973,
+      },
+      {
+          .x_low = 0.5,
+          .x_high = 4.,
+          .integral_x3_over_expm1_x = 3.8426807044905182,
+          .integral_x4_over_expm1_x = 9.7059788666169638,
+      },
+  });
+  for (const auto& [x_low, x_high, integral_x3_over_expm1_x, integral_x4_over_expm1_x] : planck_bins) {
+    const double nu_low = x_low * nu_over_x;
+    const double nu_high = x_high * nu_over_x;
+    check_close(radfield::calculate_planck_integral(temperature, nu_low, nu_high, false),
+                2. * H * pow4(nu_over_x) / pow2(CLIGHT) * integral_x3_over_expm1_x, 1e-12,
+                "the Planck integral of a bin matches the reference");
+    check_close(radfield::calculate_planck_integral(temperature, nu_low, nu_high, true),
+                2. * H * pow5(nu_over_x) / pow2(CLIGHT) * integral_x4_over_expm1_x, 1e-12,
+                "the integral of nu times the Planck function over a bin matches the reference");
+  }
+
+  // bin 0 of the presets. From 90000 K to 250000 K, its mean frequency changes by only 1e-5 to 3e-5 of its value for a
+  // change of 1 in ln(T_R), so the fit of T_R needs a mean frequency that increases with T_R
+  constexpr double nu_low_bin0 = CLIGHT / 40000e-8;
+  constexpr double nu_high_bin0 = nu_low_bin0 + (((CLIGHT / 1085e-8) - nu_low_bin0) / 255);
+  double previous_nu_bar_bin0 = 0.;
+  bool nu_bar_bin0_increases = true;
+  for (int T_R_step = 0; T_R_step <= 1000; T_R_step++) {
+    const double T_R = 90000. + (160. * T_R_step);
+    const double nu_bar_bin0 = radfield::calculate_planck_integral(T_R, nu_low_bin0, nu_high_bin0, true) /
+                               radfield::calculate_planck_integral(T_R, nu_low_bin0, nu_high_bin0, false);
+    nu_bar_bin0_increases = nu_bar_bin0_increases && (nu_bar_bin0 > previous_nu_bar_bin0);
+    previous_nu_bar_bin0 = nu_bar_bin0;
+  }
+  check(nu_bar_bin0_increases, "the Planck mean frequency of a bin at small x increases with T_R");
 }
 
 void test_nuclide_names() {
@@ -1654,6 +1831,42 @@ void test_seed64_distinct_states() {
         "seed64 gives distinct states to consecutive seeds");
 }
 
+void test_ranks_have_distinct_rngstates() {
+  std::println("generator states of the ranks...");
+  constexpr std::int64_t seed_step = 13;
+  // seeds that give rank_a and rank_b the same generator state, and no pair of lower ranks
+  for (const auto& [seed, rank_a, rank_b] : {
+           std::tuple{2084954900, 0, 1},
+           std::tuple{26849009, 0, 52},
+           std::tuple{26848879, 10, 62},
+           std::tuple{6078592, 0, 125},
+       }) {
+    const rngstate_type rngstate_a{static_cast<std::uint32_t>(seed + (seed_step * rank_a))};
+    const rngstate_type rngstate_b{static_cast<std::uint32_t>(seed + (seed_step * rank_b))};
+    check(rngstate_a == rngstate_b,
+          std::format("the seed {} gives ranks {} and {} the same generator state", seed, rank_a, rank_b));
+    check(!ranks_have_distinct_rngstates(seed, seed_step, rank_b + 1),
+          std::format("the seed {} gives two of {} ranks the same generator state", seed, rank_b + 1));
+    check(ranks_have_distinct_rngstates(seed, seed_step, rank_b),
+          std::format("the seed {} gives {} ranks different generator states", seed, rank_b));
+  }
+  check(ranks_have_distinct_rngstates(1281360349, seed_step, 1792),
+        "the seed of the tests gives 1792 ranks different generator states");
+
+  check(get_seed_with_distinct_rank_rngstates(1281360349, seed_step, 1792) == 1281360349,
+        "the seed of the tests stays the same");
+  check(get_seed_with_distinct_rank_rngstates(2084954900, seed_step, 2) == 2084954901,
+        "the seed 2084954900 with 2 ranks changes to the next seed");
+  // the next seed gives the last of the 61583 ranks a seed outside the 32-bit range
+  check(!get_seed_with_distinct_rank_rngstates(4294166729, seed_step, 61583).has_value(),
+        "the search tests no seed that gives a rank a seed outside the 32-bit range");
+  check(get_seed_with_distinct_rank_rngstates(4294166730, seed_step, 61583) == 4294166730,
+        "a seed that gives a rank a seed outside the 32-bit range comes back unchanged");
+  // with a step of 1, the 14 rank seeds hold 2084954900 and 2084954913, and the search tests only one seed
+  check(!get_seed_with_distinct_rank_rngstates(2084954900, 1, 14).has_value(),
+        "the search gives no seed if each tested seed gives two ranks the same generator state");
+}
+
 void test_count_groundterm_levels() {
   std::println("ground term level count...");
   // The lowest levels of real ions, as (energies [eV], statistical weights). The static_asserts in input.h
@@ -2098,6 +2311,31 @@ void test_gth_solver() {
   }
 }
 
+void test_ionfractions_from_pop_ratios() {
+  std::println("Ion fractions from population ratios...");
+  std::array<double, 3> ionfractions{};
+  calculate_ionfractions_from_pop_ratios(std::array{6., 0.5}, ionfractions);
+  check_close(ionfractions[0], 3. / 4.5, 1e-14, "the ion fraction of the lowest ion from the population ratios");
+  check_close(ionfractions[1], 0.5 / 4.5, 1e-14, "the ion fraction of the middle ion from the population ratios");
+  check_close(ionfractions[2], 1. / 4.5, 1e-14, "the ion fraction of the uppermost ion from the population ratios");
+
+  // the product of the ratios is 2.5e399, which is larger than the maximum of a double
+  std::array<double, 4> ionfractions_of_overflowing_product{};
+  calculate_ionfractions_from_pop_ratios(std::array{0.25, 1e200, 1e200}, ionfractions_of_overflowing_product);
+  check_close(ionfractions_of_overflowing_product[0], 0.2, 1e-12,
+              "the ion fraction of the lowest ion after an overflow");
+  check_close(ionfractions_of_overflowing_product[1], 0.8, 1e-12,
+              "the ion fraction of the dominant ion after an overflow");
+  check_close(ionfractions_of_overflowing_product[2], 0.8e-200, 1e-12,
+              "the ion fraction of a trace ion after an overflow");
+  check(ionfractions_of_overflowing_product[3] == 0., "an ion fraction below the range of a double is zero");
+
+  calculate_ionfractions_from_pop_ratios(std::array{std::numeric_limits<double>::infinity(), 2.}, ionfractions);
+  check_close(ionfractions[0], 1., 1e-14, "an infinite population ratio puts the element into the lower ion");
+  check(ionfractions[1] < 1e-300 && ionfractions[2] < 1e-300,
+        "an infinite population ratio leaves almost no population in the upper ions");
+}
+
 void test_nonthermal_solve_upper_triangular() {
   std::println("Spencer-Fano compacted upper triangular solver...");
   constexpr int sfpts = nonthermal::SFPTS;
@@ -2187,6 +2425,32 @@ void test_chargetransfer_helpers() {
   check(chargetransfer::sigma_lz_channel(2, 15. * EV, ip_donor, 1e7) < sigma_mid,
         "sigma_lz_channel is smaller for a large energy defect");
 
+  // in the weak coupling limit, the cross section of a channel is 4 pi w rx^2 / v, and the channels add
+  const auto sigma_weak_coupling_charge2 = [ip_donor](const double deltae_erg, const double v_cms) {
+    const double rx_au = E_HARTREE / deltae_erg;
+    const double du_au = rx_au * rx_au * std::exp(-std::sqrt(2. * ip_donor / E_HARTREE) * rx_au);
+    const double w_au = PI / 2. * du_au * du_au * rx_au * rx_au;
+    return 4. * PI * w_au * rx_au * rx_au * A_BOHR_CM * A_BOHR_CM * V_ATOMIC_CMS / v_cms;
+  };
+  check_close(chargetransfer::sigma_lz_channel(2, deltae, ip_donor, 1e9), sigma_weak_coupling_charge2(deltae, 1e9),
+              2e-3, "sigma_lz_channel gives the weak coupling limit of one channel");
+  const auto deltae_weak = std::array{2. * EV, 2.1 * EV, 2.2 * EV};
+  check_close(chargetransfer::sigma_lz_channels(2, deltae_weak, ip_donor, 1e9),
+              sigma_weak_coupling_charge2(deltae_weak[0], 1e9) + sigma_weak_coupling_charge2(deltae_weak[1], 1e9) +
+                  sigma_weak_coupling_charge2(deltae_weak[2], 1e9),
+              2e-3, "sigma_lz_channels gives the sum of the weak coupling limits of the channels");
+  const auto deltae_equal = std::array{deltae, deltae};
+  check_close(chargetransfer::sigma_lz_channels(2, deltae_equal, ip_donor, 1e9),
+              2. * sigma_weak_coupling_charge2(deltae, 1e9), 2e-3,
+              "sigma_lz_channels gives the sum of the weak coupling limits of two channels with equal energies");
+
+  // the converged values of the impact parameter integral, from Gauss-Legendre quadrature over the incidence angle on
+  // each segment, with no early stop of the inbound walk
+  check_close(chargetransfer::sigma_lz_channel(2, deltae, ip_donor, 1e7), 3.959259e-17, 1e-2,
+              "sigma_lz_channel agrees with the converged integral of one channel");
+  check_close(chargetransfer::sigma_lz_channel(2, deltae, 6. * EV, 1.5e6), 3.041778e-24, 1e-2,
+              "sigma_lz_channel agrees with the converged integral of one adiabatic channel");
+
   // many capture channels: the sequential crossings keep the total transfer probability below one,
   // so the cross section stays below the geometric limit of the outermost crossing, and the set
   // transfers at least as much as its outermost channel alone
@@ -2203,6 +2467,8 @@ void test_chargetransfer_helpers() {
         "sigma_lz_channels stays below the geometric limit of the outermost crossing");
   check(sigma_many >= 0.99 * chargetransfer::sigma_lz_channel(2, 1. * EV, ip_donor_heavy, 3e5),
         "sigma_lz_channels transfers at least as much as the outermost channel alone");
+  check_close(sigma_many, 4.375692e-14, 1e-2,
+              "sigma_lz_channels agrees with the converged integral of a dense set of channels");
 
   // the flat estimate for a singly charged ion: the tabulated median up to 4 eV, then the floor
   check(chargetransfer::singly_charged_ratecoeff(2. * EV) == 1e-12,
@@ -2245,6 +2511,37 @@ void test_toms748_and_gauss_kronrod() {
 }
 
 #ifdef USE_ZSTD
+// a new folder below the temporary folder, which is the working folder while the object exists
+class ZstdTestFolder {
+ public:
+  ZstdTestFolder()
+      : folder(std::filesystem::temp_directory_path() / std::format("artis_unittests_zstd_{}", getpid())),
+        previous_working_folder(std::filesystem::current_path()) {
+    if (!std::filesystem::create_directory(folder)) {
+      fatal_crash("The folder '{}' exists already. Remove it if no other run of the unit tests uses it.",
+                  folder.string());
+    }
+    std::filesystem::current_path(folder);
+  }
+
+  ZstdTestFolder(const ZstdTestFolder&) = delete;
+  auto operator=(const ZstdTestFolder&) -> ZstdTestFolder& = delete;
+  ZstdTestFolder(ZstdTestFolder&&) = delete;
+  auto operator=(ZstdTestFolder&&) -> ZstdTestFolder& = delete;
+
+  ~ZstdTestFolder() {
+    std::error_code ec;
+    std::filesystem::current_path(previous_working_folder, ec);
+    check(!ec, "the unit tests go back to the working folder");
+    std::filesystem::remove_all(folder, ec);
+    check(!ec, "the unit tests remove the temporary folder");
+  }
+
+ private:
+  std::filesystem::path folder;
+  std::filesystem::path previous_working_folder;
+};
+
 // istream_required() opens the compressed file when the plain file is absent. The test writes the
 // file in two zstd frames, so the stream must continue over a frame boundary. The text is larger
 // than the decompression buffer.
@@ -2382,6 +2679,7 @@ auto main() -> int {
   test_spherical_grid_polar_sense();
   test_spherical_grid_grazing_paths();
   test_spherical_grid_paths_near_centre_and_axis();
+  test_cylindrical_grid_path_along_z_axis();
   test_escapedirectionbin();
   test_frame_transform();
   test_zero_polarisation_intensity();
@@ -2405,6 +2703,7 @@ auto main() -> int {
   test_input_helpers();
   test_parse_next_token();
   test_seed64_distinct_states();
+  test_ranks_have_distinct_rngstates();
   test_count_groundterm_levels();
   test_calculate_timesteps();
   test_rank_outfile_name();
@@ -2412,15 +2711,19 @@ auto main() -> int {
   test_gth_solver();
   test_anderson_accelerator();
   test_chargetransfer_helpers();
+  test_ionfractions_from_pop_ratios();
   test_nonthermal_solve_upper_triangular();
   // the solver/integrator throw std::domain_error only on precondition violations that this test does not trigger
   // cppcheck-suppress throwInEntryPoint
   test_toms748_and_gauss_kronrod();
 #ifdef USE_ZSTD
-  test_zstd_input_stream();
-  test_zstd_output_stream();
-  test_zstd_output_empty_first_flush();
-  test_zstd_frame_sequence();
+  {
+    const ZstdTestFolder zstd_test_folder;
+    test_zstd_input_stream();
+    test_zstd_output_stream();
+    test_zstd_output_empty_first_flush();
+    test_zstd_frame_sequence();
+  }
 #endif
 
   std::println("unit tests: {} of {} checks passed", checks_total - checks_failed, checks_total);
