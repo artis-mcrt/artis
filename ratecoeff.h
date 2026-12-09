@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <iosfwd>
 #include <optional>
+#include <span>
 #include <utility>
 
 #include "constants.h"
@@ -14,12 +15,19 @@
 // Read all rows of one ion. Return the low-n and total rates at log_Te_estimate.
 // Use an exact temperature match, or interpolate between the nearest rows on each side.
 // Return no value when the table has neither an exact match nor both adjacent temperatures.
-[[nodiscard]] auto read_recombination_rate_rows(std::istream& recombrate_file, int tablerows, double log_Te_estimate)
+[[nodiscard]] auto read_recombination_rate_rows(std::istream& recombrate_file, int atomicnumber, int upperionstage,
+                                                int tablerows, double log_Te_estimate)
     -> std::optional<std::pair<double, double>>;
 
 void ratecoefficients_init();
 
 void setup_photoion_luts();
+
+// Give the frequency of a free-bound photon at a cumulative probability of the energy-weighted emissivity, on the
+// range of the photoionisation table. The comment above the definition describes the method.
+[[nodiscard]] DEVICE_FUNC auto get_continuum_nu_from_cumulative_probability(double nu_threshold, float T_e,
+                                                                            std::span<const float> photoion_xs,
+                                                                            double cumulative_probability) -> double;
 
 [[nodiscard]] DEVICE_FUNC auto select_continuum_nu(int element, int lowerion, int lower, int phixstargetindex,
                                                    float T_e, rngstate_type& rngstate) -> double;

@@ -610,6 +610,19 @@ auto write_nuclides_list() {
 
 [[gnu::pure]] [[nodiscard]] auto get_num_nuclides() -> ptrdiff_t { return std::ssize(nuclides); }
 
+// Return the atomic number of an element symbol, e.g. 26 for Fe, or -1 if no element has that symbol. The case of
+// the letters has no effect.
+[[nodiscard]] auto get_atomic_number_of_elsymbol(const std::string_view elsymbol) -> int {
+  for (int z = 1; z <= Z_MAX; z++) {
+    if (std::ranges::equal(
+            elsymbol, std::string_view{elsymbols.at(z)},
+            [](const unsigned char a, const unsigned char b) { return std::tolower(a) == std::tolower(b); })) {
+      return z;
+    }
+  }
+  return -1;
+}
+
 [[nodiscard]] auto get_elname(const int z) -> std::string {
   assert_testmodeonly(z <= Z_MAX);
   return elsymbols.at(z);
@@ -752,15 +765,31 @@ void add_standard_nuclides() {
   nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1.;
   nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = 0.836359 * MEV;
 
-  // Fe52
+  // Fe52 decays to the 21.1 min state of Mn52, and that state decays to Cr52. The decay data of both come from the
+  // evaluation for A = 52 of Yang Dong & Huo Junde (2015), Nucl. Data Sheets, 128, 185-314,
+  // doi:10.1016/j.nds.2015.08.003. These data are the beta-plus shares, the mean positron energies, and the lines of
+  // data/gamma_fe52.txt and data/gamma_mn52.txt.
   nuclides.push_back({.z = 26, .a = 52, .meanlife = 0.497429 * DAY});
-  nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1.;
-  nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = 2.001543 * MEV;
+  nuclides.back().endecay_positron = 0.340 * MEV;
+  nuclides.back().branchprobs[DECAYTYPE_BETAPLUS] = 0.5549;
+  nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - 0.5549;
+  const double fe52_q_ec = 2.001543 * MEV;
+  nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = fe52_q_ec;
+  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
+  // energy 2 m_e c^2 of the positron
+  nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = fe52_q_ec;
 
-  // Mn52
+  // Mn52: the 21.1 min state. Its isomeric transition (1.78%) counts as an electron capture, and the gamma-ray table
+  // holds its 377.7 keV line.
   nuclides.push_back({.z = 25, .a = 52, .meanlife = 0.0211395 * DAY});
-  nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1.;
-  nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = 5.085870 * MEV;
+  nuclides.back().endecay_positron = 1.1723 * MEV;
+  nuclides.back().branchprobs[DECAYTYPE_BETAPLUS] = 0.9661;
+  nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - 0.9661;
+  const double mn52_q_ec = 5.085870 * MEV;
+  nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = mn52_q_ec;
+  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
+  // energy 2 m_e c^2 of the positron
+  nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = mn52_q_ec;
 }
 
 // add the electron capture and beta-plus emitters that no decay data file has. They are not standard nuclides, which
@@ -813,7 +842,9 @@ void read_betaminus_decaydata() {
       nuclides.back().endecay_q[DECAYTYPE_BETAMINUS] = Q_betadecay_mev * MEV;
       nuclides.back().endecay_electron = e_elec_mev * MEV;
       nuclides.back().endecay_gamma = e_gamma_mev * MEV;
-      assert_always(e_elec_mev >= 0.);
+      if (!(e_elec_mev >= 0.)) {
+        fatal_crash("betaminusdecays.txt gives the negative electron energy {:g} MeV for Z={} A={}", e_elec_mev, z, a);
+      }
     }
   }
 }
@@ -938,12 +969,21 @@ void read_fissionproduct_data() {
   while (get_noncommentline(ffission_products, line)) {
     int z_parent = -1;
     int a_parent = -1;
-    assert_always(std::stringstream(line) >> z_parent >> a_parent);
-    assert_always(get_noncommentline(ffission_products, line));
+    if (!(std::stringstream(line) >> z_parent >> a_parent)) {
+      fatal_crash("fissionproducts_GEF_100keV.txt has the unreadable parent line '{}'", line);
+    }
     double num_neutrons = 0;
     int tablesize = 0;
     double q_fission_mev = 0.;
-    assert_always(std::stringstream(line) >> num_neutrons >> tablesize >> q_fission_mev);
+    if (!get_noncommentline(ffission_products, line)) {
+      fatal_crash("fissionproducts_GEF_100keV.txt ends after the parent line of Z={} A={}", z_parent, a_parent);
+    }
+    if (!(std::stringstream(line) >> num_neutrons >> tablesize >> q_fission_mev) || tablesize < 0) {
+      fatal_crash(
+          "fissionproducts_GEF_100keV.txt: the parent Z={} A={} has the line '{}', but this line needs the neutron "
+          "count, a table size of zero or more, and the Q value",
+          z_parent, a_parent, line);
+    }
     const int nucindex = get_nucindex_or_neg_one(z_parent, a_parent);
     const bool keep_table = (nucindex >= 0) && (nuclides[nucindex].branchprobs[DECAYTYPE_SPONTFISSION] > 0.);
     if (keep_table) {
@@ -958,14 +998,20 @@ void read_fissionproduct_data() {
 
     double daughter_yield_sum = 0.;
     for (int i = 0; i < tablesize; i++) {
-      assert_always(get_noncommentline(ffission_products, line));
+      if (!get_noncommentline(ffission_products, line)) {
+        fatal_crash("fissionproducts_GEF_100keV.txt ends after {} of the {} daughters of Z={} A={}", i, tablesize,
+                    z_parent, a_parent);
+      }
       if (keep_table) {
         int daughter_a = -1;
         int daughter_z = -1;
         double yieldpercent_before_neutron_emission = 0.;
         double yieldpercent = 0.;
-        assert_always(std::stringstream(line) >> daughter_a >> daughter_z >> yieldpercent_before_neutron_emission >>
-                      yieldpercent);
+        if (!(std::stringstream(line) >> daughter_a >> daughter_z >> yieldpercent_before_neutron_emission >>
+              yieldpercent)) {
+          fatal_crash("fissionproducts_GEF_100keV.txt: the parent Z={} A={} has the unreadable daughter line '{}'",
+                      z_parent, a_parent, line);
+        }
         // the table lists yields as a percentage per fission, so convert to the expected number of
         // these daughter nuclei produced per fission
         const double yield_per_fission = yieldpercent / 100.;

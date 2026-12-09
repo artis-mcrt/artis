@@ -7,6 +7,7 @@
 #include "sn3d.h"
 
 #include <getopt.h>  // NOLINT(misc-include-cleaner): glibc declares getopt/optarg in bits/, no IWYU mapping to <getopt.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -858,13 +859,22 @@ void remove_previous_simulation_files() {
   const std::regex generated_name{
       R"((gridsave|packets|vspecpol|vpackets|vpkt_grid).*\.tmp|input(-newrun)?\.txt\.tmp|.*\.out(\..*)?|)"
       R"(output_[0-9]+-[0-9]+\.txt(\.zst|\.gz|\.xz)?|)"
-      R"(exspec.*\.txt.*|.*\.slurm|job_from_ts[0-9]+|packets|vspecpol|vpackets|vpkt_grid|speclc_angle_res|)"
-      R"(bflist\.dat|ratecoeff\.dat|line_list\.txt|logfiles\.tar.*|out\.txt(\.zst)?|inputcheck)"};
+      R"(exspec.*\.txt.*|job_from_ts[0-9]+|packets|vspecpol|vpackets|vpkt_grid|speclc_angle_res|)"
+      R"(bflist\.dat|ratecoeff\.dat|line_list\.txt|syn_dir\.txt|logfiles\.tar.*|out\.txt(\.zst)?|inputcheck)"};
+  // Older job scripts made a job folder with the name of the Slurm job ID, e.g. 12411848.slurm. A symlink of this name
+  // also goes, also if its target is missing. remove_all() removes the symlink but not its target. A file such as the
+  // submission script submit.slurm does not match, so it stays.
+  const std::regex legacy_slurm_jobfolder_name{R"([0-9]+\.slurm)"};
   std::vector<std::filesystem::path> paths_to_remove;
   std::error_code ec;
   for (const auto& entry : std::filesystem::directory_iterator(".", ec)) {
     const auto name = entry.path().filename().string();
-    if (std::regex_match(name, generated_name) && !(name.starts_with("slurm-") && name.ends_with(".out"))) {
+    std::error_code entry_type_ec;
+    const bool is_legacy_slurm_jobfolder_or_symlink =
+        std::regex_match(name, legacy_slurm_jobfolder_name) &&
+        (entry.is_symlink(entry_type_ec) || entry.is_directory(entry_type_ec));
+    if ((std::regex_match(name, generated_name) && !(name.starts_with("slurm-") && name.ends_with(".out"))) ||
+        is_legacy_slurm_jobfolder_or_symlink) {
       paths_to_remove.push_back(entry.path());
     }
   }
@@ -959,52 +969,164 @@ void enter_inputcheck_folder() {
   globals::path_to_modelfolder = "../";
 }
 
+// Write the range of the arrival times that have the light of all the ejecta, for a run that stops at the requested
+// stop timestep. An escaped packet has the arrival time t_escape - (pos . dir) / c, and artistools uses this range.
+void print_arrival_time_range(const std::vector<double>& spectrum_times_days) {
+  const double escape_surface_speed_on_c = grid::get_escape_surface_speed_max() / CLIGHT_PROP;
+  // a packet that moves to the observer from the far side of the escape surface at tmin has this arrival time
+  const double arrival_time_first = globals::tmin * (1. + escape_surface_speed_on_c);
+  // a packet that escapes at the stop time from the near side of the escape surface has this arrival time
+  const double time_of_stop = globals::timesteps[globals::timestep_finish].start;
+  const double arrival_time_last = time_of_stop * (1. - escape_surface_speed_on_c);
+  if (arrival_time_first <= arrival_time_last) {
+    std::println(
+        "input check: the arrival times from {:.2f} to {:.2f} days have the light of all the ejecta, for a run that "
+        "stops before timestep {} at {:.2f} days.",
+        arrival_time_first / DAY, arrival_time_last / DAY, globals::timestep_finish, time_of_stop / DAY);
+  } else {
+    std::println(
+        "input check: no arrival time has the light of all the ejecta, for a run that stops before timestep {} at "
+        "{:.2f} days. The light travel time across the escape surface is longer than the time range.",
+        globals::timestep_finish, time_of_stop / DAY);
+  }
+  for (const double spectrum_time_days : spectrum_times_days) {
+    const double spectrum_time = spectrum_time_days * DAY;
+    if (spectrum_time < globals::tmin || spectrum_time >= globals::tmax) {
+      std::println("input check: the time {} days is outside the timesteps of the model, from {:.2f} to {:.2f} days.",
+                   spectrum_time_days, globals::tmin / DAY, globals::tmax / DAY);
+      continue;
+    }
+    // the last entry of the table starts at tmax, so the search also finds the last timestep
+    const auto timestep_after =
+        std::ranges::upper_bound(globals::timesteps, spectrum_time, {}, &globals::TimeStep::start);
+    const auto& spectrum_timestep = *std::prev(timestep_after);
+    const double spectrum_timestep_end = spectrum_timestep.start + spectrum_timestep.width;
+    std::string coverage = "It has the light of all the ejecta.";
+    if (spectrum_timestep.start < arrival_time_first || spectrum_timestep_end > arrival_time_last) {
+      coverage = "It does not have the light of all the ejecta.";
+      if (spectrum_timestep.start < arrival_time_first) {
+        coverage += std::format(" For this spectrum, the simulation must start at {:.2f} days or earlier.",
+                                spectrum_timestep.start / (1. + escape_surface_speed_on_c) / DAY);
+      }
+      if (spectrum_timestep_end > arrival_time_last) {
+        // with FORCE_SPHERICAL_ESCAPE_SURFACE, the limit of the escape surface speed can be at or above c
+        coverage += (escape_surface_speed_on_c < 1.)
+                        ? std::format(" For this spectrum, the run must stop at {:.2f} days or later.",
+                                      spectrum_timestep_end / (1. - escape_surface_speed_on_c) / DAY)
+                        : " The limit of the escape surface speed is at or above the speed of light, so no stop "
+                          "time gives this spectrum.";
+      }
+    }
+    std::println("input check: the spectrum at {} days is the spectrum of timestep {}, from {:.2f} to {:.2f} days. {}",
+                 spectrum_time_days, timestep_after - globals::timesteps.begin() - 1, spectrum_timestep.start / DAY,
+                 spectrum_timestep_end / DAY, coverage);
+  }
+}
+
 void print_options_help(std::FILE* stream, const char* progname) {
-  std::println(stream, "Usage: {} [-c] [-w WALLTIMELIMITHOURS] [-h]", progname);
+  std::println(stream, "Usage: {} [-c [-t SPECTRUMTIMEDAYS]...] [-w WALLTIMELIMITHOURS] [-h] [--version]", progname);
   std::println(stream, "  -c                     check the input files in the folder inputcheck, and run no timestep");
+  std::println(stream, "  -t SPECTRUMTIMEDAYS    with -c, report if the spectrum at this time [days] has the light of");
+  std::println(stream, "                         all the ejecta");
   std::println(stream, "  -w WALLTIMELIMITHOURS  finish cleanly (writing restart files) before this much wall time");
-  std::println(stream, "  -h                     print this help and exit");
+  std::println(stream, "  -h, --help             print this help and exit");
+  std::println(stream, "  --version              print the git version, the preset, and the compiler, and exit");
+}
+
+// Every rank reads the same command line, so every rank stops here. Only rank 0 writes the message.
+[[noreturn]] void stop_for_command_line_error(const char* progname, const std::string_view message) {
+  if (globals::my_rank == 0) {
+    std::println(stderr, "[error] {}", message);
+    print_options_help(stderr, progname);
+  }
+  MPI_Finalize();
+  std::exit(EXIT_FAILURE);  // NOLINT(concurrency-mt-unsafe)
 }
 
 struct CommandLineOptions {
   bool check_inputs_only{false};
+  std::vector<double> spectrum_times_days;
   int walltime_limit_seconds{-1};
   std::string walltime_limit_hours_str;
 };
 
 auto parse_command_line(const int argc, char* const* argv) -> CommandLineOptions {
   CommandLineOptions options;
+#pragma clang unsafe_buffer_usage begin
+  const auto arguments = std::span(argv, static_cast<size_t>(argc));
+#pragma clang unsafe_buffer_usage end
+  const char* const progname = arguments[0];
+  // a value outside the range of the characters of the short options
+  constexpr int version_option = 256;
+  const std::array long_options{
+      // NOLINTNEXTLINE(misc-include-cleaner)
+      option{.name = "help", .has_arg = no_argument, .flag = nullptr, .val = 'h'},
+      option{.name = "version", .has_arg = no_argument, .flag = nullptr, .val = version_option},
+      option{.name = nullptr, .has_arg = 0, .flag = nullptr, .val = 0},
+  };
+  // getopt writes no message, because each rank would write it
+  opterr = 0;  // NOLINT(misc-include-cleaner)
   int opt = 0;
-  while ((opt = getopt(argc, argv, "chw:")) != -1) {  // NOLINT(concurrency-mt-unsafe,misc-include-cleaner)
-    if (opt == 'h') {
+  // the colon at the start makes getopt_long give ':' for an option without its value
+  // NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
+  while ((opt = getopt_long(argc, argv, ":cht:w:", long_options.data(), nullptr)) != -1) {
+    if (opt == 'h' || opt == version_option) {
       if (globals::my_rank == 0) {
-        print_options_help(stdout, argv[0]);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        if (opt == 'h') {
+          print_options_help(stdout, progname);
+        } else {
+          print_build_version();
+        }
       }
       MPI_Finalize();
       std::exit(EXIT_SUCCESS);  // NOLINT(concurrency-mt-unsafe)
     }
     if (opt == 'c') {
       options.check_inputs_only = true;
+    } else if (opt == 't') {
+      char* parse_end = nullptr;
+      const double spectrum_time_days = strtod(optarg, &parse_end);  // NOLINT(misc-include-cleaner)
+      if (parse_end == optarg || *parse_end != '\0' || !std::isfinite(spectrum_time_days) || spectrum_time_days <= 0.) {
+        stop_for_command_line_error(progname, std::format("invalid time in days '{}' given with -t option", optarg));
+      }
+      options.spectrum_times_days.push_back(spectrum_time_days);
     } else if (opt == 'w') {
       char* parse_end = nullptr;
       const float walltime_limit_hours = strtof(optarg, &parse_end);  // NOLINT(misc-include-cleaner)
       if (parse_end == optarg || *parse_end != '\0' || !std::isfinite(walltime_limit_hours) ||
           walltime_limit_hours <= 0.) {
         // silently accepting a bad value would disable the wall time limit instead of applying it
-        fatal_crash("invalid wall time hours '{}' given with -w option", optarg);
+        stop_for_command_line_error(progname, std::format("invalid wall time hours '{}' given with -w option", optarg));
       }
       const double walltime_limit_seconds_exact = walltime_limit_hours * HOUR;
       if (!std::isfinite(walltime_limit_seconds_exact) || walltime_limit_seconds_exact < 1. ||
           walltime_limit_seconds_exact > std::numeric_limits<int>::max()) {
-        fatal_crash("wall time limit of {} hours is outside the range of 1 second to {} seconds", optarg,
-                    std::numeric_limits<int>::max());
+        stop_for_command_line_error(
+            progname, std::format("wall time limit of {} hours is outside the range of 1 second to {} seconds", optarg,
+                                  std::numeric_limits<int>::max()));
       }
       options.walltime_limit_seconds = static_cast<int>(walltime_limit_seconds_exact);
       options.walltime_limit_hours_str = optarg;
+    } else if (opt == ':') {
+      // NOLINTNEXTLINE(misc-include-cleaner)
+      stop_for_command_line_error(progname, std::format("the option -{} needs a value", static_cast<char>(optopt)));
     } else {
-      print_options_help(stderr, argv[0]);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-      fatal_crash("unknown command line option");
+      // arguments[optind - 1] holds an unknown long option, or a long option with a value that it does not take
+      // NOLINTBEGIN(misc-include-cleaner)
+      const std::string_view option_argument = arguments[static_cast<size_t>(optind - 1)];
+      const std::string unknown_option = option_argument.starts_with("--")
+                                             ? std::string{option_argument}
+                                             : std::format("-{}", static_cast<char>(optopt));
+      // NOLINTEND(misc-include-cleaner)
+      stop_for_command_line_error(progname, std::format("unknown command line option '{}'", unknown_option));
     }
+  }
+  if (optind < argc) {
+    stop_for_command_line_error(
+        progname, std::format("unknown command line argument '{}'", arguments[static_cast<size_t>(optind)]));
+  }
+  if (!options.spectrum_times_days.empty() && !options.check_inputs_only) {
+    stop_for_command_line_error(progname, "the option -t needs the option -c");
   }
   return options;
 }
@@ -1122,13 +1244,6 @@ void read_input_and_initialise_simulation(std::span<Packet> packets) {
 
   MPI_Barrier_allranks();
 
-  // Record the chosen syn_dir (only one rank writes it, since every rank would write the same file)
-  if (globals::my_rank == 0) {
-    auto syn_file = open_uncompressed_output_file("syn_dir.txt");
-    std::print(syn_file, "{} {} {}", syn_dir[0], syn_dir[1], syn_dir[2]);
-    syn_file.close();
-  }
-
   setup_timesteps();
 
   if (globals::my_rank == 0) {
@@ -1191,6 +1306,9 @@ void log_job_end(const bool terminate_early) {
     printlnlog("No need for restart");
   }
 
+  const auto warning_message_count = get_warning_message_count_of_all_ranks();
+  printlnlog("The logs of all ranks have {} warnings from this job.", warning_message_count);
+
   MPI_Barrier_allranks();
   const auto real_time_end = std::chrono::steady_clock::now();
   const auto wallclock_hours = std::chrono::duration<double>(real_time_end - real_time_start).count() / HOUR;
@@ -1206,7 +1324,7 @@ void log_job_end(const bool terminate_early) {
 auto main(int argc, char* argv[]) -> int {
   real_time_start = std::chrono::steady_clock::now();
 
-  MPI_Init(&argc, &argv);
+  initialise_mpi(argc, argv);
   set_terminate_handler_to_fatal_error();
 
   globals::setup_mpi_vars();
@@ -1258,7 +1376,37 @@ auto main(int argc, char* argv[]) -> int {
     }
     MPI_Barrier_allranks();
     printlnlog("The input check is complete. sn3d stops before timestep {}.", globals::timestep);
+    rusage resource_usage{};  // NOLINT(misc-include-cleaner)
+    getrusage(RUSAGE_SELF, &resource_usage);
+    // macOS gives ru_maxrss in bytes, and Linux gives it in kilobytes
+#ifdef __APPLE__
+    auto peak_resident_memory_MB = resource_usage.ru_maxrss / 1024. / 1024.;
+#else
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access): glibc declares ru_maxrss in an anonymous union
+    auto peak_resident_memory_MB = resource_usage.ru_maxrss / 1024.;
+#endif
+    MPI_Allreduce_safe(peak_resident_memory_MB, MPI_MAX, MPI_COMM_WORLD);
     if (globals::my_rank == 0) {
+      std::println(
+          "input check: {} of the {} model cells have matter and a propagation cell. compositiondata.txt has {} "
+          "elements, and their atomic data has {} ions, {} levels ({} excited NLTE levels and superlevels), and {} "
+          "lines.",
+          grid::get_nonempty_npts_model(), grid::get_npts_model(), get_nelements(), get_includedions(),
+          get_includedlevels(), globals::total_nlte_levels, globals::nlines);
+      for (const auto& sentence : grid::sentences_on_elements_without_atomic_data) {
+        std::println("input check: {}", sentence);
+      }
+      print_arrival_time_range(options.spectrum_times_days);
+      if (globals::simulation_continued_from_saved) {
+        std::println(
+            "input check: the largest peak memory of one rank is {:.0f} MB, with the packets of the restart files.",
+            peak_resident_memory_MB);
+      } else {
+        std::println(
+            "input check: the largest peak memory of one rank is {:.0f} MB. A rank needs {} bytes more for each of "
+            "its packets.",
+            peak_resident_memory_MB, sizeof(Packet));
+      }
       std::println("input check: complete");
     }
     MPI_Finalize();
@@ -1278,11 +1426,13 @@ auto main(int argc, char* argv[]) -> int {
       const int requested_timesteps_remaining = globals::timestep_finish - globals::timestep - 1;
       const double timestep_hours =
           std::chrono::duration<double>(std::chrono::steady_clock::now() - timestep_start_time).count() / HOUR;
+      const auto warning_message_count = get_warning_message_count_of_all_ranks();
       printlnlog(
           "timestep {} is complete ({} of {} timesteps of the model) after {:.2f} hours. If each timestep takes this "
-          "time, the remaining {} requested timesteps take {:.2f} hours.",
+          "time, the remaining {} requested timesteps take {:.2f} hours. The logs of all ranks have {} warnings from "
+          "this job.",
           globals::timestep, globals::timestep + 1, globals::ntimesteps, timestep_hours, requested_timesteps_remaining,
-          timestep_hours * requested_timesteps_remaining);
+          timestep_hours * requested_timesteps_remaining, warning_message_count);
     }
 
     globals::timestep++;

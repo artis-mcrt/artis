@@ -93,8 +93,9 @@ class ZstdOutputBuffer final : public std::streambuf {
     return traits_type::not_eof(ch);
   }
 
+  // the first flush also writes an empty frame, so that a file stays valid when the job stops before its first text
   auto sync() -> int override {
-    if (!end_frame(false)) {
+    if (!end_frame(!wrote_frame)) {
       return -1;
     }
     compressedfile.flush();
@@ -223,6 +224,9 @@ inline void remove_other_output_form(const std::string_view filename) {
 #endif
   std::error_code ec;
   std::filesystem::remove(otherpath, ec);
+  if (ec) {
+    fatal_crash("Could not remove the other output form '{}': {}", otherpath.string(), ec.message());
+  }
 }
 
 // open an output file without compression of the stream, e.g. input.txt, a log, a restart file, or a combined

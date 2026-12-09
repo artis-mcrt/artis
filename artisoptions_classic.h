@@ -96,6 +96,8 @@ constexpr bool ENABLE_CHARGE_TRANSFER_REACTIONS = false;
 
 constexpr bool COLLISIONAL_HEATING_FROM_LEVELPOPS = false;
 
+constexpr bool COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS = false;
+
 constexpr bool BFCOOLING_USELEVELPOPNOTIONPOP = false;
 
 constexpr bool USE_ION_BFHEATING_ESTIMATORS = true;
@@ -163,6 +165,8 @@ constexpr bool DIPOLE = true;
 constexpr bool POL_ON = true;
 
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT = false;
+
+constexpr bool FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL = false;
 
 constexpr std::optional<float> RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY;
 

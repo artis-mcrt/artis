@@ -5,28 +5,79 @@
 post-processing.
 :::
 
-`make` builds `exspec` together with `sn3d`. It combines the packet files of all {term}`ranks <rank>` into spectra and light curves,
-with the same code that `sn3d` uses, so it gives the same files for a simulation that ran to the last timestep of the
-model. `exspec` writes all timesteps of the model, and a timestep after the last requested timestep holds zeros. It reads the packet files of `packets/`, which `sn3d`
-writes at the last requested {term}`timestep`. A simulation that stopped earlier has no packet files, and `exspec` then stops
-with an error. Two situations need `exspec`:
+`make` builds `exspec` together with `sn3d`. Both programs use the same calculation for the spectra and the light
+curves. `sn3d` uses the packet values in memory and rounds them when it writes the packet files. `exspec` reads
+the rounded values from all {term}`ranks <rank>`, so its spectra and light curves can differ from those of `sn3d`.
 
-- You need the files again with other settings, e.g. after a change of the frequency range. You then build the code
-  again and run `exspec`, and you need no new simulation.
-- The {term}`model folder` holds the packet files but no spectra, e.g. from a run of an older version of ARTIS.
-  `scripts/run-exspec-if-needed.sh` runs `exspec` when `emission.out` is absent.
+`exspec` writes all timesteps of the model. It reads the files in `packets/`, which `sn3d` writes at the last
+requested {term}`timestep`. If the simulation stops earlier, `exspec` stops because it cannot find the packet files.
 
-Run it in the model folder with any number of ranks from one up to the number of packet files:
+To change the frequency bins for the saved packets, rebuild `exspec` with the new frequency limits.
+Run `exspec` to write the spectra again. [NU_MIN_R](options.md#nu_min_r) and [NU_MAX_R](options.md#nu_max_r)
+also set the frequency limits for blackbody emission in `sn3d`. To apply new limits to thermal emission,
+rebuild `sn3d` with those limits. Start a new simulation.
+
+An older {term}`model folder` can hold packet files but no spectra. `scripts/run-exspec-if-needed.sh` runs
+`exspec` if the folder has neither `emission.out` nor `emission.out.zst`.
+
+The requested end of the timestep range limits the latest escape time of the packets. The packet files can also
+hold escapes from earlier jobs. The spectra and the observer light curve use the arrival time, which includes the
+light travel time. A far-side packet can escape before the requested end and arrive after it. For example, an
+escape at 9.5 days can contribute to an arrival bin at 10.5 days.
+
+A near-side packet that escapes after the requested end can arrive before it. The packet files cover escape
+times through the requested end only. An arrival bin can therefore have nonzero flux and still lack contributions
+from later escapes. Extend the simulation to include those contributions.
+
+Run `exspec` in the model folder. Use one rank or more, up to the number of packet files.
 
 ```sh
-mpirun -np 8 artis/exspec
+mpirun -np 1 artis/exspec
 ```
 
-`exspec` reads the same `input.txt`, model, and atomic data files as `sn3d`, so it must run in the same folder. The
-`nprocs_exspec` line of `input.txt` gives the number of packet files, which is the number of `sn3d` ranks and not the
-number of `exspec` ranks. Rank 0 writes the log to `exspec.txt`. `exspec` changes no input file.
+`exspec` replaces the spectra and light curves in the model folder. Keep a copy of the original files if you need
+to compare the two calculations.
 
-It writes `light_curve.out`, `spec.out`, `emission.out`, `emissiontrue.out`, and `absorption.out`. A run with
-`KEEP_ESCAPED_GAMMAS` also gets `gamma_light_curve.out` and `gamma_spec.out`, and a run with `POL_ON` also gets
-`specpol.out`, `emissionpol.out`, and `absorptionpol.out`. A 2D or a 3D model also gives the direction-resolved
-files. [Output files](outputfiles.md#the-format-of-the-files) gives the format of each file.
+Use the model and atomic data files from the simulation. The line indices in the packet files refer to the
+original line list. Build `exspec` from the same source version as `sn3d`.
+Keep the values of `POL_ON` and `SAMPLE_RPKT_EMISSION`. These options select columns in the packet files.
+The `nprocs_exspec` line of `input.txt` gives the number of `sn3d` ranks that wrote the packet files.
+
+:::{warning}
+If `input.txt` and `input.txt.zst` are both absent, `exspec` copies a plain `input-newrun.txt` to `input.txt` when it
+finds one.
+Before you resume `sn3d`, [check the mode and timestep](troubleshooting.md#the-run-starts-again-from-the-first-timestep)
+against your restart files. A new simulation [removes the previous output and restart files](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).
+:::
+
+Rank 0 writes the log to `exspec.txt`. It writes one line to the standard output at the start and one at the end.
+`artis/exspec -h` gives the help.
+`artis/exspec --version` gives the git version, the preset, and the compiler of the build. An unknown option or
+argument stops `exspec` before it reads a file.
+
+`exspec` writes its output in the model folder.
+
+| Quantity | Files | Builds that write the files |
+| --- | --- | --- |
+| Light curve | `light_curve.out` | All builds |
+| Spectrum | `spec.out` | All builds |
+| Spectra by atomic process | `emission.out`, `emissiontrue.out`, `absorption.out` | All builds |
+| Gamma rays | `gamma_light_curve.out`, `gamma_spec.out` | `KEEP_ESCAPED_GAMMAS` |
+| Polarisation | `specpol.out`, `emissionpol.out`, `absorptionpol.out` | `POL_ON` |
+
+[Output files](outputfiles.md#the-format-of-the-files) gives the columns and units.
+
+## Read the spectra of each direction
+
+For a 2D or a 3D input model, `sn3d` and `exspec` write the files of each direction bin in `speclc_angle_res/`.
+You can read a single bin directly. Run the merge script in the model folder to prepare the files for artistools.
+
+```sh
+python3 artis/scripts/mergeangleres.py
+```
+
+Run the command again if `sn3d` or `exspec` writes new files for the direction bins.
+The [output file reference](outputfiles.md#the-direction-resolved-files) gives the bin numbers, file layout, and flux normalisation.
+
+For a spectrum along a direction from `vpkt.txt`, use the [virtual packet files](outputfiles.md#the-virtual-packet-files).
+`sn3d` calculates those spectra during the simulation.

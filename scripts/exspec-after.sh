@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
 
+# A job script sources this file, and a sourced file sees the arguments of the job script.
+if [ "${BASH_SOURCE:-$0}" = "$0" ] && [ $# -gt 0 ]; then
+  echo "Usage: artis/scripts/exspec-after.sh with no argument, in the model folder. After the last timestep, the script removes the restart files and compresses the output files." >&2
+  exit 1
+fi
+
 # only change the model folder if sn3d finished cleanly after the last timestep of the model. A run that
 # stopped at an earlier timestep_finish needs its restart files to continue.
 if grep -qs "No need for restart" output_0-0.txt && grep -qs "sn3d finished" output_0-0.txt; then
   rm -f packets_*.tmp gridsave_*.tmp vspecpol_*.tmp vpkt_grid_*.tmp vpackets_*.tmp
 
   # join 3D direction files, if they exist
-  python3 ./artis/scripts/mergeangleres.py
+  if ! python3 ./artis/scripts/mergeangleres.py; then
+    echo "ERROR: mergeangleres.py stopped with an error. The merged files of the direction bins can be missing or not complete." >&2
+    echo "Correct the cause. Then run 'python3 artis/scripts/mergeangleres.py' again in the model folder." >&2
+  fi
 
   # remove empty directories, but keep the artis folder
   find . -maxdepth 1 -type d -empty ! -name artis -delete

@@ -5,16 +5,22 @@
 // sn3d writes the same files at its last requested timestep. exspec makes them again from the packet files,
 // e.g. after a change of MNUBINS or of the frequency range.
 
+#include <getopt.h>  // NOLINT(misc-include-cleaner): glibc declares getopt/optarg in bits/, no IWYU mapping to <getopt.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <print>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #pragma clang unsafe_buffer_usage begin
@@ -24,24 +30,89 @@
 #include "globals.h"
 #include "grid.h"
 #include "input.h"
+#include "inputfilestream.h"
 #include "mpi_logging.h"
 #include "packet.h"
 #include "sn3d.h"
 #include "spectrum_lightcurve.h"
 
+namespace {
+
+void print_options_help(std::FILE* stream, const char* progname) {
+  std::println(stream, "Usage: {} [-h] [--version]", progname);
+  std::println(stream,
+               "Run exspec in the model folder. It reads the packet files of the folder packets, and it writes");
+  std::println(stream, "the spectra and the light curves again. The log of rank 0 is exspec.txt.");
+  std::println(stream, "  -h, --help  print this help and exit");
+  std::println(stream, "  --version   print the git version, the preset, and the compiler, and exit");
+}
+
+// exspec has no option that changes a run, so a help, a version, or an error stops it here
+void stop_for_command_line_option(const int argc, char* const* argv) {
+#pragma clang unsafe_buffer_usage begin
+  const auto arguments = std::span(argv, static_cast<size_t>(argc));
+#pragma clang unsafe_buffer_usage end
+  const char* const progname = arguments[0];
+  // a value outside the range of the characters of the short options
+  constexpr int version_option = 256;
+  const std::array long_options{
+      // NOLINTNEXTLINE(misc-include-cleaner)
+      option{.name = "help", .has_arg = no_argument, .flag = nullptr, .val = 'h'},
+      option{.name = "version", .has_arg = no_argument, .flag = nullptr, .val = version_option},
+      option{.name = nullptr, .has_arg = 0, .flag = nullptr, .val = 0},
+  };
+  // getopt writes no message, because each rank would write it
+  opterr = 0;  // NOLINT(misc-include-cleaner)
+  // NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
+  const int opt = getopt_long(argc, argv, "h", long_options.data(), nullptr);
+  if (opt == -1 && optind == argc) {  // NOLINT(misc-include-cleaner)
+    return;
+  }
+  const bool is_help_or_version = (opt == 'h' || opt == version_option);
+  if (globals::my_rank == 0) {
+    if (opt == 'h') {
+      print_options_help(stdout, progname);
+    } else if (opt == version_option) {
+      print_build_version();
+    } else {
+      if (opt == -1) {
+        std::println(stderr, "[error] unknown command line argument '{}'", arguments[static_cast<size_t>(optind)]);
+      } else {
+        // arguments[optind - 1] holds an unknown long option, or a long option with a value that it does not take
+        const std::string_view option_argument = arguments[static_cast<size_t>(optind - 1)];
+        // NOLINTBEGIN(misc-include-cleaner)
+        const std::string unknown_option = option_argument.starts_with("--")
+                                               ? std::string{option_argument}
+                                               : std::format("-{}", static_cast<char>(optopt));
+        // NOLINTEND(misc-include-cleaner)
+        std::println(stderr, "[error] unknown command line option '{}'", unknown_option);
+      }
+      print_options_help(stderr, progname);
+    }
+  }
+  MPI_Finalize();
+  std::exit(is_help_or_version ? EXIT_SUCCESS : EXIT_FAILURE);  // NOLINT(concurrency-mt-unsafe)
+}
+
+}  // anonymous namespace
+
 auto main(int argc, char* argv[]) -> int {
   const auto sys_time_start = std::chrono::steady_clock::now();
 
-  MPI_Init(&argc, &argv);
+  initialise_mpi(argc, argv);
   set_terminate_handler_to_fatal_error();
 
   globals::setup_mpi_vars();
+
+  stop_for_command_line_option(argc, argv);
 
   check_already_running();
 
   // the log lines of the other ranks go nowhere
   if (globals::my_rank == 0) {
     set_log_file("exspec.txt");
+    std::println("exspec: started with {} ranks. The log is exspec.txt.", globals::nprocs);
+    std::fflush(stdout);
   }
 
   log_git_metadata_and_artisoptions();
@@ -62,10 +133,30 @@ auto main(int argc, char* argv[]) -> int {
   read_parameterfile({});
 
   // nprocs_exspec is the number of packet files, one for each sn3d rank
-  assert_always(globals::nprocs_exspec > 0);
+  if (globals::nprocs_exspec <= 0) {
+    fatal_crash("input.txt gives nprocs_exspec = {}, but it must be the positive count of the packet files",
+                globals::nprocs_exspec);
+  }
   if (globals::nprocs > globals::nprocs_exspec) {
     fatal_crash("exspec runs with {} ranks but there are only {} packet files", globals::nprocs,
                 globals::nprocs_exspec);
+  }
+  // each exspec rank reads a contiguous block of the packet files
+  const auto [firstfile, nfiles] = get_range_chunk(globals::nprocs_exspec, globals::nprocs, globals::my_rank);
+
+  // the check comes before the long reads of the atomic data and the model
+  for (auto sn3d_rank = firstfile; sn3d_rank < firstfile + nfiles; sn3d_rank++) {
+    const auto packet_filename = std::format("packets/packets{:02d}_{:04d}.out", 0, sn3d_rank);
+    if (!inputfile_exists(packet_filename)) {
+      fatal_crash(
+          "{} is absent. exspec reads one packet file for each of the {} sn3d ranks that nprocs_exspec in input.txt "
+          "gives. sn3d writes the packet files at the end of the last requested timestep",
+          packet_filename, globals::nprocs_exspec);
+    }
+#ifndef USE_ZSTD
+    // a build without libzstd stops here on a .zst packet file
+    [[maybe_unused]] const auto packet_file = istream_required(packet_filename);
+#endif
   }
 
   read_atomicdata();
@@ -74,8 +165,6 @@ auto main(int argc, char* argv[]) -> int {
 
   setup_timesteps();
 
-  // each exspec rank reads a contiguous block of the packet files
-  const auto [firstfile, nfiles] = get_range_chunk(globals::nprocs_exspec, globals::nprocs, globals::my_rank);
   printlnlog("{} packet files, read by {} exspec ranks", globals::nprocs_exspec, globals::nprocs);
 
   // one vector for each packet file
@@ -112,6 +201,9 @@ auto main(int argc, char* argv[]) -> int {
 
   const auto exspec_duration = std::chrono::duration<double>(std::chrono::steady_clock::now() - sys_time_start).count();
   printlnlog("exspec finished (took {:.1f} seconds)", exspec_duration);
+  if (globals::my_rank == 0) {
+    std::println("exspec: finished after {:.1f} seconds", exspec_duration);
+  }
 
   MPI_Finalize();
 

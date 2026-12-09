@@ -24,7 +24,7 @@ setnlevelsmax 150
 
 ln -s ../../ artis
 
-cp artis/artisoptions_nltephotospheric.h artisoptions.h
+copypreset artisoptions_nltephotospheric.h
 
 setoption NUM_PACKETS '1.6e3'
 

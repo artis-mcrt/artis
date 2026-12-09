@@ -80,7 +80,9 @@ The time range also sets how the packets divide over the time:
 
 artistools plots only the observer times that have light from the whole model, and that range is shorter than the
 time range of the run (see [Troubleshooting](troubleshooting.md#the-results)). For the model of
-[Example: a nebular spectrum](example.md), a run from 170 to 250 days gives the range from 177.04 to 232.07 days.
+[Example: a nebular spectrum](example.md), a run from 170 to 250 days gives the range from 182.19 to 232.07 days.
+The [input check](running.md#check-the-input-before-a-job) gives this range before the run, and its option `-t` says
+if the spectrum at a time that you plan is in the range.
 
 ### The first timesteps
 
@@ -124,7 +126,7 @@ or above the rank count. [Running sn3d](running.md) describes the threads.
 ## The grid
 
 Each model grid cell that contains matter needs one solution of the gas state at each timestep. The packets move
-through the {term}`propagation cells <propagation cell>`. With [GRID_TYPE_OVERRIDE](options.md#grid_type_override), a 1D or a 2D model goes on a
+through the {term}`propagation cells <propagation cell>`. With [GRID_TYPE_OVERRIDE](options.md#grid_type_override), a 1D, a 2D, or a 3D spherical model goes on a
 3D Cartesian grid, and [CUBOID_NCOORDGRID_X](options.md#cuboid_ncoordgrid_x) and the two other values set the size of
 that grid. The number of solutions of the gas state stays the same, because more than one propagation cell then
 shares one model grid cell. A model grid cell that holds the centre of no propagation cell is the exception. It
@@ -171,8 +173,8 @@ The log gives these values:
     grep mem_usage output_0-0.txt
     ```
 
-- The time of each timestep, and an estimate for the remaining requested timesteps from the time of the last
-  timestep:
+- The progress line estimates the time for the remaining timesteps from the time of the last timestep. This
+  excerpt shows the estimate.
 
     ```text
     timestep 23 is complete (24 of 50 timesteps of the model) after 0.00 hours. If each timestep takes this time, the remaining 26 requested timesteps take 0.01 hours.
@@ -194,3 +196,5 @@ For a run in several jobs, `sn3d -w WALLTIMELIMITHOURS` tests the remaining wall
 [Running sn3d](running.md)).
 A job then needs wall time for at least two timesteps, because `sn3d` writes the restart files from the second
 timestep of a job.
+
+Next: [Runs on a cluster](clusters.md).

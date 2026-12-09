@@ -35,19 +35,23 @@ constexpr std::optional<double> TIMESTEP_SIZE_TRANSITION_TIME_DAYS;
 
 // --- Grid and composition ---
 
-// Set GridType::CARTESIAN3D to map a 1D or a 2D model onto a 3D Cartesian grid. No value keeps the grid type of
-// model.txt. GridType::SPHERICAL1D and GridType::CYLINDRICAL2D are valid only when they equal the grid type of
-// model.txt. Any other combination stops the run.
+// Set GridType::CARTESIAN3D to map a 1D, a 2D, or a 3D spherical model onto a 3D Cartesian grid. No value keeps the
+// grid type of model.txt. Each other grid type (GridType::SPHERICAL1D, GridType::CYLINDRICAL2D,
+// GridType::SPHERICAL2D, and GridType::SPHERICAL3D) is valid only when it equals the grid type of model.txt. Any
+// other combination stops the run.
 constexpr std::optional<GridType> GRID_TYPE_OVERRIDE;
 
-// The size of the 3D Cartesian grid for a 1D or a 2D model. A 3D model.txt sets the size, and the code ignores
-// these values.
+// The size of the 3D Cartesian grid for a 1D, a 2D, or a 3D spherical model. A 3D Cartesian model.txt sets the
+// size, and the code ignores these values. The three values must be equal and positive, because the code assumes
+// cubic cells.
 constexpr int CUBOID_NCOORDGRID_X;
 constexpr int CUBOID_NCOORDGRID_Y;
 constexpr int CUBOID_NCOORDGRID_Z;
 
 // On a 2D cylindrical or a 3D Cartesian grid, empty every propagation cell with a centre outside the sphere of
-// radius vmax * tmin. A packet that enters a cell with an inner corner outside the sphere escapes at once.
+// radius vmax * tmin. A packet that enters a cell with an inner corner outside the sphere escapes at once. A
+// spherical grid of each type ends at that sphere, thus the option has no effect on it. sn3d stops if a propagation
+// cell that keeps its matter has a corner that moves at the speed of light or faster.
 constexpr bool FORCE_SPHERICAL_ESCAPE_SURFACE;
 
 // Convert a mass fraction to a number density with the mean atomic mass of the nuclear composition of the cell,
@@ -108,8 +112,10 @@ constexpr int ION_NLEVELS_EXCITED_NLTE(int element_z, int ionstage);
 constexpr int NLEVELS_ADD_MISSING_COLLISIONAL_TRANSITIONS(int element_z, int ionstage);
 
 // Use the radiation temperature T_J instead of T_e in the Boltzmann factor of the excitation, also for the
-// sublevels of a superlevel. With false, the T_e finder also recomputes the photoionisation rates of the ground
-// continua of the elements without NLTE levels when T_e moves by more than 10 percent.
+// sublevels of a superlevel. With false, the T_e finder also calculates the ionisation rates of the ground
+// continua of the elements without NLTE levels again at each trial T_e. An element with FORCE_SAHA_ION_BALANCE
+// gets no such rate, because the Saha balance does not use it.
+// COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS needs the value false.
 constexpr bool LTEPOP_EXCITATION_USE_TJ;
 
 // Force the Saha ionisation balance of an element. The NLTE solver replaces the ground level row of each ion
@@ -119,7 +125,10 @@ constexpr bool LTEPOP_EXCITATION_USE_TJ;
 constexpr bool FORCE_SAHA_ION_BALANCE(int element_z);
 
 // The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. The first pass is iteration 0, so a
-// cell makes at most NLTE_TE_NNE_MAXITER + 1 passes.
+// cell makes at most NLTE_TE_NNE_MAXITER + 1 passes. With NT_SPENCERFANO and COLLISIONAL_HEATING_FROM_LEVELPOPS, a
+// cell makes one more pass when an element falls back to LTE or leaves the LTE fallback in the last pass. That pass
+// makes the excitation list of the Spencer-Fano solution again, because the list holds no transition of an element in
+// the LTE fallback. The number of extra passes cannot exceed the number of elements.
 constexpr int NLTE_TE_NNE_MAXITER;
 
 // Anderson acceleration (Anderson 1965, Journal of the ACM, 12, 547-560, doi:10.1145/321296.321305) of the
@@ -169,7 +178,7 @@ constexpr bool NLTE_USE_GTH_SOLVER;
 // No value keeps the statistical equilibrium and the steady-state thermal balance for the whole run. With a
 // value, the ion populations of each NLTE element and the electron temperature of each cell with a thermal
 // balance get a backward Euler term from the previous grid update. The excitation inside each ion stays in
-// statistical equilibrium.
+// statistical equilibrium. A value must be zero or positive.
 //
 // The solver stores the ion populations as fractions of the element population and rebuilds the previous nne
 // from these fractions and the current element densities. The expansion and the radioactive decay then add no
@@ -209,13 +218,13 @@ constexpr bool STRICT_POPULATION_CHECKING;
 constexpr float STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL;
 
 // The same ratio above which the solver logs a warning. This value has an effect only with
-// STRICT_POPULATION_CHECKING.
+// STRICT_POPULATION_CHECKING. It must be 1 or more, and below STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL.
 constexpr float STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING;
 
 // After a failed NLTE solution of an element, remove the highest ion, or the lowest ion when the highest ion
 // cannot go, and solve again. An ion can go only when its ground population, each NLTE excited population, and its
 // superlevel population are each below this fraction of the element population. With no value, or when no ion can go,
-// the whole element falls back to LTE.
+// the whole element falls back to LTE. A value must be below 1e-4 (NLTE_SIGNIFICANT_ION_FRACTION in nltepop.h).
 constexpr std::optional<double> NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION;
 
 // Include the charge transfer reactions in the NLTE population solver. The published fits come from
@@ -238,9 +247,41 @@ constexpr bool ENABLE_CHARGE_TRANSFER_REACTIONS;
 // Sum the collisional de-excitation heating from the level populations instead of the Monte Carlo estimator.
 // The estimator also holds the collisional recombination heating. The sum does not.
 // The level populations of an element without NLTE levels do not follow a non-thermal excitation, so the sum would
-// lose the heat of its collisional de-excitation. With this option, the non-thermal excitation energy of such an
-// element therefore goes to the heating, and its packets become k-packets.
+// lose the heat of its collisional de-excitation. The same applies in a cell where the last NLTE solve of an
+// element fell back to LTE. With this option, the non-thermal excitation energy of such an element therefore goes
+// to the heating, and its packets become k-packets.
+//
+// Level populations that are Boltzmann at T_e make the sum equal to the collisional excitation cooling. The lines
+// of an ion with such populations therefore have no net cooling.
+// COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS selects a different term for these ions.
 constexpr bool COLLISIONAL_HEATING_FROM_LEVELPOPS;
+
+// Give each line of an ion with Boltzmann level populations at T_e the heat of a two-level macro atom. The option
+// needs COLLISIONAL_HEATING_FROM_LEVELPOPS true, LTEPOP_EXCITATION_USE_TJ false, and no value of
+// RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY. With a value of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY, the
+// packets use no macro atom for the lines.
+//
+// Two groups of ions have such populations. The first group is the ions without NLTE levels. The second group is
+// the ions of an element whose last NLTE solve in the cell fell back to LTE. For each line of these ions, the term
+// of the collisional heating is the energy flow of a two-level macro atom:
+// [n_l C_lu + (n_l B_lu - n_u B_ul) beta J_nu] dE C_ul / (beta A_ul + C_ul).
+// With false, the term is n_u C_ul dE, so the lines of these ions have no net cooling.
+//
+// The first factor is the rate of the excitations of the upper level by collisions and by the net absorption of
+// radiation. C_ul / (beta A_ul + C_ul) is the probability of a collisional de-excitation. The populations are the
+// Boltzmann populations, as for the line opacity, so the formula is different from the statistical equilibrium of
+// the two levels. It uses only the rates of the line, so it ignores the cascades through the other levels of the ion.
+// It also has no term for a macro atom that an ionisation or a recombination activates.
+//
+// The symbols of the formula are:
+// - n_l and n_u: the populations of the lower and the upper level;
+// - C_lu and C_ul: the collisional rates of the line for each atom;
+// - A_ul, B_lu, and B_ul: the Einstein coefficients of the line;
+// - dE: the energy of the line;
+// - beta: the Sobolev escape probability of Kromer & Sim (2009), MNRAS, 398, 1809-1826,
+//   doi:10.1111/j.1365-2966.2009.15256.x;
+// - J_nu: the mean intensity of the radiation field model of the cell.
+constexpr bool COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS;
 
 // The bound-free cooling coefficient of each (level, target) continuum is per population of the target level of
 // the upper ion, like the spontaneous recombination coefficient alpha_sp. True multiplies it by the population
@@ -342,7 +383,8 @@ constexpr NonThermalScheme NT_SCHEME;
 // timestep. Before that timestep, the code uses the work function approximation.
 // A later iteration of the same timestep keeps that solution, unless nne per ion (nne divided by the total ion
 // density) changed by this fraction or more, e.g. 0.5 for 50 percent. A value of 0 gives a new solution at each
-// iteration.
+// iteration. With COLLISIONAL_HEATING_FROM_LEVELPOPS, an iteration also makes a new solution after an element falls
+// back to LTE or leaves the LTE fallback.
 // This value has an effect only with NT_SPENCERFANO.
 constexpr double SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF;
 
@@ -421,26 +463,42 @@ constexpr double NU_MIN_R;
 constexpr double NU_MAX_R;
 
 // Sample the electron scattering direction of a real packet from the dipole phase function of Thomson scattering,
-// 1 + cos^2(theta) for unpolarised light. False gives isotropic scattering. The option does not change a line
-// scattering or a k-packet emission. Both functions give a mean cos(theta) of zero, so the transport and the
-// spectra and light curves averaged over all directions agree within the Monte Carlo noise. The option changes the
-// polarisation, and the spectra for each viewing angle of an aspherical model with much electron scattering. A
-// virtual packet and the new Stokes parameters of POL_ON use the dipole function, so VPKT_ON and POL_ON need this
-// option.
+// 1 + cos^2(theta) for unpolarised light. The sampling uses the rejection method of Code & Whitney (1995), ApJ,
+// 441, 400-407, doi:10.1086/175363. False gives isotropic scattering.
+//
+// The option does not change a line scattering or a k-packet emission. Both functions give a mean cos(theta) of zero,
+// so the transport and the spectra and light curves averaged over all directions agree within the Monte Carlo noise.
+// The option changes the polarisation, and the spectra for each viewing angle of an aspherical model with much electron
+// scattering. A virtual packet and the new Stokes parameters of POL_ON use the dipole function, so VPKT_ON and POL_ON
+// need this option.
 constexpr bool DIPOLE;
 
 // Track the Stokes parameters and write specpol.out, emissionpol.out, and absorptionpol.out. This needs DIPOLE.
 constexpr bool POL_ON;
 
 // Use the full relativistic Doppler factor instead of the first-order 1 - n.v/c. The line resonance distance
-// and the walk over the binned opacities then use a linear interpolation of the frequency along the path.
+// and the walk over the binned opacities then use a linear interpolation of the frequency along the path. The
+// aberration of a direction and the solid-angle factor of a virtual packet are exact for both values.
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT;
+
+// Select how sn3d samples the frequency of a free-bound photon. The distribution is the energy-weighted
+// emissivity sigma_bf(nu) nu^3 exp(-h (nu - nu_edge) / (k T_e)) on the range of the photoionisation cross-section
+// table.
+// - false: sn3d divides the table range into NPHIXSPOINTS equal frequency bins. It selects a bin with integrals of
+//   the emissivity from the numerical integrator, and takes a uniform frequency inside the bin. Where a bin is
+//   wider than k T_e / h, the emissivity falls steeply inside the bin, and the mean photon energy is then too high.
+// - true: sn3d selects an interval of the table with the analytic integral of the emissivity over each interval,
+//   and inverts the same integral inside the interval. The integral is analytic because the cross section is
+//   linear between two table points, or constant with PHIXS_CLASSIC_NO_INTERPOLATION. The samples then follow the
+//   emissivity at each T_e.
+constexpr bool FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL;
 
 // Replace the macroatom with a thermalisation probability P for each bound-bound absorption, and a scattering
 // with probability 1 - P. Every k-packet in a cell that is not thick then emits a blackbody spectrum weighted
 // with the true absorption opacity. That opacity is the sum of P times the binned opacity, the free-free
 // opacity, and the bound-free opacity of each continuum times 1 - nu_edge / nu. The code therefore computes the
 // binned opacities also without RPKT_USE_BINNED_OPACITIES. A thick cell samples a plain Planck function.
+//
 // The thermal balance has no term for this line thermalisation, so a nonzero P needs LTE timesteps only: sn3d
 // stops if num_lte_timesteps of input.txt is below the number of timesteps.
 // No value keeps the macroatom.

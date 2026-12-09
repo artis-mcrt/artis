@@ -2,8 +2,11 @@
 
 #include "mpi_logging.h"
 
+#include <array>
 #include <chrono>
 #include <cstdarg>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -13,6 +16,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #pragma clang unsafe_buffer_usage begin
 #include <mpi.h>
@@ -36,18 +40,18 @@ bool outputstartofline = true;
 #endif
 
 OutputFileStream output_file;
+std::thread::id mpi_main_thread;
+// the log messages of this rank with the tag [warning], in all threads
+ALIGNAS_AVOID_FALSE_SHARING std::int64_t warning_message_count = 0;
 
-// End the run of every rank. MPI_Abort() stops the other ranks, which otherwise wait in their next collective call
-// until the wall time ends. MPI_Init() gives no thread support, so only the main thread can call MPI_Abort().
+// Only the main thread can call MPI with MPI_THREAD_FUNNELED. Test its identity before any MPI call.
 [[noreturn]] void abort_run() noexcept {
-  int mpi_initialized = 0;
-  MPI_Initialized(&mpi_initialized);
-  int mpi_finalized = 0;
-  MPI_Finalized(&mpi_finalized);
-  if (mpi_initialized != 0 && mpi_finalized == 0) {
-    int is_main_thread = 0;
-    MPI_Is_thread_main(&is_main_thread);
-    if (is_main_thread != 0) {
+  if (std::this_thread::get_id() == mpi_main_thread) {
+    int mpi_initialized = 0;
+    MPI_Initialized(&mpi_initialized);
+    int mpi_finalized = 0;
+    MPI_Finalized(&mpi_finalized);
+    if (mpi_initialized != 0 && mpi_finalized == 0) {
       MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
     }
   }
@@ -62,13 +66,48 @@ void print_line_start() noexcept {
 }
 }  // anonymous namespace
 
+void initialise_mpi(int& argc, char**& argv) {
+  mpi_main_thread = std::this_thread::get_id();
+  int provided = MPI_THREAD_SINGLE;
+  // OpenMP, standard parallelism, and zstd can create threads. Only the main thread calls MPI.
+  const int result = MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &provided);
+  if (result != MPI_SUCCESS) {
+    fatal_crash("MPI_Init_thread failed with error {}", result);
+  }
+  if (provided < MPI_THREAD_FUNNELED) {
+    fatal_crash("MPI provides thread level {}, but ARTIS needs MPI_THREAD_FUNNELED ({})", provided,
+                static_cast<int>(MPI_THREAD_FUNNELED));
+  }
+}
+
 // the logs stay plain, so tail -f and the job scripts read them. exspec-after.sh compresses them later.
 void set_log_file(const std::string_view filename) noexcept { output_file = open_uncompressed_output_file(filename); }
+
+void print_build_version() {
+  std::println("git version: {}", GIT_VERSION);
+  std::println("git branch: {}", GIT_BRANCH);
+  std::println("preset: {}", ARTISOPTIONS_SYMLINK_TARGET);
+  std::println("compiler: {}", COMPILER_VERSION_LINE);
+}
 
 void log_git_metadata_and_artisoptions() {
   printlnlog("git branch: {}", GIT_BRANCH);
   printlnlog("git version: {}", GIT_VERSION);
   printlnlog("git status: {}", GIT_STATUS);
+  printlnlog("preset: {}", ARTISOPTIONS_SYMLINK_TARGET);
+  std::istringstream uncommitted_preset_edit_lines{std::string{UNCOMMITTED_PRESET_EDITS}};
+  for (std::string edit_line; std::getline(uncommitted_preset_edit_lines, edit_line);) {
+    printlnlog("uncommitted preset edits: {}", edit_line);
+  }
+  printlnlog("compiler: {}", COMPILER_VERSION_LINE);
+  printlnlog("compile flags: {}", COMPILE_FLAGS);
+  std::array<char, MPI_MAX_LIBRARY_VERSION_STRING> mpi_library_version{};
+  int mpi_library_version_length = 0;
+  MPI_Get_library_version(mpi_library_version.data(), &mpi_library_version_length);
+  // Open MPI includes the null character in the length, so the text ends at the null character
+  const std::string_view mpi_library_version_text{mpi_library_version.data()};
+  // some MPI libraries give several lines
+  printlnlog("MPI library: {}", mpi_library_version_text.substr(0, mpi_library_version_text.find('\n')));
   std::istringstream option_lines{std::string{ARTISOPTIONS_LINES}};
   for (std::string option_line; std::getline(option_lines, option_line);) {
     if (!option_line.empty()) {
@@ -78,6 +117,9 @@ void log_git_metadata_and_artisoptions() {
 }
 
 void log_write(const std::string_view message, const bool add_newline) noexcept {
+  if (message.contains("[warning]")) {
+    atomicadd(warning_message_count, 1);
+  }
   print_line_start();
   if (add_newline) {
     std::println(output_file, "{}", message);
@@ -89,6 +131,12 @@ void log_write(const std::string_view message, const bool add_newline) noexcept 
     }
   }
   output_file.flush();
+}
+
+auto get_warning_message_count_of_all_ranks() -> std::int64_t {
+  auto warning_message_count_of_all_ranks = atomicload(warning_message_count);
+  MPI_Allreduce_safe(warning_message_count_of_all_ranks, MPI_SUM, MPI_COMM_WORLD);
+  return warning_message_count_of_all_ranks;
 }
 
 DEVICE_FUNC void report_assert_failure(const char* file, const int line, const char* expr, const char* func) noexcept {

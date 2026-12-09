@@ -15,13 +15,14 @@ That dataset holds only iron, cobalt, and nickel. Section 8 shows the effect of 
 
 ## 1. Make the model folder
 
-Each simulation has its own model folder. Clone the source code into the subfolder `artis`, so that the options of
-section 4 belong to this simulation only:
+Each simulation has its own model folder. Run these commands in the clone of the Quickstart. The script makes the
+model folder and clones the branch `release` into its subfolder `artis`, so that the options of section 4 belong to
+this simulation only. The `git` command then checks out the commit of the Quickstart clone in place of `release`:
 
 ```sh
-mkdir ~/nebular_w7
+scripts/new-model-folder.sh ~/nebular_w7
+git -C ~/nebular_w7/artis checkout --detach "$(git rev-parse HEAD)"
 cd ~/nebular_w7
-git clone https://github.com/artis-mcrt/artis.git
 ```
 
 Copy the input files of the test into the model folder. Then download the atomic data of the test and unpack it:
@@ -164,14 +165,15 @@ Ctrl+C to stop following it.
 
 ## 7. Follow the run
 
-The log of rank 0 gives the progress after each timestep:
+The log of rank 0 gives the progress after each timestep. In the examples below, `<count>` stands for the number
+of warnings from all ranks in this job so far.
 
 ```sh
 grep "is complete" output_0-0.txt | tail -n 1
 ```
 
 ```text
-timestep 23 is complete (24 of 50 timesteps of the model) after 0.00 hours. If each timestep takes this time, the remaining 26 requested timesteps take 0.01 hours.
+timestep 23 is complete (24 of 50 timesteps of the model) after 0.00 hours. If each timestep takes this time, the remaining 26 requested timesteps take 0.01 hours. The logs of all ranks have <count> warnings from this job.
 ```
 
 The `mem_usage` lines give the memory of the packets and of each large array:
@@ -191,6 +193,7 @@ The last lines of the log give the end state and the cost of the job:
 
 ```text
 No need for restart
+The logs of all ranks have <count> warnings from this job.
 sn3d finished (job: pktprop ts 0 to ts 49 grid-preprop, 0.021 wallclock hours * 4 processes * 1 threads = 0.083 core hours)
 ```
 
@@ -208,8 +211,8 @@ The command gives one row for each check. For this run, one row has a warning:
 "temperature limits" warning "... over all 50 time steps, 66.7% of the values of Te are at a limit ..."
 ```
 
-A cell with an electron temperature T_e at `MINTEMP` or at `MAXTEMP` has no thermal balance, so that T_e is not
-physical. Plot T_e of the first cell against the timestep:
+This check counts cells with T_e at `MINTEMP` or `MAXTEMP`. Use the temperatures and the log to
+[check the thermal balance](troubleshooting.md#warnings-of-the-temperature-limits). Plot T_e of the first cell against the timestep.
 
 ```sh
 artistools plotestimators Te -x timestep --cell 0 .
@@ -241,7 +244,8 @@ from timestep 8 to the end, and cell 2 from timestep 5. The logs of their ranks 
 These two cells hold mostly silicon and sulphur, and the dataset of this example has no atomic data for these
 elements. The thermal balance of these cells thus has the cooling of iron, cobalt, and nickel only. The results of
 these two cells are not physical. Cell 0 holds the nickel, and at 220 days it gets 95% of the deposited energy of the
-model.
+model. The [input check](running.md#check-the-input-before-a-job) gives the mass of each element without atomic data
+and names these two cells before the run.
 
 ## 9. Plot the spectrum
 
@@ -260,7 +264,7 @@ Fe III gives the strongest feature, near 4700 Angstroms. Without `--emissionabso
 spectrum.
 
 The row `arrival times` of `artistools check` gives the times that have light from the whole model. For this run,
-they are 177.04 to 232.07 days, although the run goes from 170 to 250 days. artistools plots only these times. The
+they are 182.19 to 232.07 days, although the run goes from 170 to 250 days. artistools plots only these times. The
 time of 220 days is in that range, and it is after the timestep at which T_e of cell 0 becomes stable.
 
 [Output files](outputfiles.md) lists more artistools commands.
@@ -280,3 +284,5 @@ time of 220 days is in that range, and it is after the timestep at which T_e of 
   timesteps set, and how you measure the cost of a run.
 - **The checks.** Examine each warning of `artistools check`. Make sure that T_e of each cell is between the limits
   and is stable at the times of the spectra that you use.
+
+Next: [Make your own model](ownmodel.md).

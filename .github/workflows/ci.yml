@@ -38,6 +38,47 @@ env:
     ASAN_OPTIONS: detect_stack_use_after_return=1:detect_leaks=0
 
 jobs:
+    # The stored checksums of a pull request are correct only for the code of its own CI run.
+    # The results of two pull requests that change the results do not add, so the combined code needs new checksums.
+    # This job fails in seconds for such a merge group. The other jobs do not wait for it.
+    # The merge queue removes the pull request only if this job is a required check.
+    queue_checksums_base:
+        if: github.event_name == 'merge_group'
+        runs-on: ubuntu-26.04-arm
+        timeout-minutes: 5
+        name: Checksums agree with the queue base
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            - name: Compare the checksums of the pull request head and of the merge group
+              env:
+                  QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+                  QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+                  QUEUE_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+              run: |
+                  # The queue ref has the form refs/heads/gh-readonly-queue/<branch>/pr-<number>-<sha>.
+                  if [[ ! "$QUEUE_REF" =~ /pr-([0-9]+)-[0-9a-f]+$ ]]; then
+                      echo "::error::The workflow cannot read the pull request number from ${QUEUE_REF}."
+                      exit 1
+                  fi
+                  pr_number="${BASH_REMATCH[1]}"
+                  git fetch --no-tags origin "refs/pull/${pr_number}/head"
+                  checksum_files=':(glob)tests/*_inputfiles/results_md5_*.txt'
+                  git diff --name-only "$QUEUE_BASE_SHA" "$QUEUE_HEAD_SHA" -- "$checksum_files" | xargs -r -n1 dirname | sort -u > tests_changed_by_pr.txt
+                  git diff --name-only FETCH_HEAD "$QUEUE_HEAD_SHA" -- "$checksum_files" | xargs -r -n1 dirname | sort -u > tests_different_from_pr_head.txt
+                  # A test that only the queue base changes keeps the checksums of the queue base, which are correct.
+                  comm -12 tests_changed_by_pr.txt tests_different_from_pr_head.txt > tests_with_untested_checksums.txt
+                  if [ ! -s tests_with_untested_checksums.txt ]; then
+                      echo "The merge group has the checksums of pull request ${pr_number} for each test that the pull request changes."
+                      exit 0
+                  fi
+                  echo "The pull request changes the checksums of these tests, and the merge group has other checksums for them:"
+                  cat tests_with_untested_checksums.txt
+                  echo "::error::Pull request ${pr_number} has checksums from an older main branch. Merge main into the branch. Let CI complete. Then run updatechecksums.yml."
+                  exit 1
+
     testmodels:
         strategy:
             matrix:
@@ -45,12 +86,17 @@ jobs:
                     [
                         classicmode_1d_3dgrid,
                         classicmode_3d,
+                        classicmode_3d_formatversion2,
                         kilonova_1d,
                         kilonova_1d_timedepnlte,
                         kilonova_2d,
                         kilonova_2d_barnesthermalisation,
                         kilonova_2d_expansionopac,
                         kilonova_2d_xcomgammaphotoion,
+                        kilonova_2dspherical,
+                        kilonova_3dspherical,
+                        kilonova_3dspherical_3dgrid,
+                        kilonova_3dspherical_mirror,
                         nebular_1d_3dgrid,
                         nebular_1d_3dgrid_limitbfest,
                         nltephotospheric_dynamic_ion_range_1d_1dgrid,
@@ -140,6 +186,11 @@ jobs:
             - name: Check the input
               id: inputcheck
               run: tests/runtest.sh ${{ matrix.testname }} inputcheck
+
+            # sn3d -c reads small 1D and 2D models of format version 2, and it must stop for damaged copies of them
+            - name: Check the reader of model.txt of format version 2
+              if: matrix.testname == 'classicmode_3d_formatversion2'
+              run: tests/runtest.sh ${{ matrix.testname }} formatcheck
 
             - name: Run test job0 start
               id: run_job0
@@ -293,7 +344,7 @@ jobs:
                   path: tests/${{ matrix.testname }}_inputfiles/results_md5*
 
             - name: Setup uv
-              uses: astral-sh/setup-uv@v10.3.3
+              uses: astral-sh/setup-uv@v10.4.0
               if: always() && inputs.testmode != 'ON'
               id: setup-uv
               with:
@@ -397,7 +448,7 @@ jobs:
 
             - name: Compile
               run: |
-                  cp tests/kilonova_1d_testrun/artisoptions.h .
+                  ln -s tests/kilonova_1d_testrun/artisoptions.h artisoptions.h
                   make OPENMP=ON TESTMODE=${{ inputs.testmode }} MAX_NODE_SIZE=2 FASTMATH=OFF -j$(nproc) sn3d
                   cp sn3d tests/kilonova_1d_testrun/
 
@@ -454,7 +505,7 @@ jobs:
 
             - name: Compile
               run: |
-                  cp tests/kilonova_1d_testrun/artisoptions.h .
+                  ln -s tests/kilonova_1d_testrun/artisoptions.h artisoptions.h
                   make STDPAR=ON TESTMODE=${{ inputs.testmode }} MAX_NODE_SIZE=2 FASTMATH=OFF -j$(nproc) sn3d
                   cp sn3d tests/kilonova_1d_testrun/
 

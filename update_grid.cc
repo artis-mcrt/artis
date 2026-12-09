@@ -238,11 +238,11 @@ void write_to_estimators_file(std::ostream& estimators_file, const int nonemptym
         }
       }
       std::println(estimators_file);
-      // This line keeps its label for artistools. In a cell with a thermal balance, only an element with NLTE levels
-      // keeps the normalised Monte Carlo estimator here. For each other element, the grid update replaces it with
-      // calculate_iongamma_per_gspop(), the analytic radiative and collisional ionisation rate per ground level
-      // population. That rate includes corrphotoionrenorm (see iongamma_is_zero() in ratecoeff.cc). In an LTE
-      // timestep and in a grey cell, every element keeps the normalised Monte Carlo estimator.
+      // This line keeps its label for artistools. In a cell with a thermal balance, an element with NLTE levels or
+      // with FORCE_SAHA_ION_BALANCE keeps the normalised Monte Carlo estimator here. For each other element, the grid
+      // update replaces it with calculate_iongamma_per_gspop(), the analytic radiative and collisional ionisation rate
+      // per ground level population. That rate includes corrphotoionrenorm (see iongamma_is_zero() in ratecoeff.cc).
+      // In an LTE timestep and in a grey cell, every element keeps the normalised Monte Carlo estimator.
       std::print(estimators_file, "gammaestimator     Z={:2d}", get_atomicnumber(element));
       for (int ion = 0; ion < nions - 1; ion++) {
         if (get_groundcontindex(element, ion) >= 0) {
@@ -292,8 +292,10 @@ void write_to_estimators_file(std::ostream& estimators_file, const int nonemptym
   }
 }
 
-void solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates& heatingcoolingrates) {
+// Return true if the last call of the T_e finder gave the final populations, so that its cooling rates stay valid.
+auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates& heatingcoolingrates) -> bool {
   const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
+  bool cooling_rates_match_populations = false;
   THREADLOCALONHOST auto bfheatingcoeffs = std::vector<double>(get_includedlevels());
   if constexpr (!BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR) {
     // bfheating coefficients are needed for the T_e solver, but they only depend on the radiation field, which is
@@ -332,18 +334,34 @@ void solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
   // transfer rates of the other elements read, so it gets its own flag (see the convergence test).
   bool range_changed_prev = false;
   bool extra_range_sweep_used = false;
+  // an element fell back to LTE, or left the LTE fallback, after the last Spencer-Fano solve
+  bool lte_fallback_changed_after_spencerfano = false;
+  // an element left the LTE fallback after the last Spencer-Fano solve
+  bool element_left_lte_fallback_after_spencerfano = false;
+  // the last pass is NLTE_TE_NNE_MAXITER, or a later pass after such a change in the last pass (see the end of the
+  // loop)
+  int last_nlte_iter = NLTE_TE_NNE_MAXITER;
 
   // the ion populations and the NLTE solution ranges of the previous iteration, for the charge
   // transfer convergence test. The buffers are thread-local, so every cell reuses them.
   THREADLOCALONHOST std::vector<double> nnion_prev;
   THREADLOCALONHOST std::vector<std::pair<int, int>> nlte_solution_prev;
 
-  for (int nlte_iter = 0; nlte_iter <= NLTE_TE_NNE_MAXITER; nlte_iter++) {
+  for (int nlte_iter = 0; nlte_iter <= last_nlte_iter; nlte_iter++) {
     const auto sys_time_start_spencerfano = std::chrono::steady_clock::now();
     bool spencerfano_changed = false;
+    // The level populations of an element that left the LTE fallback come from a solve without its non-thermal
+    // excitation rates. The excitation list of this pass can hold its transitions, so this pass must reach the
+    // element solves.
+    const bool element_left_lte_fallback_in_previous_pass = NT_SCHEME == NonThermalScheme::NT_SPENCERFANO &&
+                                                            COLLISIONAL_HEATING_FROM_LEVELPOPS &&
+                                                            element_left_lte_fallback_after_spencerfano;
     if (NT_SCHEME == NonThermalScheme::NT_SPENCERFANO) {
       // SF solution depends on the ionisation balance, and weakly on nne
-      spencerfano_changed = nonthermal::solve_spencerfano(nonemptymgi, nts, nlte_iter);
+      spencerfano_changed =
+          nonthermal::solve_spencerfano(nonemptymgi, nts, nlte_iter, lte_fallback_changed_after_spencerfano);
+      lte_fallback_changed_after_spencerfano = false;
+      element_left_lte_fallback_after_spencerfano = false;
     }
     // a new non-thermal solution after the first pass also changes the map
     map_changed = map_changed || (spencerfano_changed && nlte_iter > 0);
@@ -372,6 +390,7 @@ void solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
     // Find T_e as solution for thermal balance. The densities of the cell are at the mid time of timestep nts, so
     // the adiabatic cooling 3p/t uses the same time.
     call_T_e_finder(nonemptymgi, globals::timesteps[nts].mid, heatingcoolingrates, bfheatingcoeffs);
+    cooling_rates_match_populations = true;
 
     const auto duration_solve_T_e =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - sys_time_start_Te).count();
@@ -454,14 +473,15 @@ void solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
               "solution range changed. The solver makes one more sweep for the charge transfer rates.",
               mgi, nts, nlte_iter);
         }
-        if (!hold_for_range_sweep && changes_converged && (map_changed || error_estimate <= NLTE_TE_NNE_RELTOL)) {
+        if (!hold_for_range_sweep && !element_left_lte_fallback_in_previous_pass && changes_converged &&
+            (map_changed || error_estimate <= NLTE_TE_NNE_RELTOL)) {
           printlnlog(
               "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: converged with an estimated error "
               "{:g} <= {:g} (T_e change {:g}, nne change {:g}, map changed {})",
               mgi, nts, nlte_iter, error_estimate, NLTE_TE_NNE_RELTOL, change[0], change[1], map_changed ? 1 : 0);
           break;
         }
-        if (nlte_iter == NLTE_TE_NNE_MAXITER || map_changed) {
+        if (nlte_iter == last_nlte_iter || map_changed) {
           // no injection and no history entry. The last pass completes the element solves at the T_e of
           // the finder, as the plain iteration does. The populations and nne then match the final T_e. On
           // a pass with a changed map, log_state_solved mixes the old and the new map, so it is not a
@@ -535,11 +555,18 @@ void solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
       }
     }
 
+    cooling_rates_match_populations = false;
     const auto sys_time_start_nltepops = std::chrono::steady_clock::now();
     for (int element = 0; element < get_nelements(); element++) {
       if (get_nions(element) > 0 && elem_has_nlte_levels(element)) {
+        const bool element_was_in_lte_fallback = elem_nlte_solve_fell_back_to_lte(nonemptymgi, element);
         solve_nlte_pops_element(element, nonemptymgi, nts, nlte_iter);
         calculate_cellpartfuncts(nonemptymgi, element);
+        if (element_was_in_lte_fallback != elem_nlte_solve_fell_back_to_lte(nonemptymgi, element)) {
+          lte_fallback_changed_after_spencerfano = true;
+          element_left_lte_fallback_after_spencerfano =
+              element_left_lte_fallback_after_spencerfano || element_was_in_lte_fallback;
+        }
       }
     }
     const auto duration_solve_nltepops =
@@ -594,6 +621,12 @@ void solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
         "fracdiff {:g}, prev T_e {:g} new T_e {:g} fracdiff {:g}",
         mgi, nts, nlte_iter, nne_prev, grid::get_nne(nonemptymgi), fracdiff_nne, prev_T_e,
         grid::Te_allcells[nonemptymgi], fracdiff_T_e);
+    // The excitation list of the Spencer-Fano solution of this pass holds no transition of an element in the LTE
+    // fallback. An element can fall back to LTE or leave the fallback in the element solves of this pass. The next
+    // pass then solves the Spencer-Fano equation again.
+    const bool excitation_list_has_stale_lte_fallback_state = NT_SCHEME == NonThermalScheme::NT_SPENCERFANO &&
+                                                              COLLISIONAL_HEATING_FROM_LEVELPOPS &&
+                                                              lte_fallback_changed_after_spencerfano;
     if constexpr (NLTE_TE_NNE_USE_ANDERSON_ACCEL) {
       // with acceleration, the convergence test and the estimated error are before the injection
       // (see NLTE_TE_NNE_RELTOL). This pass only keeps its results for that test.
@@ -606,7 +639,7 @@ void solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
       // solved ion range is not a test of its own: a change that moves no population is a change of
       // the equations only, and the ion population test measures every change that it makes.
       if (fracdiff_nne <= NLTE_TE_NNE_RELTOL && fracdiff_T_e <= NLTE_TE_NNE_RELTOL &&
-          fracdiff_nnion <= NLTE_TE_NNE_RELTOL) {
+          fracdiff_nnion <= NLTE_TE_NNE_RELTOL && !excitation_list_has_stale_lte_fallback_state) {
         // The charge transfer rates of an element read the solved ion range of a partner element
         // from the last solve of that partner (see sum_reaction_list() in chargetransfer.cc). The
         // elements solve in order, so a pass that changed the range of a later element gave the
@@ -630,10 +663,21 @@ void solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
         }
       }
     }
-    if (nlte_iter == NLTE_TE_NNE_MAXITER) {
+    // The packets of the next propagation read the excitation list, so one more pass updates the list. An element can
+    // change between the NLTE solution and the fallback in each pass, so the number of elements limits the extra
+    // passes.
+    if (nlte_iter == last_nlte_iter && excitation_list_has_stale_lte_fallback_state &&
+        last_nlte_iter < NLTE_TE_NNE_MAXITER + get_nelements()) {
+      last_nlte_iter++;
       printlnlog(
-          "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: failed to converge... Keeping "
-          "solution from last iteration",
+          "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: an element fell back to LTE or left "
+          "the LTE fallback after the Spencer-Fano solve of the last pass. The solver makes one more pass.",
+          mgi, nts, nlte_iter);
+    }
+    if (nlte_iter == last_nlte_iter) {
+      printlnlog(
+          "[warning] NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: failed to converge... "
+          "Keeping solution from last iteration",
           mgi, nts, nlte_iter);
     }
   }
@@ -647,6 +691,7 @@ void solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
       "cell {} timestep {}: heat-capacity term of the thermal balance {:.5e} [erg/s/cm^3], k-packet energy factor "
       "{:.5f}",
       mgi, nts, heatingcoolingrates.cooling_heatcapacity, kpkt_energy_factor);
+  return cooling_rates_match_populations;
 }
 
 void update_gamma_corrphotoionrenorm_bfheating_estimators(const int nonemptymgi, const double estimator_normfactor) {
@@ -717,7 +762,8 @@ void update_gamma_corrphotoionrenorm_bfheating_estimators(const int nonemptymgi,
           (static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) + groundcontindex;
 
       // with LTEPOP_EXCITATION_USE_TJ false, the T_e finder calculates these rates during the solve
-      if (LTEPOP_EXCITATION_USE_TJ && !elem_has_nlte_levels(element)) {
+      if (LTEPOP_EXCITATION_USE_TJ && !elem_has_nlte_levels(element) &&
+          !FORCE_SAHA_ION_BALANCE(get_atomicnumber(element))) {
         globals::gammaestimator[ionestimindex] = calculate_iongamma_per_gspop(nonemptymgi, element, ion);
       }
 
@@ -782,6 +828,7 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
 
   const double estimator_normfactor = 1 / deltaV / deltat / globals::nprocs;
   const double estimator_normfactor_over4pi = (1. / (4 * PI)) * estimator_normfactor;
+  bool cooling_rates_match_populations = false;
 
   if (nts == globals::timestep_initial) {
     // For the initial timestep, temperatures have already been assigned
@@ -865,7 +912,7 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
       // full-spectrum and binned J and nuJ estimators
       radfield::fit_parameters(nonemptymgi, nts);
 
-      solve_Te_nltepops(nonemptymgi, nts, heatingcoolingrates);
+      cooling_rates_match_populations = solve_Te_nltepops(nonemptymgi, nts, heatingcoolingrates);
     }
     const auto temperature_corrections_duration =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - sys_time_start_temperature_corrections)
@@ -931,7 +978,8 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
              kpkt::get_cell_ion_cooling_contribs(nonemptymgi)[0] >= 0.) {
     // the gridsave file holds valid cooling rates for this timestep
     assert_always(kpkt::get_cell_ion_cooling_contribs(nonemptymgi).back() >= 0.);
-  } else {
+  } else if (!cooling_rates_match_populations) {
+    // the populations changed after the last T_e finder call, or the cell had no T_e solve
     // Cooling rates depend only on cell properties, precalculate total cooling
     // and ion contributions inside update grid and communicate between MPI tasks
     const auto sys_time_start_calc_kpkt_rates = std::chrono::steady_clock::now();

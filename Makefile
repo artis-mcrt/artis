@@ -22,7 +22,7 @@ Options:
   REPRODUCIBLE=ON        use stable sorts and FASTMATH=OFF
   OPENMP=ON              add OpenMP threads in each MPI rank
   STDPAR=ON              use the parallel algorithms of the standard library
-  GPU=ON                 compile for a GPU, together with STDPAR=ON
+  GPU=ON                 compile for a GPU, together with STDPAR=ON or OPENMP=ON. hipcc needs STDPAR=ON
   GPUARCH=N              with nvc++ and GPU=ON, compile for the compute capability N
   GCCTOOLCHAIN=path      with nvc++, use the gcc toolchain at that path
   ZSTD=ON, ZSTD=OFF      stop without libzstd, or build without it. The default uses libzstd if make finds it
@@ -40,6 +40,19 @@ help:
 
 ifneq ($(MAKECMDGOALS),help)
 
+# make ignores an unknown variable. Without this check, the incorrect name TESTMOD=ON gives a build without TESTMODE
+MAKE_OPTION_NAMES := TESTMODE OPTIMIZE FASTMATH REPRODUCIBLE OPENMP STDPAR GPU GPUARCH GCCTOOLCHAIN ZSTD MAX_NODE_SIZE PGO
+# a sub-make gets the command-line variables of its parent make, so only the top-level make checks the names.
+# bash-completion sets __BASH_MAKE_COMPLETION__ when it reads the targets.
+ifeq ($(MAKELEVEL),0)
+  COMMAND_LINE_VARIABLES := $(foreach variable,$(.VARIABLES),$(if $(findstring command line,$(origin $(variable))),$(variable)))
+  UNKNOWN_COMMAND_LINE_VARIABLES := $(filter-out $(MAKE_OPTION_NAMES) CXX CXXFLAGS CPPFLAGS LDFLAGS __BASH_MAKE_COMPLETION__,\
+    $(COMMAND_LINE_VARIABLES))
+  ifneq ($(UNKNOWN_COMMAND_LINE_VARIABLES),)
+    $(error make has no option $(UNKNOWN_COMMAND_LINE_VARIABLES). 'make help' lists the options. Use 'export' for a variable of another program, e.g. OMPI_CXX)
+  endif
+endif
+
 # artisoptions.h is gitignored and must be supplied (normally as a symlink to a preset). Check up front
 # to give one actionable message rather than a compiler error per translation unit. 'make clean' and 'make help'
 # are exempt
@@ -50,16 +63,15 @@ ifneq ($(BUILD_GOALS),)
   endif
 endif
 
-$(info mpicxx version: $(shell mpicxx --showme:version 2> /dev/null))
-
 # each option is exactly ON, OFF, or empty. The strip removes the spaces around a value, because the ifeq tests
 # below compare the exact text.
 $(foreach option,TESTMODE REPRODUCIBLE GPU OPENMP STDPAR FASTMATH OPTIMIZE ZSTD,\
   $(eval override $(option) := $(strip $($(option))))\
   $(if $(or $(filter-out ON OFF,$($(option))),$(filter-out 0 1,$(words $($(option))))),\
-    $(error bad value for $(option) option. Should be ON or OFF)))
+    $(error The value '$($(option))' of $(option) is incorrect. Set $(option) to ON or OFF)))
 
 CXX := mpicxx
+$(info $(CXX) version: $(shell $(CXX) --showme:version 2> /dev/null))
 COMPILER_VERSION := $(shell $(CXX) --version 2> /dev/null)
 ifneq ($(BUILD_GOALS),)
   ifeq ($(strip $(COMPILER_VERSION)),)
@@ -91,13 +103,13 @@ else ifneq '' '$(findstring clang,$(COMPILER_VERSION))'
 	ifeq '' '$(findstring Apple,$(COMPILER_VERSION))'
 		# Use lld only when it can link a trivial program. An older lld does not know every target that a
 		# new macOS SDK lists in its TAPI files, and the link then fails with "unknown target".
-		ifeq ($(shell echo 'int main(){}' | mpicxx -fuse-ld=lld -x c++ - -o /dev/null >/dev/null 2>&1 && echo true), true)
+		ifeq ($(shell echo 'int main(){}' | $(CXX) -fuse-ld=lld -x c++ - -o /dev/null >/dev/null 2>&1 && echo true), true)
 			LDFLAGS += -fuse-ld=lld
 		endif
 	endif
 
 define GET_ARCH_CMD
-	mpicxx $(ARCH_FLAGS) -### -c -x c++ /dev/null 2>&1 \
+	$(CXX) $(ARCH_FLAGS) -### -c -x c++ /dev/null 2>&1 \
 	| tr ' ' '\n' \
 	| awk '/-target-cpu/ {getline; gsub(/"/,""); print; exit}'
 endef
@@ -109,7 +121,7 @@ else ifneq (,$(or $(findstring g++,$(COMPILER_VERSION)),$(findstring gcc,$(COMPI
 	MIN_GCC_VERSION := 14
 	ifeq ($(shell expr $(firstword $(subst ., ,$(COMPILER_VERSION_NUMBER))) \< $(MIN_GCC_VERSION)),1)
 		ifneq ($(BUILD_GOALS),)
-$(error gcc $(COMPILER_VERSION_NUMBER) is older than the minimum version $(MIN_GCC_VERSION). Load a newer gcc. With Open MPI, you can also set OMPI_CXX to a newer g++)
+$(error gcc $(COMPILER_VERSION_NUMBER) is older than the minimum version $(MIN_GCC_VERSION). Load a newer gcc. With Open MPI, you can also export OMPI_CXX with the name of a newer g++)
 		endif
 	endif
 	CXXFLAGS += -Wno-psabi -Wno-interference-size
@@ -172,13 +184,21 @@ endif
 # CXXFLAGS += -DUSE_SIMPSON_INTEGRATOR
 
 ifeq ($(GPU),ON)
+	ifeq ($(filter ON,$(STDPAR) $(OPENMP)),)
+    $(error GPU=ON needs STDPAR=ON or OPENMP=ON, because a build without them runs on the CPU)
+	endif
+	ifeq ($(COMPILER_NAME),hipcc)
+		ifneq ($(STDPAR),ON)
+      $(error GPU=ON with hipcc needs STDPAR=ON, because the Makefile gives hipcc no OpenMP flags)
+		endif
+	endif
 	CXXFLAGS += -DGPU_ON -DUSE_SIMPSON_INTEGRATOR -U_GLIBCXX_ASSERTIONS
 	BUILD_DIR := $(BUILD_DIR)_gpu
 endif
 
 ifeq ($(OPENMP),ON)
 	ifeq ($(STDPAR),ON)
-		$(error cannot combine OPENMP and STDPAR)
+    $(error cannot combine OPENMP and STDPAR)
 	endif
 	BUILD_DIR := $(BUILD_DIR)_openmp
 
@@ -276,7 +296,7 @@ $(shell rm -f $(ZSTD_PROBE_SRC) $(ZSTD_PROBE_SRC).out)
 		BUILD_DIR := $(BUILD_DIR)_zstd
 $(info libzstd found: the programs read .zst input files and write .zst output files)
 	else ifeq ($(ZSTD),ON)
-		$(error ZSTD=ON, but the probe does not find libzstd 1.4.0 or later. Install the development package of zstd, or set PKG_CONFIG_PATH)
+    $(error ZSTD=ON, but the probe does not find libzstd 1.4.0 or later. Install the development package of zstd, or export PKG_CONFIG_PATH)
 	else
 $(info libzstd not found: the programs read and write plain files only. Set ZSTD=OFF to skip the probe)
 	endif
@@ -380,17 +400,65 @@ endif
 
 .ONESHELL:
 # the shell command and the C++ string literal must not see a quote, a backslash, a dollar, or a backtick
-GIT_STATUS_TEXT := $(subst ",,$(subst \,,$(subst `,,$(subst $$,,$(shell git status --short)))))
+text_without_quotes_and_escapes = $(subst ",,$(subst \,,$(subst `,,$(subst $$,,$(1)))))
 define version_cc
-extern const char* const GIT_VERSION = \"$(shell git describe --dirty --always --tags)\";
-extern const char* const GIT_BRANCH = \"$(shell git symbolic-ref --short HEAD 2>/dev/null || git rev-parse --short HEAD )\";
-extern const char* const GIT_STATUS = \"$(GIT_STATUS_TEXT)\";
+extern const char* const GIT_VERSION = \"$(call text_without_quotes_and_escapes,$(shell git describe --dirty --always --tags))\";
+extern const char* const GIT_BRANCH = \"$(call text_without_quotes_and_escapes,$(shell git symbolic-ref --short HEAD 2>/dev/null || git rev-parse --short HEAD ))\";
+extern const char* const GIT_STATUS = \"$(call text_without_quotes_and_escapes,$(shell git status --short))\";
+extern const char* const ARTISOPTIONS_SYMLINK_TARGET = \"$(call text_without_quotes_and_escapes,$(or $(shell readlink artisoptions.h 2> /dev/null),unknown because artisoptions.h is not a symlink))\";
+extern const char* const COMPILER_VERSION_LINE = \"$(call text_without_quotes_and_escapes,$(shell $(CXX) --version 2> /dev/null | awk 'NF { print; exit }'))\";
+extern const char* const COMPILE_FLAGS = \"$(call text_without_quotes_and_escapes,$(CXXFLAGS))\";
 endef
 
 # the lines of artisoptions.h without the comment lines, the preprocessor lines, the blank lines, and the carriage
 # returns. A raw string literal holds them, so no character needs an escape. With LC_ALL=C, BSD tr and sed accept
 # every byte.
 ARTISOPTIONS_LINES_CMD := LC_ALL=C tr -d '\r' < artisoptions.h | LC_ALL=C sed -e '/^[[:space:]]*\/\//d' -e '/^[[:space:]]*\#/d' -e '/^[[:space:]]*$$/d'
+
+# the lines of the preset that differ from the git commit HEAD, without the diff headers. diff reads the file, because
+# an index flag of git can hide an edit from git diff. A change of only the line ends gives the text none. If git does
+# not track the file, a symlink artisoptions_base.h next to it can name the committed preset of the comparison. The
+# copypreset function of tests/setupfuncs.sh makes this symlink for the options of each test.
+UNCOMMITTED_PRESET_EDITS_CMD := preset=$$(readlink -f artisoptions.h || readlink artisoptions.h || echo artisoptions.h); \
+  preset_shown=$${preset\#"$$(pwd -P)/"}; \
+  preset_without_carriage_returns="$(BUILD_DIR)/preset_without_carriage_returns_$$$$.h"; \
+  committed_name=$$(git -c core.quotePath=false ls-tree --full-name --name-only HEAD -- "$$preset"); \
+  base_link="$$(dirname "$$preset")/artisoptions_base.h"; \
+  if ! git rev-parse --verify --quiet HEAD > /dev/null; then \
+    echo 'unknown, because git cannot read a commit of the source folder'; \
+  elif ! preset_text=$$(LC_ALL=C tr -d '\r' < "$$preset"); then \
+    echo 'unknown, because make cannot read artisoptions.h'; \
+  else \
+    if [ -n "$$committed_name" ] && [ "$$(readlink artisoptions.h | sed 's|^\./||')" != "$$committed_name" ]; then \
+      printf 'the lines compare the committed version of %s\n' "$$committed_name"; \
+    elif [ -z "$$committed_name" ] && [ -L "$$base_link" ] && base_preset=$$(readlink -f "$$base_link") && \
+        [ -f "$$base_preset" ]; then \
+      committed_name=$$(git -c core.quotePath=false ls-tree --full-name --name-only HEAD -- "$$base_preset"); \
+      if [ -n "$$committed_name" ]; then \
+        printf 'git has no committed version of %s, so the lines compare it with its base preset %s\n' \
+          "$$preset_shown" "$$committed_name"; \
+      fi; \
+    fi; \
+    if [ -z "$$committed_name" ] && [ -L "$$base_link" ]; then \
+      printf 'unknown, because git has no committed version of %s or of the target of artisoptions_base.h\n' \
+        "$$preset_shown"; \
+    elif [ -z "$$committed_name" ]; then \
+      printf 'unknown, because git has no committed version of %s\n' "$$preset_shown"; \
+    elif ! committed_text=$$(git cat-file blob "HEAD:$$committed_name"); then \
+      echo 'unknown, because git cannot read the committed version of the preset'; \
+    elif [ "$$preset_text" = "$$committed_text" ]; then \
+      echo none; \
+    else \
+      printf '%s\n' "$$preset_text" > "$$preset_without_carriage_returns"; \
+      edits=$$(printf '%s\n' "$$committed_text" | LC_ALL=C diff -U0 - "$$preset_without_carriage_returns"); \
+      if [ $$? -eq 1 ]; then \
+        printf '%s\n' "$$edits" | LC_ALL=C sed -e 1,2d -e '/^@@/d'; \
+      else \
+        echo 'unknown, because diff cannot compare the preset with its committed version'; \
+      fi; \
+    fi; \
+  fi; \
+  rm -f "$$preset_without_carriage_returns"
 
 $(shell mkdir -p $(BUILD_DIR))
 $(info build directory: $(BUILD_DIR))
@@ -399,17 +467,22 @@ $(info build directory: $(BUILD_DIR))
 # the same, and this generated file holds the definitions. Only this small file compiles again,
 # and not sn3d.cc and exspec.cc. The file is in the build folder, because it holds the options of that folder.
 VERSION_CC := $(BUILD_DIR)/version.cc
+# the process ID of make keeps the files of two makes at the same time apart
+VERSION_CC_TMP := $(VERSION_CC).$(shell echo $$PPID).tmp
 $(shell { printf '\043include <string_view>\n'; \
   echo "$(version_cc)"; \
   printf 'extern const std::string_view ARTISOPTIONS_LINES = R"artisoptions\050\n'; \
   { $(ARTISOPTIONS_LINES_CMD); } 2> /dev/null; \
-  printf '\051artisoptions";\n'; } > $(VERSION_CC).tmp)
+  printf '\051artisoptions";\n'; \
+  printf 'extern const std::string_view UNCOMMITTED_PRESET_EDITS = R"artisoptions\050'; \
+  { $(UNCOMMITTED_PRESET_EDITS_CMD); } 2> /dev/null; \
+  printf '\051artisoptions";\n'; } > $(VERSION_CC_TMP))
 
-ifneq ($(shell cmp -s $(VERSION_CC) $(VERSION_CC).tmp || echo differ),)
+ifneq ($(shell cmp -s $(VERSION_CC) $(VERSION_CC_TMP) || echo differ),)
   $(info updating $(VERSION_CC))
-  $(shell mv $(VERSION_CC).tmp $(VERSION_CC))
+  $(shell mv $(VERSION_CC_TMP) $(VERSION_CC))
 else
-  $(shell rm $(VERSION_CC).tmp)
+  $(shell rm $(VERSION_CC_TMP))
 endif
 
 # the sources of all three programs, without the generated version.cc. sn3d.cc, exspec.cc, and unittests.cc
@@ -419,6 +492,8 @@ common_files := \
 	decay.cc \
 	gammapkt.cc \
 	grid.cc \
+	grid_geometry.cc \
+	grid_modelinput.cc \
 	input.cc \
 	kpkt.cc \
 	ltepop.cc \
