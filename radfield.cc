@@ -2,19 +2,22 @@
 // (full-spectrum and binned J_nu, plus detailed bound-bound Jb_lu estimators) and fits diluted
 // blackbodies (W, T_R) per cell and per frequency bin for use in the photoionisation and heating rates.
 //
-// The multibin radiation field model and the photoionisation, bound-bound, and heating estimators
-// are described by Shingles et al. (2020), MNRAS, 492, 2029-2043, section 2.2, doi:10.1093/mnras/stz3412.
+// Shingles et al. (2020), MNRAS, 492, 2029-2043, section 2.2, doi:10.1093/mnras/stz3412, describe the multibin
+// radiation field model and the photoionisation, bound-bound, and heating estimators.
 
 #include "radfield.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <format>
+#include <initializer_list>
 #include <iterator>
+#include <optional>
 #include <print>
 #include <span>
 #include <utility>
@@ -48,21 +51,14 @@ constexpr double bins_T_R_max = 250000;
 static_assert(RADFIELDBINS_T_E_SUPERBIN_NU_MAX >= RADFIELDBINS_NU_MAX,
               "The T_e superbin upper boundary must be greater than or equal to the upper boundary of the other bins");
 
-static_assert(!DETAILED_BF_ESTIMATORS_ON || !USE_LUT_PHOTOION,
-              "USE_LUT_PHOTOION must be false when DETAILED_BF_ESTIMATORS_ON is true");
+static_assert(!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || !USE_LUT_PHOTOION,
+              "USE_LUT_PHOTOION must be false when DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value");
 
 // the photoionisation tables assume a Planck radiation field, so they cannot use the fits of the bins
-static_assert(!MULTIBIN_RADFIELD_MODEL_ON || !USE_LUT_PHOTOION,
-              "USE_LUT_PHOTOION must be false when MULTIBIN_RADFIELD_MODEL_ON is true");
+static_assert(!MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value() || !USE_LUT_PHOTOION,
+              "USE_LUT_PHOTOION must be false when MULTIBIN_RADFIELD_FIRST_TIMESTEP has a value");
 
 std::vector<double> J_normfactor;
-
-struct RadFieldBinSolution {
-  // these two parameters are used in the current timestep, but were calculated
-  // from the values of J and nuJ in the previous timestep
-  float W;  // dilution (scaling) factor
-  float T_R;  // radiation temperature
-};
 
 struct RadFieldBins {
   std::vector<double> J_raw;
@@ -99,7 +95,7 @@ std::vector<std::vector<Jb_lu_estimator>> Jb_lu_raw{};  // unnormalised estimato
 MPI_shared_array<float> prev_bfrate_normed{};  // values from the previous timestep
 std::vector<double> bfrate_raw;  // unnormalised estimators for the current timestep
 
-// for DETAILED_BF_ESTIMATORS_ON: maps an index into the allphixstargets arrays (the
+// for the detailed bf estimators: maps an index into the allphixstargets arrays (the
 // element/ion/level/phixstargetindex ordering) to the same continuum's index in the nu_edge-sorted
 // globals::allcont arrays. Built in init() as the inverse of the sort permutation from setup_phixs_list().
 MPI_shared_array<int> allcontindex_of_allphixstargetindex{};
@@ -111,7 +107,8 @@ std::vector<double> J;  // after normalisation: [ergs/s/sr/cm2/Hz]
 
 std::vector<double> nuJ;  // after normalisation: [ergs/s/sr/cm2]
 
-OutputFileStream radfieldfile;
+JobFolderOutputFile radfieldfile;
+PaddedMutex radfieldfile_mutex;
 
 constexpr auto get_bin_nu_upper(const int binindex) -> double {
   assert_testmodeonly(binindex >= 0);
@@ -168,7 +165,7 @@ static_assert(select_bin(RADFIELDBINS_T_E_SUPERBIN_NU_MAX) == -1);  // at and ab
 void add_detailed_line(const int lineindex) {
   detailed_linecount++;
   for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
-    prev_Jb_lu_normed[nonemptymgi].push_back({.value = 0, .contribcount = 0});
+    prev_Jb_lu_normed[nonemptymgi].push_back({.value = 0, .contribcount = -1});
     assert_always(detailed_linecount == std::ssize(prev_Jb_lu_normed[nonemptymgi]));
 
     // zero_estimators() only clears the entries, so the slot must exist first
@@ -212,7 +209,7 @@ auto get_bin_T_R(const std::ptrdiff_t nonemptymgi, const int binindex) -> float 
 
 void update_bfestimators(const ptrdiff_t nonemptymgi, const double distance_e_cmf, const double nu_cmf,
                          const Phixslist& phixslist) {
-  assert_testmodeonly(DETAILED_BF_ESTIMATORS_ON);
+  assert_testmodeonly(DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value());
 
   // No doppler factor: like J, the photoionisation rate coefficient is a comoving-frame volume estimator, and the
   // frame conversion is already fully accounted for by e_cmf and evaluating sigma_bf at nu_cmf (consistent with the
@@ -293,6 +290,41 @@ auto partial_nu_planck_integral_x_to_inf(const double x, const double epsrel) ->
     }
   }
   return sum;
+}
+
+constexpr double x_max_power_series = 0.1;
+
+// The integral from 0 to x of t^3 / expm1(t), or of t^4 / expm1(t) with times_nu, for 0 <= x <= x_max_power_series.
+// The power series t / expm1(t) = 1 - t/2 + t^2/12 - t^4/720 + ... then has a relative error below 4e-11.
+auto partial_planck_integral_zero_to_x(const double x, const bool times_nu) -> double {
+  assert_testmodeonly(x >= 0 && x <= x_max_power_series);
+  return times_nu ? pow4(x) * ((1. / 4.) - (x / 10.) + (pow2(x) / 72.) - (pow4(x) / 5760.))
+                  : pow3(x) * ((1. / 3.) - (x / 8.) + (pow2(x) / 60.) - (pow4(x) / 5040.));
+}
+
+constexpr double max_x_width_narrow_bin = 2.;
+
+// The integral from x_low to x_high of x^3 / expm1(x), or of x^4 / expm1(x) with times_nu, with the 8-point
+// Gauss-Legendre rule. The nearest poles of the integrand are at x = +-2 pi i, so for x_high - x_low <=
+// max_x_width_narrow_bin the error of the rule is smaller than the rounding error. The series expansion of a narrow bin
+// is a difference of two almost equal sums, and this rule has no such cancellation.
+auto partial_planck_integral_narrow_bin(const double x_low, const double x_high, const bool times_nu) -> double {
+  assert_testmodeonly(x_low >= 0 && x_high > x_low && x_high - x_low <= max_x_width_narrow_bin);
+  // the positive roots of the Legendre polynomial P_8 on [-1, 1], and their weights
+  constexpr auto gauss_legendre_nodes =
+      std::to_array({0.18343464249564981, 0.52553240991632899, 0.79666647741362673, 0.96028985649753629});
+  constexpr auto gauss_legendre_weights =
+      std::to_array({0.36268378337836199, 0.31370664587788727, 0.22238103445337448, 0.10122853629037626});
+  const double x_mid = 0.5 * (x_low + x_high);
+  const double x_half_width = 0.5 * (x_high - x_low);
+  double sum = 0.;
+  for (size_t i = 0; i < gauss_legendre_nodes.size(); i++) {
+    for (const double x :
+         {x_mid - (x_half_width * gauss_legendre_nodes[i]), x_mid + (x_half_width * gauss_legendre_nodes[i])}) {
+      sum += gauss_legendre_weights[i] * (times_nu ? pow4(x) : pow3(x)) / std::expm1(x);
+    }
+  }
+  return x_half_width * sum;
 }
 
 // Calculate the intensity-weighted mean frequency without allowing the common Wien-tail exponential to underflow.
@@ -446,54 +478,48 @@ auto get_allcontindex(const int element, const int lowerion, const int lower, co
 }
 
 void write_to_file(const int nonemptymgi, const int timestep) {
-  assert_always(MULTIBIN_RADFIELD_MODEL_ON);
+  assert_always(MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value());
   const int modelgridindex = grid::get_mgi_of_nonemptymgi(nonemptymgi);
-#ifdef _OPENMP
-#pragma omp critical(out_file)
-  {
-#endif
+  [[maybe_unused]] const ScopedMutex lock{radfieldfile_mutex};
 
-    for (int binindex = -1 - detailed_linecount; binindex < RADFIELDBINCOUNT; binindex++) {
-      double nu_lower = 0.;
-      double nu_upper = 0.;
-      double nuJ_out = 0.;
-      double J_out = 0.;
-      float T_R = 0.;
-      float W = 0.;
-      double J_nu_bar = 0.;
+  for (int binindex = -1 - detailed_linecount; binindex < RADFIELDBINCOUNT; binindex++) {
+    double nu_lower = 0.;
+    double nu_upper = 0.;
+    double nuJ_out = 0.;
+    double J_out = 0.;
+    float T_R = 0.;
+    float W = 0.;
+    double J_nu_bar = 0.;
 
-      if (binindex >= 0) {
-        nu_lower = get_bin_nu_lower(binindex);
-        nu_upper = get_bin_nu_upper(binindex);
-        nuJ_out = get_bin_nuJ(nonemptymgi, binindex);
-        J_out = get_bin_J(nonemptymgi, binindex);
-        T_R = get_bin_T_R(nonemptymgi, binindex);
-        W = get_bin_W(nonemptymgi, binindex);
-        J_nu_bar = J_out / (nu_upper - nu_lower);
-      } else if (binindex == -1) {  // bin -1 is the full spectrum fit
-        nuJ_out = nuJ[nonemptymgi];
-        J_out = J[nonemptymgi];
-        T_R = grid::TR_allcells[nonemptymgi];
-        W = grid::W_allcells[nonemptymgi];
-      } else {  // use binindex < -1 for detailed line Jb_lu estimators
-        const int jblueindex = -2 - binindex;  // -2 is the first detailed line, -3 is the second, etc
-        const int lineindex = detailed_lineindices[jblueindex];
-        const double nu_trans = globals::linelist.nu[lineindex];
-        nu_lower = nu_trans;
-        nu_upper = nu_trans;
-        nuJ_out = -1.;
-        J_out = -1.;
-        T_R = -1.;
-        W = -1.;
-        J_nu_bar = prev_Jb_lu_normed[nonemptymgi][jblueindex].value;
-      }
-
-      std::println(radfieldfile, "{:d} {:d} {:d} {:.5e} {:.5e} {:.3e} {:.3e} {:.3e} {:.1f} {:.5e}", timestep,
-                   modelgridindex, binindex, nu_lower, nu_upper, nuJ_out, J_out, J_nu_bar, T_R, W);
+    if (binindex >= 0) {
+      nu_lower = get_bin_nu_lower(binindex);
+      nu_upper = get_bin_nu_upper(binindex);
+      nuJ_out = get_bin_nuJ(nonemptymgi, binindex);
+      J_out = get_bin_J(nonemptymgi, binindex);
+      T_R = get_bin_T_R(nonemptymgi, binindex);
+      W = get_bin_W(nonemptymgi, binindex);
+      J_nu_bar = J_out / (nu_upper - nu_lower);
+    } else if (binindex == -1) {  // bin -1 is the full spectrum fit
+      nuJ_out = nuJ[nonemptymgi];
+      J_out = J[nonemptymgi];
+      T_R = grid::TR_allcells[nonemptymgi];
+      W = grid::W_allcells[nonemptymgi];
+    } else {  // use binindex < -1 for detailed line Jb_lu estimators
+      const int jblueindex = -2 - binindex;  // -2 is the first detailed line, -3 is the second, etc
+      const int lineindex = detailed_lineindices[jblueindex];
+      const double nu_trans = globals::linelist.nu[lineindex];
+      nu_lower = nu_trans;
+      nu_upper = nu_trans;
+      nuJ_out = -1.;
+      J_out = -1.;
+      T_R = -1.;
+      W = -1.;
+      J_nu_bar = prev_Jb_lu_normed[nonemptymgi][jblueindex].value;
     }
-#ifdef _OPENMP
+
+    std::println(radfieldfile.stream(), "{:d} {:d} {:d} {:.5e} {:.5e} {:.3e} {:.3e} {:.3e} {:.1f} {:.5e}", timestep,
+                 modelgridindex, binindex, nu_lower, nu_upper, nuJ_out, J_out, J_nu_bar, T_R, W);
   }
-#endif
 }
 
 }  // anonymous namespace
@@ -513,19 +539,32 @@ auto calculate_planck_integral(const double temperature, const double nu_low, co
   const double x_low = (H * nu_low) / (KB * temperature);
   const double x_high = (H * nu_high) / (KB * temperature);
 
-  if (times_nu) {
-    const double constant_factor = (2.0 * pow5(KB) * pow5(temperature)) / (pow4(H) * pow2(CLIGHT));
-    const auto low_to_inf = partial_nu_planck_integral_x_to_inf(x_low, epsrel);
-    const auto high_to_inf = partial_nu_planck_integral_x_to_inf(x_high, epsrel);
-
-    return constant_factor * (low_to_inf - high_to_inf);
+  if (x_low > 700) {
+    return 0.;  // e^-x underflows double precision
   }
 
-  const double constant_factor = (2.0 * pow4(KB) * pow4(temperature)) / (pow3(H) * pow2(CLIGHT));
-  const auto low_to_inf = partial_planck_integral_x_to_inf(x_low, epsrel);
-  const auto high_to_inf = partial_planck_integral_x_to_inf(x_high, epsrel);
+  const double constant_factor = times_nu ? (2.0 * pow5(KB) * pow5(temperature)) / (pow4(H) * pow2(CLIGHT))
+                                          : (2.0 * pow4(KB) * pow4(temperature)) / (pow3(H) * pow2(CLIGHT));
 
-  return constant_factor * (low_to_inf - high_to_inf);
+  if (x_high - x_low <= max_x_width_narrow_bin) {
+    return constant_factor * partial_planck_integral_narrow_bin(x_low, x_high, times_nu);
+  }
+
+  const auto partial_integral_x_to_inf =
+      times_nu ? partial_nu_planck_integral_x_to_inf : partial_planck_integral_x_to_inf;
+
+  // below this x, the series expansion needs more than its maximum of 999 terms
+  constexpr double x_low_min_series_expansion = 0.013;
+  // a bin wider than max_x_width_narrow_bin has x_high > x_max_power_series
+  static_assert(max_x_width_narrow_bin > x_max_power_series);
+  if (x_low < x_low_min_series_expansion) {
+    const double power_series_integral = partial_planck_integral_zero_to_x(x_max_power_series, times_nu) -
+                                         partial_planck_integral_zero_to_x(x_low, times_nu);
+    return constant_factor * (power_series_integral + (partial_integral_x_to_inf(x_max_power_series, epsrel) -
+                                                       partial_integral_x_to_inf(x_high, epsrel)));
+  }
+
+  return constant_factor * (partial_integral_x_to_inf(x_low, epsrel) - partial_integral_x_to_inf(x_high, epsrel));
 }
 
 void init() {
@@ -533,10 +572,9 @@ void init() {
 
   const ptrdiff_t nonempty_npts_model = grid::get_nonempty_npts_model();
 
-  reserve_resize(J_normfactor, nonempty_npts_model + 1);
-  reserve_resize(J, nonempty_npts_model + 1);
-
-  reserve_resize(nuJ, nonempty_npts_model + 1);
+  reserve_resize(J_normfactor, nonempty_npts_model);
+  reserve_resize(J, nonempty_npts_model);
+  reserve_resize(nuJ, nonempty_npts_model);
 
   reserve_resize(prev_Jb_lu_normed, nonempty_npts_model);
   reserve_resize(Jb_lu_raw, nonempty_npts_model);
@@ -553,12 +591,7 @@ void init() {
         const auto lower_uniquelevelindex = globals::linelist.uniquelevelindex_lower[i];
         const int lowerlevel = lower_uniquelevelindex - ionuniquelevelindexstart;
 
-        bool addline = false;
         if (lowerlevel <= 15) {  // selection for detailed estimators (by lower-level index)
-          addline = true;
-        }
-
-        if (addline) {
           add_detailed_line(i);
         }
       }
@@ -566,15 +599,16 @@ void init() {
     printlnlog("There are {} lines with detailed Jblue_lu estimators.", detailed_linecount);
   }
 
-  printlog("DETAILED_BF_ESTIMATORS {}", DETAILED_BF_ESTIMATORS_ON ? "ON" : "OFF");
-  if constexpr (DETAILED_BF_ESTIMATORS_ON) {
-    printlnlog(" from timestep {}", DETAILED_BF_ESTIMATORS_USEFROMTIMESTEP);
+  printlog("DETAILED_BF_ESTIMATORS {}", DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() ? "ON" : "OFF");
+  if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
+    printlnlog(" from timestep {}", *DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP);
   } else {
     printlnlog("");
   }
 
-  if constexpr (MULTIBIN_RADFIELD_MODEL_ON) {
-    printlnlog("The multibin radiation field is being used from timestep {} onwards.", FIRST_NLTE_RADFIELD_TIMESTEP);
+  if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
+    printlnlog("The multibin radiation field is being used from timestep {} onwards.",
+               *MULTIBIN_RADFIELD_FIRST_TIMESTEP);
 
     printlnlog(
         "Initialising multibin radiation field with {} bins from ({:.2f} [eV], {:6.1f} [A]) to ({:.2f} [eV], "
@@ -582,12 +616,8 @@ void init() {
         RADFIELDBINCOUNT - 1, H * RADFIELDBINS_NU_MIN / EV, 1e8 * CLIGHT / RADFIELDBINS_NU_MIN,
         H * RADFIELDBINS_NU_MAX / EV, 1e8 * CLIGHT / RADFIELDBINS_NU_MAX, H * RADFIELDBINS_T_E_SUPERBIN_NU_MAX / EV,
         1e8 * CLIGHT / RADFIELDBINS_T_E_SUPERBIN_NU_MAX);
-    if (grid::get_ndo_nonempty(globals::my_rank) > 0) {
-      assert_always(radfieldfile.rdbuf() == nullptr);
-      radfieldfile = open_rank_outfile("radfield");
-      std::println(radfieldfile, "timestep modelgridindex bin_num nu_lower nu_upper nuJ J J_nu_avg T_R W");
-      radfieldfile.flush();
-    }
+    radfieldfile.open("radfield", grid::get_ndo_nonempty(globals::my_rank) > 0,
+                      "timestep modelgridindex bin_num nu_lower nu_upper nuJ J J_nu_avg T_R W\n");
 
     const size_t mem_usage_bins = nonempty_npts_model * RADFIELDBINCOUNT * 2 * sizeof(double);
     radfieldbins.resize(nonempty_npts_model);
@@ -599,7 +629,7 @@ void init() {
 
     radfieldbin_solutions_T_R = MPI_shared_array<float>(nonempty_npts_model * RADFIELDBINCOUNT);
 
-    const size_t mem_usage_bin_solutions = nonempty_npts_model * RADFIELDBINCOUNT * sizeof(RadFieldBinSolution);
+    const size_t mem_usage_bin_solutions = nonempty_npts_model * RADFIELDBINCOUNT * 2 * sizeof(float);
     printlnlog(
         "[info] mem_usage: radiation field bin solutions for non-empty cells occupy {:.3f} MB (node shared memory)",
         mem_usage_bin_solutions / 1024. / 1024.);
@@ -607,7 +637,7 @@ void init() {
     printlnlog("The radiation field model is a full-spectrum fit to a single dilute blackbody TR & W.");
   }
 
-  if constexpr (DETAILED_BF_ESTIMATORS_ON) {
+  if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
     if (globals::nbfcontinua > 0) {
       // build the O(1) lookup used by get_allcontindex(): for each continuum in the nu_edge-sorted
       // allcont list, record its position under the allphixstargets (element/ion/level/target) ordering
@@ -635,13 +665,13 @@ void init() {
 
     reserve_resize(bfrate_raw, nonempty_npts_model * bfestimcount);
 
-    printlnlog("[info] mem_usage: detailed bf estimator acculumators for non-empty cells occupy {:.3f} MB",
+    printlnlog("[info] mem_usage: detailed bf estimator accumulators for non-empty cells occupy {:.3f} MB",
                nonempty_npts_model * bfestimcount * sizeof(double) / 1024. / 1024.);
   }
 
   zero_estimators();
 
-  if constexpr (MULTIBIN_RADFIELD_MODEL_ON) {
+  if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
     MPI_Barrier_node();
     if (globals::rank_in_node == 0) {
       std::ranges::fill(radfieldbin_solutions_W, -1.);
@@ -657,29 +687,18 @@ auto get_Jblueindex(const int lineindex) -> int {
     return -1;
   }
 
-  // use a binary search, assuming the list is sorted
-
-  int low = 0;
-  int high = detailed_linecount - 1;
-  while (low <= high) {
-    const int mid = low + ((high - low) / 2);
-    if (detailed_lineindices[mid] < lineindex) {
-      low = mid + 1;
-    } else if (detailed_lineindices[mid] > lineindex) {
-      high = mid - 1;
-    } else {
-      assert_always(mid < detailed_linecount);
-      return mid;
-    }
-  }
-
-  return -1;
+  const int jblueindex = int_index_lowerbound(detailed_lineindices, lineindex);
+  return (jblueindex < detailed_linecount && detailed_lineindices[jblueindex] == lineindex) ? jblueindex : -1;
 }
 
-auto get_Jb_lu(const int nonemptymgi, const int jblueindex) -> double {
+auto get_Jb_lu(const int nonemptymgi, const int jblueindex) -> std::optional<double> {
   assert_always(jblueindex >= 0);
   assert_always(jblueindex < detailed_linecount);
-  return prev_Jb_lu_normed[nonemptymgi][jblueindex].value;
+  const auto& estimator = prev_Jb_lu_normed[nonemptymgi][jblueindex];
+  if (estimator.contribcount < 0) {
+    return std::nullopt;
+  }
+  return estimator.value;
 }
 
 // clear the estimators before a timestep
@@ -689,7 +708,7 @@ void zero_estimators() {
   std::ranges::fill(nuJ, 0.0);
   std::ranges::fill(bfrate_raw, 0.0);
 
-  if constexpr (MULTIBIN_RADFIELD_MODEL_ON) {
+  if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
     std::ranges::fill(radfieldbins.J_raw, 0.0);
     std::ranges::fill(radfieldbins.nuJ_raw, 0.0);
   }
@@ -714,17 +733,17 @@ DEVICE_FUNC void update_estimators(const ptrdiff_t nonemptymgi, const double dis
     return;
   }
 
-  if constexpr (DETAILED_BF_ESTIMATORS_ON) {
+  if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
     update_bfestimators(nonemptymgi, distance_e_cmf, nu_cmf, phixslist);
   }
 
-  if constexpr (MULTIBIN_RADFIELD_MODEL_ON) {
+  if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
     const int binindex = select_bin(nu_cmf);
 
     if (binindex >= 0) {
-      const auto mgibinindex = (nonemptymgi * RADFIELDBINCOUNT) + binindex;
-      atomicadd(radfieldbins.J_raw[mgibinindex], distance_e_cmf);
-      atomicadd(radfieldbins.nuJ_raw[mgibinindex], distance_e_cmf * nu_cmf);
+      const auto nonemptymgi_binindex = (nonemptymgi * RADFIELDBINCOUNT) + binindex;
+      atomicadd(radfieldbins.J_raw[nonemptymgi_binindex], distance_e_cmf);
+      atomicadd(radfieldbins.nuJ_raw[nonemptymgi_binindex], distance_e_cmf * nu_cmf);
     }
   }
 }
@@ -743,8 +762,8 @@ DEVICE_FUNC void update_lineestimator(const int nonemptymgi, const int lineindex
 
 // mean intensity J_nu [ergs/s/sr/cm2/Hz]
 DEVICE_FUNC auto radfield(const double nu, const int nonemptymgi) -> double {
-  if constexpr (MULTIBIN_RADFIELD_MODEL_ON) {
-    if (globals::timestep >= FIRST_NLTE_RADFIELD_TIMESTEP) {
+  if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
+    if (globals::timestep >= *MULTIBIN_RADFIELD_FIRST_TIMESTEP) {
       const int binindex = select_bin(nu);
       if (binindex < 0) {
         return 0.;
@@ -760,14 +779,14 @@ DEVICE_FUNC auto radfield(const double nu, const int nonemptymgi) -> double {
   return grid::W_allcells[nonemptymgi] * planck(nu, grid::TR_allcells[nonemptymgi]);
 }
 
-void flush_file() { radfieldfile.flush(); }
+void write_timestep_text() { radfieldfile.write_timestep_text(); }
 
 // Fit the radiation field parameters of one cell to the estimators accumulated over the last timestep:
-// the full-spectrum diluted blackbody (W, T_R), and with MULTIBIN_RADFIELD_MODEL_ON a separate (W, T_R)
-// per frequency bin.
+// the full-spectrum diluted blackbody (W, T_R), and with a value of MULTIBIN_RADFIELD_FIRST_TIMESTEP a separate (W,
+// T_R) per frequency bin.
 void fit_parameters(const int nonemptymgi, const int timestep) {
   set_params_fullspec(nonemptymgi, timestep);
-  if constexpr (MULTIBIN_RADFIELD_MODEL_ON) {
+  if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
     assert_always(J_normfactor[nonemptymgi] >= 0.);
 
     double J_bin_sum = 0.;
@@ -779,12 +798,6 @@ void fit_parameters(const int nonemptymgi, const int timestep) {
     printlnlog(
         "timestep {} cell {}: radfield bins sum to J of {:g} ({:.1f}% of total J). Finding parameters for {} bins...",
         timestep, mgi, J_bin_sum, 100. * J_bin_sum / J[nonemptymgi], RADFIELDBINCOUNT);
-
-    double J_bin_max = 0.;
-    for (int binindex = 0; binindex < RADFIELDBINCOUNT; binindex++) {
-      const double J_bin = get_bin_J(nonemptymgi, binindex);
-      J_bin_max = std::max(J_bin_max, J_bin);
-    }
 
     int count_T_R_min = 0;
     int count_T_R_max = 0;
@@ -834,9 +847,9 @@ void fit_parameters(const int nonemptymgi, const int timestep) {
         W_bin = 0.;
       }
 
-      const auto mgibinindex = (static_cast<ptrdiff_t>(nonemptymgi) * RADFIELDBINCOUNT) + binindex;
-      radfieldbin_solutions_T_R[mgibinindex] = T_R_bin;
-      radfieldbin_solutions_W[mgibinindex] = W_bin;
+      const auto nonemptymgi_binindex = (static_cast<ptrdiff_t>(nonemptymgi) * RADFIELDBINCOUNT) + binindex;
+      radfieldbin_solutions_T_R[nonemptymgi_binindex] = T_R_bin;
+      radfieldbin_solutions_W[nonemptymgi_binindex] = W_bin;
     }
 
     if (count_T_R_min > 0 || count_T_R_max > 0) {
@@ -854,10 +867,20 @@ void set_J_normfactor(const int nonemptymgi, const double normfactor) { J_normfa
 
 // A cell without a bin fit in this timestep must not keep the fit of an older timestep
 void invalidate_bin_fits(const int nonemptymgi) {
-  if constexpr (MULTIBIN_RADFIELD_MODEL_ON) {
+  if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
     std::ranges::fill(radfieldbin_solutions_W.span().subspan(static_cast<ptrdiff_t>(nonemptymgi) * RADFIELDBINCOUNT,
                                                              RADFIELDBINCOUNT),
                       -1.);
+  }
+  // the grey transport collects no line estimators, and an LTE timestep does not use them
+  for (int i = 0; i < detailed_linecount; i++) {
+    prev_Jb_lu_normed[nonemptymgi][i] = {.value = 0., .contribcount = -1};
+  }
+  if (detailed_linecount > 0 && !globals::lte_iteration) {
+    printlnlog(
+        "[info] cell {} has no line estimators at timestep {}, so the macro-atom uses the radiation field model for "
+        "its {} detailed lines until the cell has new estimators",
+        grid::get_mgi_of_nonemptymgi(nonemptymgi), globals::timestep, detailed_linecount);
   }
 }
 
@@ -895,8 +918,9 @@ void normalise_bf_estimators(const int nts, const int nts_prev, const double del
           grid::get_modelcell_assocvolume_tmin(mgi) * pow3(globals::timesteps[nts_prev].mid / globals::tmin);
       const double estimator_normfactor = 1 / deltaV / deltat / globals::nprocs;
       for (int i = 0; i < bfestimcount; i++) {
-        const auto mgibfindex = (nonemptymgi * bfestimcount) + i;
-        prev_bfrate_normed[mgibfindex] = static_cast<float>(bfrate_raw[mgibfindex] * (estimator_normfactor / H));
+        const auto nonemptymgi_bfindex = (nonemptymgi * bfestimcount) + i;
+        prev_bfrate_normed[nonemptymgi_bfindex] =
+            static_cast<float>(bfrate_raw[nonemptymgi_bfindex] * (estimator_normfactor / H));
       }
     }
   }
@@ -908,7 +932,7 @@ void normalise_bf_estimators(const int nts, const int nts_prev, const double del
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_bfrate_estimator(const int element, const int lowerion,
                                                                   const int lower, const int phixstargetindex,
                                                                   const int nonemptymgi) -> double {
-  if constexpr (DETAILED_BF_ESTIMATORS_ON) {
+  if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
     const int allcontindex = get_allcontindex(element, lowerion, lower, phixstargetindex);
     if (allcontindex >= 0) {
       const auto bfestimindex = globals::allcont.bfestimindex[allcontindex];
@@ -952,18 +976,16 @@ void reduce_estimators() {
   MPI_Allreduce_safe(J, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce_safe(nuJ, MPI_SUM, MPI_COMM_WORLD);
 
-  if constexpr (DETAILED_BF_ESTIMATORS_ON) {
-    // reduce all ranks on each node first, then reduce the node leaders
-    // then broadcast the final result to all ranks on each node
+  if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
+    // reduce all ranks on each node first, then reduce the node leaders, which are the only readers
     // this seems necessary to avoid congestion compared to a single MPI_Allreduce when using many ranks per node
     MPI_Reduce_safe(bfrate_raw, MPI_SUM, 0, globals::mpi_comm_node);
     if (globals::rank_in_node == 0) {
       MPI_Allreduce_safe(bfrate_raw, MPI_SUM, globals::mpi_comm_internode);
     }
-    MPI_Bcast_safe(bfrate_raw, 0, globals::mpi_comm_node);
   }
 
-  if constexpr (MULTIBIN_RADFIELD_MODEL_ON) {
+  if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
     const auto sys_time_start_reduction = std::chrono::steady_clock::now();
     printlog("Reducing binned radiation field estimators");
 
@@ -995,9 +1017,7 @@ void reduce_estimators() {
 // puts a barrier after this call, so that the other ranks on a node read the shared arrays after the broadcast.
 void do_MPI_Bcast(const ptrdiff_t nstart_nonempty, const ptrdiff_t ndo_nonempty, const int root,
                   const int root_node_id) {
-  MPI_Bcast_safe(std::span{J_normfactor}.subspan(nstart_nonempty, ndo_nonempty), root, MPI_COMM_WORLD);
-
-  if constexpr (MULTIBIN_RADFIELD_MODEL_ON) {
+  if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
     if (globals::rank_in_node == 0) {
       MPI_Bcast_safe(
           radfieldbin_solutions_W.subspan(nstart_nonempty * RADFIELDBINCOUNT, ndo_nonempty * RADFIELDBINCOUNT),
@@ -1023,14 +1043,14 @@ void write_restart_data(FILE* gridsave_file) {
 
   write_restart_values(gridsave_file, 30490824);  // special number marking the beginning of radfield data
 
-  if constexpr (MULTIBIN_RADFIELD_MODEL_ON) {
+  if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
     write_restart_values(gridsave_file, RADFIELDBINCOUNT, RADFIELDBINS_NU_MIN, RADFIELDBINS_NU_MAX, bins_T_R_min,
                          bins_T_R_max);
     write_restart_array(gridsave_file, radfieldbin_solutions_W);
     write_restart_array(gridsave_file, radfieldbin_solutions_T_R);
   }
 
-  if constexpr (DETAILED_BF_ESTIMATORS_ON) {
+  if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
     write_restart_values(gridsave_file, globals::nbfcontinua, static_cast<int>(std::ssize(globals::bfestim_nu_edge)));
     write_restart_array(gridsave_file, prev_bfrate_normed);
   }
@@ -1052,7 +1072,7 @@ void read_restart_data(FILE* gridsave_file) {
   read_restart_values(gridsave_file, code_check);
   assert_always(code_check == 30490824);
 
-  if constexpr (MULTIBIN_RADFIELD_MODEL_ON) {
+  if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
     int bincount_in = 0;
     double nu_min_in{NAN};
     double nu_max_in{NAN};
@@ -1071,7 +1091,7 @@ void read_restart_data(FILE* gridsave_file) {
     read_restart_array(gridsave_file, radfieldbin_solutions_T_R);
   }
 
-  if constexpr (DETAILED_BF_ESTIMATORS_ON) {
+  if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
     int nbfcontinua_in = 0;
     int bfestimcount_in = 0;
     read_restart_values(gridsave_file, nbfcontinua_in, bfestimcount_in);

@@ -44,7 +44,7 @@ export LDFLAGS="-Wl,-rpath-link,/usr/lib64"
 
 cd "${SLURM_SUBMIT_DIR:?}" || exit 1
 
-export MAKEFLAGS="--check-symlink-times --jobs=$(nproc)"
+export MAKEFLAGS="--jobs=$(nproc)"
 cd artis
 # Build exspec together with sn3d, so that exspec reads the packet files with the same source version.
 # The exspec job scripts can run exspec without a build.
@@ -54,13 +54,16 @@ cd ..
 mpicxx --version
 echo "CPU type: $(c++ -march=native -Q --help=target | grep -- '-march=  ' | cut -f3)"
 
-hoursleft=$(python ./artis/scripts/slurmjobhoursleft.py ${SLURM_JOB_ID})
+hoursleft=$(python3 ./artis/scripts/slurmjobhoursleft.py ${SLURM_JOB_ID})
+if [ -z "$hoursleft" ]; then
+    echo "[warning] The remaining wall time is unknown, so sn3d runs without -w. Slurm can then stop the job at its time limit, and no next job starts."
+fi
 source ./artis/scripts/corehours-before.sh
 echo "$(date): before srun sn3d. hours left: $hoursleft"
-time srun --hint=nomultithread -- ./artis/sn3d -w $hoursleft
+time srun --hint=nomultithread -- ./artis/sn3d ${hoursleft:+-w "$hoursleft"}
 srun_status=$?
 
-hoursleftafter=$(python ./artis/scripts/slurmjobhoursleft.py ${SLURM_JOB_ID})
+hoursleftafter=$(python3 ./artis/scripts/slurmjobhoursleft.py ${SLURM_JOB_ID})
 echo "$(date): after srun sn3d finished. hours left: $hoursleftafter"
 source ./artis/scripts/corehours-after.sh
 
@@ -73,6 +76,7 @@ fi
 if grep -qs "RESTART_NEEDED" output_0-0.txt; then
     # the submit script sets the job name and the address of the next job
     source ./artis/scripts/artis-leonardo-submit.sh
-elif ls packets/packets00_0000.out* > /dev/null 2>&1; then
+elif grep -qs "No need for restart" output_0-0.txt; then
+    # sn3d writes this text after the last timestep of the model. The post-processing job has no effect before that.
     source ./artis/scripts/exspec-zip-leonardo-submit.sh
 fi

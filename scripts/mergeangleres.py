@@ -2,9 +2,15 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
+"""Merge the files of the direction bins into light_curve_res.out, spec_res.out, and specpol_res.out."""
 
+import argparse
 import re
+import sys
 from pathlib import Path
+
+if sys.version_info < (3, 11):  # ruff: ignore[outdated-version-block]
+    sys.exit(f"mergeangleres.py needs python3 3.11 or later. This python3 is {sys.version.split()[0]}.")
 
 
 def resfilepath(basefolder: Path | str, fileprefix: str, abin: int) -> Path:
@@ -15,6 +21,7 @@ def resfilepath(basefolder: Path | str, fileprefix: str, abin: int) -> Path:
 
 
 def get_mabins() -> int:
+    """Give the number of direction bins."""
     # one output file per direction bin (MABINS = NPHIBINS * NCOSTHETABINS), with the expected count
     # parsed from the spectrum_lightcurve.h of the source folder that this script belongs to
     spectrum_lightcurve_h = (Path(__file__).resolve().parent.parent / "spectrum_lightcurve.h").read_text(
@@ -28,6 +35,8 @@ def get_mabins() -> int:
 
 
 def main() -> None:
+    """Merge the files of the direction bins in the current folder and in speclc_angle_res."""
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     mabins = get_mabins()
     for basefolder in [Path(), Path("speclc_angle_res")]:
         if not basefolder.is_dir():

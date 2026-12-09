@@ -33,28 +33,76 @@
 #include "ratecoeff.h"
 #include "sn3d.h"
 
+// the photoionisation tables use the LTE factor at T_R, so the photoionisation rate would not agree with the heating
+static_assert(!BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR || !USE_LUT_PHOTOION,
+              "USE_LUT_PHOTOION must be false when BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR is true");
+
+// the two-level macro atom needs Boltzmann populations at T_e and a macro atom for the lines of the packets
+static_assert(
+    !COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS ||
+        (COLLISIONAL_HEATING_FROM_LEVELPOPS && !LTEPOP_EXCITATION_USE_TJ &&
+         !RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value()),
+    "COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS needs COLLISIONAL_HEATING_FROM_LEVELPOPS true, "
+    "LTEPOP_EXCITATION_USE_TJ false, and no value of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY");
+
 namespace {
 
-// Integrand to calculate the rate coefficient for bfheating. The stimulated recombination factor is the LTE value
-// at T_R. The photoionisation rate of integrand_corrphotoioncoeff_custom_radfield() in ratecoeff.cc uses the
-// departure ratio of the cell and T_e instead, so the two factors are different in an NLTE cell.
+// Integrand to calculate the rate coefficient for bfheating. With
+// BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR, the stimulated recombination factor is the factor of
+// integrand_corrphotoioncoeff_custom_radfield() in ratecoeff.cc, so the photoionisation rate and the heating rate of a
+// continuum agree. Otherwise it is the LTE value at T_R.
 auto integrand_bfheatingcoeff(const double nu, const double nu_edge, const int nonemptymgi, const float T_R,
+                              const float T_e, const double modified_departure_ratio,
                               const std::span<const float> photoion_xs) -> double {
   const float sigma_bf = photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu);
 
+  if constexpr (BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR) {
+    const double stimfactor = std::max(0., 1. - (modified_departure_ratio * exp(-HOVERKB * (nu - nu_edge) / T_e)));
+    return sigma_bf * (1 - (nu_edge / nu)) * radfield::radfield(nu, nonemptymgi) * stimfactor;
+  }
   return sigma_bf * (1 - (nu_edge / nu)) * radfield::radfield(nu, nonemptymgi) * (1 - exp(-HOVERKB * nu / T_R));
 }
 
 // Sum the thermal heating rate from collisional de-excitations over all levels of a single ion (the energy given
 // to the thermal electron pool when bound electrons are collisionally de-excited).
+//
+// Level populations that are Boltzmann at T_e make this sum equal to the collisional excitation cooling, so the ion
+// then has no net line cooling. With LTEPOP_EXCITATION_USE_TJ false, two groups of ions have such populations. The
+// first group is the ions without NLTE levels. The second group is the ions of an element whose last NLTE solve in
+// the cell fell back to LTE. With COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS, the term of the sum
+// for each line of these ions is the energy flow of a two-level macro atom:
+//   [n_l C_lu + (n_l B_lu - n_u B_ul) beta J_nu] dE C_ul / (beta A_ul + C_ul)
+//
+// The first factor is the rate of the excitations of the upper level by collisions and by the net absorption of
+// radiation. C_ul / (beta A_ul + C_ul) is the probability of a collisional de-excitation. beta is the Sobolev escape
+// probability of Kromer & Sim (2009), MNRAS, 398, 1809-1826, doi:10.1111/j.1365-2966.2009.15256.x, Section 3.5.2.
+// The populations are the Boltzmann populations, as for the line opacity of the packets. The net cooling of a line is
+// thus zero when J_nu is the Planck function at T_e. The term ignores the cascades through the other levels.
+//
+// The ions of an element with NLTE levels keep the sum before the first NLTE solve of the cell.
 auto get_heating_ion_coll_deexc(const int nonemptymgi, const int element, const int ion, const float T_e,
                                 const float clumpednne) -> double {
+  const bool use_two_level_macro_atom =
+      COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS &&
+      (get_nlevels_excited_nlte(element, ion) == 0 || elem_nlte_solve_fell_back_to_lte(nonemptymgi, element));
+  const double t_mid = globals::timesteps[globals::timestep].mid;
   double C_deexc = 0.;
   const int nlevels = get_nlevels(element, ion);
   const auto ionuniquelevelindexstart = get_ionuniquelevelindexstart(element, ion);
+
+  // the two-level macro atom needs the population of the lower level of each line
+  THREADLOCALONHOST std::vector<double> levelpops;
+  if (use_two_level_macro_atom) {
+    reserve_resize(levelpops, static_cast<size_t>(nlevels));
+    for (int level = 0; level < nlevels; level++) {
+      levelpops[level] = calculate_levelpop(nonemptymgi, element, ion, level);
+    }
+  }
+
   for (int level = 0; level < nlevels; level++) {
     const auto uniquelevelindex = ionuniquelevelindexstart + level;
-    const double nnlevel = calculate_levelpop(nonemptymgi, element, ion, level);
+    const double nnlevel =
+        use_two_level_macro_atom ? levelpops[level] : calculate_levelpop(nonemptymgi, element, ion, level);
     const double epsilon_level = epsilon(uniquelevelindex);
     const double statweight = stat_weight(uniquelevelindex);
 
@@ -66,10 +114,33 @@ auto get_heating_ion_coll_deexc(const int nonemptymgi, const int element, const 
       const int lower = globals::alltrans.targetlevelindex[alltransindex];
       const double epsilon_trans = epsilon_level - epsilon(ionuniquelevelindexstart + lower);
       const auto lower_statweight = stat_weight(ionuniquelevelindexstart + lower);
-      const double C =
-          nnlevel *
-          col_deexcitation_ratecoeff(T_e, clumpednne, epsilon_trans, statweight, lower_statweight, alltransindex) *
-          epsilon_trans;
+      const double C_ul =
+          col_deexcitation_ratecoeff(T_e, clumpednne, epsilon_trans, statweight, lower_statweight, alltransindex);
+
+      double collisional_deexcitation_rate_density = nnlevel * C_ul;  // [cm^-3 s^-1]
+      if (use_two_level_macro_atom && C_ul > 0.) {
+        const double A_ul = globals::alltrans.einstein_A[alltransindex];
+        const double nu_trans = epsilon_trans / H;
+        const double B_ul = CLIGHTSQUAREDOVERTWOH / pow3(nu_trans) * A_ul;
+        const double B_lu = statweight / lower_statweight * B_ul;
+        const double net_absorption_rate_density_over_beta_J_nu = (B_lu * levelpops[lower]) - (B_ul * nnlevel);
+        const double tau_sobolev = net_absorption_rate_density_over_beta_J_nu * HCLIGHTOVERFOURPI * t_mid;
+        // a thin line or an inverted population has the thin limit, as in rad_deexcitation_ratecoeff()
+        const bool line_absorbs_radiation = tau_sobolev > 1e-100;
+        const double beta = line_absorbs_radiation ? (-std::expm1(-tau_sobolev) / tau_sobolev) : 1.;
+        const double net_absorption_rate_density =
+            line_absorbs_radiation
+                ? (net_absorption_rate_density_over_beta_J_nu * beta * radfield::radfield(nu_trans, nonemptymgi))
+                : 0.;
+
+        // n_l C_lu is equal to n_u C_ul for the Boltzmann populations
+        const double upper_level_excitation_rate_density = (nnlevel * C_ul) + net_absorption_rate_density;
+        collisional_deexcitation_rate_density = upper_level_excitation_rate_density * C_ul / (C_ul + (beta * A_ul));
+        assert_testmodeonly(std::isfinite(collisional_deexcitation_rate_density) &&
+                            collisional_deexcitation_rate_density >= 0.);
+      }
+
+      const double C = collisional_deexcitation_rate_density * epsilon_trans;
       C_deexc += C;
     }
   }
@@ -83,7 +154,6 @@ void calculate_heating_rates(const int nonemptymgi, const float T_e, const float
   double C_deexc = 0.;
 
   double bfheating = 0.;
-  double ffheating = 0.;
 
   for (int element = 0; element < get_nelements(); element++) {
     // every heating term of an absent element is zero
@@ -91,7 +161,7 @@ void calculate_heating_rates(const int nonemptymgi, const float T_e, const float
       continue;
     }
     const int nions = get_nions(element);
-    if constexpr (COL_HEAT_FROM_LEVELPOPS) {
+    if constexpr (COLLISIONAL_HEATING_FROM_LEVELPOPS) {
       for (int ion = 0; ion < nions; ion++) {
         C_deexc += get_heating_ion_coll_deexc(nonemptymgi, element, ion, T_e, clumpednne);
       }
@@ -109,58 +179,50 @@ void calculate_heating_rates(const int nonemptymgi, const float T_e, const float
     }
   }
 
-  // Free-free heating (from estimators)
-  ffheating = globals::ffheatingestimator[nonemptymgi];
-
-  if constexpr (COL_HEAT_FROM_LEVELPOPS) {
+  if constexpr (COLLISIONAL_HEATING_FROM_LEVELPOPS) {
     heatingcoolingrates.heating_collisional = C_deexc;
   } else {
     // from Monte Carlo estimators, which accumulate collisional recombination heating as well as
-    // the collisional de-excitation heating that the COL_HEAT_FROM_LEVELPOPS branch above sums analytically
+    // the collisional de-excitation heating that the COLLISIONAL_HEATING_FROM_LEVELPOPS branch above sums analytically
     heatingcoolingrates.heating_collisional = globals::colheatingestimator.at(nonemptymgi);
   }
 
   heatingcoolingrates.heating_bf = bfheating;
-  heatingcoolingrates.heating_ff = ffheating;
+  heatingcoolingrates.heating_ff = globals::ffheatingestimator[nonemptymgi];
 }
 
 // Residual (total heating minus total cooling) of the thermal balance equation, as a function of T_e.
 // NB: this is not a pure function of T_e. Evaluating it stores T_e in the grid and re-solves the cell's
 // ionisation balance, populations and nne at that temperature, so the cell is left in the state belonging
 // to the last T_e passed in. call_T_e_finder() relies on this and re-evaluates at the final T_e.
-// With LTEPOP_EXCITATION_USE_TJ false, the ionisation rates of the elements without NLTE levels depend on T_e. The
-// function calculates them again when T_e moves by more than 10 percent from T_e_last_gamma_update, the T_e of their
-// last calculation. It also calculates them when force_gamma_update is set. It calculates the partition functions of
-// these elements at every T_e.
+// With LTEPOP_EXCITATION_USE_TJ false, the ionisation rates and the partition functions of the elements without
+// NLTE levels depend on T_e. The function calculates both at every T_e, so the residual is a function of T_e only.
+// An element with FORCE_SAHA_ION_BALANCE needs only the partition functions.
 auto T_e_eqn_heating_minus_cooling(const double T_e, int nonemptymgi, const double t_current,
-                                   HeatingCoolingRates& heatingcoolingrates,
-                                   const std::span<const double> bfheatingcoeffs, double& T_e_last_gamma_update,
-                                   const bool force_gamma_update) -> double {
-  const auto fT_e = static_cast<float>(T_e);
-  const bool update_gamma = force_gamma_update || std::abs(T_e - T_e_last_gamma_update) > 0.1 * T_e_last_gamma_update;
-  if (update_gamma) {
-    T_e_last_gamma_update = T_e;
-  }
+                                   HeatingCoolingRates& heatingcoolingrates, const std::span<double> bfheatingcoeffs)
+    -> double {
+  const auto T_e_float = static_cast<float>(T_e);
 
   // Set new T_e guess for the current cell and update populations
-  grid::Te_allcells[nonemptymgi] = fT_e;
+  grid::Te_allcells[nonemptymgi] = T_e_float;
 
   if constexpr (!LTEPOP_EXCITATION_USE_TJ) {
     for (int element = 0; element < get_nelements(); element++) {
-      if (!elem_has_nlte_levels(element)) {
-        if (update_gamma) {
-          // the ionisation rates from the current level populations
-          const int nions = get_nions(element);
-          for (int ion = 0; ion < nions - 1; ion++) {
-            const auto groundcontindex = get_groundcontindex(element, ion);
-            if (groundcontindex >= 0) {
-              globals::gammaestimator[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) +
-                                      groundcontindex] = calculate_iongamma_per_gspop(nonemptymgi, element, ion);
-            }
+      if (elem_has_nlte_levels(element)) {
+        continue;
+      }
+      if (!FORCE_SAHA_ION_BALANCE(get_atomicnumber(element))) {
+        // the ionisation rates from the current level populations
+        const int nions = get_nions(element);
+        for (int ion = 0; ion < nions - 1; ion++) {
+          const auto groundcontindex = get_groundcontindex(element, ion);
+          if (groundcontindex >= 0) {
+            globals::gammaestimator[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) +
+                                    groundcontindex] = calculate_iongamma_per_gspop(nonemptymgi, element, ion);
           }
         }
-        calculate_cellpartfuncts(nonemptymgi, element);
       }
+      calculate_cellpartfuncts(nonemptymgi, element);
     }
   }
 
@@ -170,7 +232,10 @@ auto T_e_eqn_heating_minus_cooling(const double T_e, int nonemptymgi, const doub
 
   // Then calculate heating and cooling rates
   kpkt::calculate_cooling_rates(nonemptymgi, &heatingcoolingrates);
-  calculate_heating_rates(nonemptymgi, fT_e, clumpfactor * nne, heatingcoolingrates, bfheatingcoeffs);
+  if constexpr (BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR) {
+    calculate_bfheatingcoeffs(nonemptymgi, bfheatingcoeffs);
+  }
+  calculate_heating_rates(nonemptymgi, T_e_float, clumpfactor * nne, heatingcoolingrates, bfheatingcoeffs);
 
   const auto ntlepton_frac_heating = nonthermal::get_nt_frac_heating(nonemptymgi);
   const auto ntlepton_dep = nonthermal::get_ntlepton_deposition_rate_density(nonemptymgi);
@@ -223,8 +288,15 @@ auto calculate_bfheatingcoeff(const int element, const int ion, const int level,
   const double nu_max_phixs = nu_threshold * last_phixs_nuovernuedge;  // nu of the uppermost point in the phixs table
   const auto photoion_xs = get_phixs_table(element, ion, level);
   const auto T_R = grid::TR_allcells[nonemptymgi];
+  const auto T_e = grid::Te_allcells[nonemptymgi];
+  const double modified_departure_ratio =
+      BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR
+          ? calculate_modified_departure_ratio(nonemptymgi, element, ion, level, phixstargetindex, false)
+          : 1.;
   auto bfheating = integrator(
-      [&](const double nu) { return integrand_bfheatingcoeff(nu, nu_threshold, nonemptymgi, T_R, photoion_xs); },
+      [&](const double nu) {
+        return integrand_bfheatingcoeff(nu, nu_threshold, nonemptymgi, T_R, T_e, modified_departure_ratio, photoion_xs);
+      },
       nu_threshold, nu_max_phixs, epsrel, &error);
 
   bfheating *= FOURPI * get_phixsprobability(element, ion, level, phixstargetindex);
@@ -251,7 +323,7 @@ void calculate_ion_heating_cooling_rates(const int nonemptymgi, HeatingCoolingRa
   heatingcoolingrates.cooling_ff_ion.assign(nincludedions, 0.);
   heatingcoolingrates.cooling_fb_ion.assign(nincludedions, 0.);
   heatingcoolingrates.cooling_coll_ion.assign(nincludedions, 0.);
-  if constexpr (COL_HEAT_FROM_LEVELPOPS) {
+  if constexpr (COLLISIONAL_HEATING_FROM_LEVELPOPS) {
     heatingcoolingrates.heating_coll_ion.assign(nincludedions, 0.);
   }
 
@@ -277,7 +349,7 @@ void calculate_ion_heating_cooling_rates(const int nonemptymgi, HeatingCoolingRa
       heatingcoolingrates.heating_bf_ion[uniqueionindex] = bfheating_ion;
     }
 
-    if constexpr (COL_HEAT_FROM_LEVELPOPS) {
+    if constexpr (COLLISIONAL_HEATING_FROM_LEVELPOPS) {
       heatingcoolingrates.heating_coll_ion[uniqueionindex] =
           get_heating_ion_coll_deexc(nonemptymgi, element, ion, T_e, clumpednne);
     }
@@ -300,9 +372,10 @@ void calculate_ion_heating_cooling_rates(const int nonemptymgi, HeatingCoolingRa
   }
 }
 
-// Calculate the bound-free heating coefficient of every level in a cell. These depend only on the radiation
-// field, not on T_e or the populations, so they are computed once per cell and reused at every T_e that the
-// temperature solver tries.
+// Calculate the bound-free heating coefficient of every level in a cell. With
+// BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR, the stimulated recombination factor depends on T_e and on
+// the populations, so the temperature solver calls this at every trial T_e. Otherwise the coefficients depend only on
+// the radiation field, and solve_Te_nltepops() calls this once for each cell.
 void calculate_bfheatingcoeffs(int nonemptymgi, std::span<double> bfheatingcoeffs) {
   assert_always(std::ssize(bfheatingcoeffs) == get_includedlevels());
   for (int element = 0; element < get_nelements(); element++) {
@@ -338,15 +411,13 @@ void calculate_bfheatingcoeffs(int nonemptymgi, std::span<double> bfheatingcoeff
 // bound that the residual points to. The function then limits the change from the T_e before this call to a
 // factor of two in each direction. solve_Te_nltepops() calls it once in each pass.
 void call_T_e_finder(const int nonemptymgi, const double t_current, HeatingCoolingRates& heatingcoolingrates,
-                     const std::span<const double> bfheatingcoeffs) {
+                     const std::span<double> bfheatingcoeffs) {
   const int modelgridindex = grid::get_mgi_of_nonemptymgi(nonemptymgi);
   const double T_e_old = grid::Te_allcells[nonemptymgi];
-  double T_e_last_gamma_update = 0.;  // zero, so that the first trial calculates the ionisation rates
   printlog("Finding T_e in cell {} at timestep {}...", modelgridindex, globals::timestep);
 
   const auto f_T_e = [&](double T_e) -> double {
-    return T_e_eqn_heating_minus_cooling(T_e, nonemptymgi, t_current, heatingcoolingrates, bfheatingcoeffs,
-                                         T_e_last_gamma_update, false);
+    return T_e_eqn_heating_minus_cooling(T_e, nonemptymgi, t_current, heatingcoolingrates, bfheatingcoeffs);
   };
 
   const double f_T_min = f_T_e(MINTEMP);
@@ -411,8 +482,6 @@ void call_T_e_finder(const int nonemptymgi, const double t_current, HeatingCooli
   }
 
   // The final call stores T_e and sets the populations and the heating and cooling rates for it. The last trial
-  // temperature can differ from the final T_e, so the ionisation rates are calculated again without the 10 percent
-  // test.
-  T_e_eqn_heating_minus_cooling(T_e, nonemptymgi, t_current, heatingcoolingrates, bfheatingcoeffs,
-                                T_e_last_gamma_update, true);
+  // temperature can differ from the final T_e.
+  T_e_eqn_heating_minus_cooling(T_e, nonemptymgi, t_current, heatingcoolingrates, bfheatingcoeffs);
 }

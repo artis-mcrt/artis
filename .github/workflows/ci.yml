@@ -25,7 +25,7 @@ on:
                 options: ['OFF', 'ON']
     workflow_call: # for triggering the full test mode
         inputs:
-            # test mode enables the santizers and additional assertions
+            # test mode enables the sanitizers and additional assertions
             testmode:
                 required: false
                 default: 'OFF'
@@ -38,6 +38,47 @@ env:
     ASAN_OPTIONS: detect_stack_use_after_return=1:detect_leaks=0
 
 jobs:
+    # The stored checksums of a pull request are correct only for the code of its own CI run.
+    # The results of two pull requests that change the results do not add, so the combined code needs new checksums.
+    # This job fails in seconds for such a merge group. The other jobs do not wait for it.
+    # The merge queue removes the pull request only if this job is a required check.
+    queue_checksums_base:
+        if: github.event_name == 'merge_group'
+        runs-on: ubuntu-26.04-arm
+        timeout-minutes: 5
+        name: Checksums agree with the queue base
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            - name: Compare the checksums of the pull request head and of the merge group
+              env:
+                  QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+                  QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+                  QUEUE_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+              run: |
+                  # The queue ref has the form refs/heads/gh-readonly-queue/<branch>/pr-<number>-<sha>.
+                  if [[ ! "$QUEUE_REF" =~ /pr-([0-9]+)-[0-9a-f]+$ ]]; then
+                      echo "::error::The workflow cannot read the pull request number from ${QUEUE_REF}."
+                      exit 1
+                  fi
+                  pr_number="${BASH_REMATCH[1]}"
+                  git fetch --no-tags origin "refs/pull/${pr_number}/head"
+                  checksum_files=':(glob)tests/*_inputfiles/results_md5_*.txt'
+                  git diff --name-only "$QUEUE_BASE_SHA" "$QUEUE_HEAD_SHA" -- "$checksum_files" | xargs -r -n1 dirname | sort -u > tests_changed_by_pr.txt
+                  git diff --name-only FETCH_HEAD "$QUEUE_HEAD_SHA" -- "$checksum_files" | xargs -r -n1 dirname | sort -u > tests_different_from_pr_head.txt
+                  # A test that only the queue base changes keeps the checksums of the queue base, which are correct.
+                  comm -12 tests_changed_by_pr.txt tests_different_from_pr_head.txt > tests_with_untested_checksums.txt
+                  if [ ! -s tests_with_untested_checksums.txt ]; then
+                      echo "The merge group has the checksums of pull request ${pr_number} for each test that the pull request changes."
+                      exit 0
+                  fi
+                  echo "The pull request changes the checksums of these tests, and the merge group has other checksums for them:"
+                  cat tests_with_untested_checksums.txt
+                  echo "::error::Pull request ${pr_number} has checksums from an older main branch. Merge main into the branch. Let CI complete. Then run updatechecksums.yml."
+                  exit 1
+
     testmodels:
         strategy:
             matrix:
@@ -45,12 +86,17 @@ jobs:
                     [
                         classicmode_1d_3dgrid,
                         classicmode_3d,
+                        classicmode_3d_formatversion2,
                         kilonova_1d,
                         kilonova_1d_timedepnlte,
                         kilonova_2d,
                         kilonova_2d_barnesthermalisation,
                         kilonova_2d_expansionopac,
                         kilonova_2d_xcomgammaphotoion,
+                        kilonova_2dspherical,
+                        kilonova_3dspherical,
+                        kilonova_3dspherical_3dgrid,
+                        kilonova_3dspherical_mirror,
                         nebular_1d_3dgrid,
                         nebular_1d_3dgrid_limitbfest,
                         nltephotospheric_dynamic_ion_range_1d_1dgrid,
@@ -69,6 +115,7 @@ jobs:
         name: ${{ matrix.testname }}
         env:
             OMPI_MCA_memory: ${{ inputs.testmode == 'ON' && '^patcher' || '' }}
+            TESTMODE: ${{ inputs.testmode }}
 
         steps:
             - uses: actions/checkout@v7
@@ -83,11 +130,9 @@ jobs:
                   sudo apt-get install -y --no-install-recommends g++-16 openmpi-bin libopenmpi-dev libzstd-dev zstd
 
             - name: Show CPU type and core count
-              id: cpu-count
               run: |
                   g++ -march=native -Q --help=target | grep -- '-march=  ' | cut -f3
                   python3 -c 'import multiprocessing; print(f"CPU count: {multiprocessing.cpu_count()}")'
-                  echo "count=$(python3 -c 'import multiprocessing; print(multiprocessing.cpu_count())')" >> $GITHUB_OUTPUT
 
             - name: Cache test atomic data
               if: ${{ !startsWith(matrix.testname, 'classicmode') && !startsWith(matrix.testname, 'nltephotospheric') && matrix.testname != 'kilonova_1d_timedepnlte' }}
@@ -95,9 +140,9 @@ jobs:
               id: cache-testatomicdata
               with:
                   path: tests/atomicdata_feconi.tar.xz
-                  # setupfuncs.sh names the release of the archives, so a new release gives a new cache.
+                  # atomic_data_release.txt names the release of the archives, so a new release gives a new cache.
                   # The setup script downloads nothing when the folder holds an archive.
-                  key: atomicdata_feconi-${{ hashFiles('tests/setupfuncs.sh') }}
+                  key: atomicdata_feconi-${{ hashFiles('tests/atomic_data_release.txt') }}
 
             - name: Cache test atomic data classic
               if: ${{ startsWith(matrix.testname, 'classicmode') }}
@@ -105,7 +150,7 @@ jobs:
               id: cache-testatomicdata-classic
               with:
                   path: tests/atomicdata_classic.tar.xz
-                  key: atomicdata_classic-${{ hashFiles('tests/setupfuncs.sh') }}
+                  key: atomicdata_classic-${{ hashFiles('tests/atomic_data_release.txt') }}
 
             - name: Cache test atomic data nltephotospheric
               if: ${{ startsWith(matrix.testname, 'nltephotospheric') }}
@@ -113,7 +158,7 @@ jobs:
               id: cache-testatomicdata-nltephotospheric
               with:
                   path: tests/atomicdata_hefeconi_fe_i_to_vii.tar.xz
-                  key: atomicdata_hefeconi_fe_i_to_vii-${{ hashFiles('tests/setupfuncs.sh') }}
+                  key: atomicdata_hefeconi_fe_i_to_vii-${{ hashFiles('tests/atomic_data_release.txt') }}
 
             - name: Cache test atomic data kilonova_1d_timedepnlte
               if: ${{ startsWith(matrix.testname, 'kilonova_1d_timedepnlte') }}
@@ -121,46 +166,36 @@ jobs:
               id: cache-testatomicdata-sryzrlace
               with:
                   path: tests/atomicdata_sryzrlace.tar.zst
-                  key: atomicdata_sryzrlace-${{ hashFiles('tests/setupfuncs.sh') }}
+                  key: atomicdata_sryzrlace-${{ hashFiles('tests/atomic_data_release.txt') }}
 
+            # tests/runtest.sh holds the commands of each step of a test
             - name: Download/extract test data
-              working-directory: tests/
-              run: |
-                  source ./setup_${{ matrix.testname }}.sh
+              run: tests/runtest.sh ${{ matrix.testname }} setup
 
             - name: cat artisoptions.h
-              run: |
-                  cp tests/${{ matrix.testname }}_testrun/artisoptions.h .
-                  cat artisoptions.h
+              run: cat tests/${{ matrix.testname }}_testrun/artisoptions.h
 
             - name: Compile
-              run: |
-                  make REPRODUCIBLE=ON ZSTD=ON TESTMODE=${{ inputs.testmode }} MAX_NODE_SIZE=2 FASTMATH=OFF -j${{ steps.cpu-count.outputs.count }} sn3d exspec
-                  cp sn3d tests/${{ matrix.testname }}_testrun/
-                  cp exspec tests/${{ matrix.testname }}_testrun/
+              run: tests/runtest.sh ${{ matrix.testname }} build
 
             - name: Copy the model folder for a simulation in one job
               if: matrix.testname == 'nebular_1d_3dgrid' && inputs.testmode != 'ON'
               working-directory: tests/
               run: cp -a ${{ matrix.testname }}_testrun ${{ matrix.testname }}_onejob
 
-            - name: Compile sn3d with the estimator file of all ranks for the run in one job
-              if: matrix.testname == 'nebular_1d_3dgrid' && inputs.testmode != 'ON'
-              run: |
-                  # The simulation in one job writes estimators_allranks.out. The comparison step below compares it with
-                  # the files of the ranks of the two jobs. The other output files must not change.
-                  (cd tests/${{ matrix.testname }}_onejob && source ../setupfuncs.sh && sedopt 'constexpr bool WRITE_ESTIMATORS_COMBINE_ALLRANKS.*' 'constexpr bool WRITE_ESTIMATORS_COMBINE_ALLRANKS = true;' && rm -f artisoptions.h.bak)
-                  cp tests/${{ matrix.testname }}_onejob/artisoptions.h .
-                  make REPRODUCIBLE=ON ZSTD=ON TESTMODE=${{ inputs.testmode }} MAX_NODE_SIZE=2 FASTMATH=OFF -j${{ steps.cpu-count.outputs.count }} sn3d
-                  cp sn3d tests/${{ matrix.testname }}_onejob/
+            - name: Check the input
+              id: inputcheck
+              run: tests/runtest.sh ${{ matrix.testname }} inputcheck
+
+            # sn3d -c reads small 1D and 2D models of format version 2, and it must stop for damaged copies of them
+            - name: Check the reader of model.txt of format version 2
+              if: matrix.testname == 'classicmode_3d_formatversion2'
+              run: tests/runtest.sh ${{ matrix.testname }} formatcheck
 
             - name: Run test job0 start
               id: run_job0
               if: always()
-              working-directory: tests/${{ matrix.testname }}_testrun/
-              run: |
-                  rm -f input.txt
-                  time mpirun -np 4 --oversubscribe --mca osc ^ucx --mca mpi_yield_when_idle 1 ./sn3d
+              run: tests/runtest.sh ${{ matrix.testname }} job0
 
             - name: cat job0 estimators
               if: always()
@@ -176,54 +211,27 @@ jobs:
             - name: Checksum job0 output files
               if: always()
               continue-on-error: ${{ inputs.testmode == 'ON' }}
-              working-directory: tests/${{ matrix.testname }}_testrun
               run: |
-                  # The marker file shows that the run step succeeded and that md5sum wrote the
+                  # The marker file shows that the run step succeeded and that the script wrote the
                   # full checksum file. The "Update checksums" workflow accepts only an artifact
-                  # with the markers. A checksum mismatch below still permits the marker, because
+                  # with the markers. A checksum mismatch still permits the marker, because
                   # the mismatch is the reason to update the stored checksums.
-                  # The output files stay compressed. The checksums are of the decompressed content under the
-                  # plain name, in the output format of md5sum, so that the reference files keep their form.
-                  # set -e stops the step when zstdcat fails on a file that is not complete, and pipefail
-                  # gives a pipeline the status of the command that failed, not of the last one.
-                  set -eo pipefail
-                  reffile=../${{ matrix.testname }}_inputfiles/results_md5_job0.txt
-                  # -s tests that the file exists and is not empty
-                  if [ -s "$reffile" ]; then cp "$reffile" "$RUNNER_TEMP/ref_md5_job0.txt"; fi
-                  # nullglob makes a pattern that matches nothing expand to nothing, e.g. for a test that
-                  # writes no virtual packet files or no direction bin files
-                  shopt -s nullglob
-                  for zstfile in *.out.zst job_from_ts0000/*.out.zst packets/*.out.zst vpackets/*.out.zst vspecpol/*.out.zst vpkt_grid/*.out.zst speclc_angle_res/*.zst; do
-                      # md5sum names its input "-" when it reads a pipe. sed puts the plain name, i.e. the
-                      # name without the .zst extension, in its place
-                      zstdcat "$zstfile" | md5sum | sed "s|  -$|  ${zstfile%.zst}|"
-                  done | tee "$RUNNER_TEMP/new_md5_job0.txt"
-                  shopt -u nullglob
-                  cp "$RUNNER_TEMP/new_md5_job0.txt" "$reffile"
-                  if [ "${{ steps.run_job0.outcome }}" = "success" ]; then
-                      touch "$reffile.complete"
-                  else
-                      echo "The step writes no marker. The sn3d job0 step did not succeed (${{ steps.run_job0.outcome }})."
+                  checksums_status=0
+                  tests/runtest.sh ${{ matrix.testname }} checksums_job0 || checksums_status=$?
+                  if [ -f tests/${{ matrix.testname }}_testrun/results_md5_job0.txt ]; then
+                      cp tests/${{ matrix.testname }}_testrun/results_md5_job0.txt tests/${{ matrix.testname }}_inputfiles/
+                      if [ "${{ steps.inputcheck.outcome }}" = "success" ] && [ "${{ steps.run_job0.outcome }}" = "success" ]; then
+                          touch tests/${{ matrix.testname }}_inputfiles/results_md5_job0.txt.complete
+                      else
+                          echo "The step writes no marker. A step did not succeed (input check: ${{ steps.inputcheck.outcome }}, job0: ${{ steps.run_job0.outcome }})."
+                      fi
                   fi
-                  # The comparison uses the stored file of the repository, and not the copy in the model folder.
-                  if [ -s "$RUNNER_TEMP/ref_md5_job0.txt" ]; then
-                      diff "$RUNNER_TEMP/ref_md5_job0.txt" "$RUNNER_TEMP/new_md5_job0.txt"
-                  else
-                      echo "::warning::The repository has no results_md5_job0.txt for ${{ matrix.testname }}. The step compares nothing."
-                  fi
+                  exit "$checksums_status"
 
             - name: Run test job1 resume
               id: run_job1
               if: always()
-              working-directory: tests/${{ matrix.testname }}_testrun/
-              run: |
-                  cp input-resume.txt input.txt
-                  time mpirun -np 4 --oversubscribe --mca osc ^ucx --mca mpi_yield_when_idle 1 ./sn3d
-
-            - name: Remove restart files
-              if: always()
-              working-directory: tests/${{ matrix.testname }}_testrun/
-              run: rm -f ./*.tmp
+              run: tests/runtest.sh ${{ matrix.testname }} resume
 
             - name: cat job1 estimators
               if: always()
@@ -242,20 +250,10 @@ jobs:
               run: |
                   zstdcat deposition.out.zst
 
-            - name: Show CPU core time
-              if: always()
-              working-directory: tests/${{ matrix.testname }}_testrun/
-              run: |
-                  python3 ../../scripts/sumcorehourslogs.py
-
             - name: Run exspec
               id: run_exspec
               if: always()
-              working-directory: tests/${{ matrix.testname }}_testrun/
-              run: |
-                  ls -l packets/
-                  time mpirun -np 2 --oversubscribe --mca osc ^ucx ./exspec
-                  python3 ../../scripts/mergeangleres.py
+              run: tests/runtest.sh ${{ matrix.testname }} exspec
 
             - name: cat exspec log
               if: always()
@@ -265,42 +263,19 @@ jobs:
             - name: Checksum job1 output files
               if: always()
               continue-on-error: ${{ inputs.testmode == 'ON' }}
-              working-directory: tests/${{ matrix.testname }}_testrun
               run: |
-                  # The marker file shows that the run steps succeeded and that md5sum wrote the
-                  # full checksum file. The "Update checksums" workflow accepts only an artifact
-                  # with the markers. A checksum mismatch below still permits the marker, because
-                  # the mismatch is the reason to update the stored checksums.
-                  # The commands are those of the job0 checksum step, with the job folder of the resume run.
-                  set -eo pipefail
-                  reffile=../${{ matrix.testname }}_inputfiles/results_md5_final.txt
-                  if [ -s "$reffile" ]; then cp "$reffile" "$RUNNER_TEMP/ref_md5_final.txt"; fi
-                  # the job folder with the highest start timestep is the one of the resume run
-                  lastjobfolder=$(ls -d job_from_ts* | grep -v ts0000 | tail -n 1)
-                  shopt -s nullglob
-                  for zstfile in *.out.zst "$lastjobfolder"/*.out.zst packets/*.out.zst vpackets/*.out.zst vspecpol/*.out.zst vpkt_grid/*.out.zst speclc_angle_res/*.zst; do
-                      zstdcat "$zstfile" | md5sum | sed "s|  -$|  ${zstfile%.zst}|"
-                  done | tee "$RUNNER_TEMP/new_md5_final.txt"
-                  shopt -u nullglob
-                  cp "$RUNNER_TEMP/new_md5_final.txt" "$reffile"
-                  if [ "${{ steps.run_job0.outcome }}" = "success" ] && [ "${{ steps.run_job1.outcome }}" = "success" ] && [ "${{ steps.run_exspec.outcome }}" = "success" ]; then
-                      touch "$reffile.complete"
-                  else
-                      echo "The step writes no marker. A run step did not succeed (job0: ${{ steps.run_job0.outcome }}, job1: ${{ steps.run_job1.outcome }}, exspec: ${{ steps.run_exspec.outcome }})."
+                  # The marker has the rules of the job0 checksum step, and it needs all three run steps.
+                  checksums_status=0
+                  tests/runtest.sh ${{ matrix.testname }} checksums_final || checksums_status=$?
+                  if [ -f tests/${{ matrix.testname }}_testrun/results_md5_final.txt ]; then
+                      cp tests/${{ matrix.testname }}_testrun/results_md5_final.txt tests/${{ matrix.testname }}_inputfiles/
+                      if [ "${{ steps.inputcheck.outcome }}" = "success" ] && [ "${{ steps.run_job0.outcome }}" = "success" ] && [ "${{ steps.run_job1.outcome }}" = "success" ] && [ "${{ steps.run_exspec.outcome }}" = "success" ]; then
+                          touch tests/${{ matrix.testname }}_inputfiles/results_md5_final.txt.complete
+                      else
+                          echo "The step writes no marker. A step did not succeed (input check: ${{ steps.inputcheck.outcome }}, job0: ${{ steps.run_job0.outcome }}, job1: ${{ steps.run_job1.outcome }}, exspec: ${{ steps.run_exspec.outcome }})."
+                      fi
                   fi
-                  # The comparison uses the stored file of the repository, and not the copy in the model folder.
-                  if [ -s "$RUNNER_TEMP/ref_md5_final.txt" ]; then
-                      diff "$RUNNER_TEMP/ref_md5_final.txt" "$RUNNER_TEMP/new_md5_final.txt"
-                  else
-                      echo "::warning::The repository has no results_md5_final.txt for ${{ matrix.testname }}. The step compares nothing."
-                  fi
-
-            - name: Setup uv
-              uses: astral-sh/setup-uv@v10.2.0
-              if: always() && inputs.testmode != 'ON'
-              id: setup-uv
-              with:
-                enable-cache: "false"
+                  exit "$checksums_status"
 
             - name: Compare the two jobs with a simulation in one job
               if: always() && matrix.testname == 'nebular_1d_3dgrid' && inputs.testmode != 'ON'
@@ -310,6 +285,8 @@ jobs:
                   # stored checksums, so it also finds a defect that the stored checksums of the resumed job hold.
                   # The one job runs to the last timestep of input-resume.txt.
                   set -eo pipefail
+                  # a failed comparison removes the final marker, so updatechecksums.yml does not take this artifact
+                  trap 'rm -f ../${{ matrix.testname }}_inputfiles/results_md5_final.txt.complete' EXIT
                   finish=$(awk 'NR == 3 {print $2}' input-resume.txt)
                   sed -E "3s/^([0-9]+) +[0-9]+/\1 ${finish}/" input-newrun.txt > input.txt
                   time mpirun -np 4 --oversubscribe --mca osc ^ucx --mca mpi_yield_when_idle 1 ./sn3d
@@ -323,18 +300,26 @@ jobs:
                       done) > "$RUNNER_TEMP/md5_${folder}.txt"
                   done
                   diff "$RUNNER_TEMP/md5_${{ matrix.testname }}_testrun.txt" "$RUNNER_TEMP/md5_${{ matrix.testname }}_onejob.txt"
-                  # The script combines the files of the ranks of each job on a copy of the job folder. Both jobs write
-                  # the timestep of the restart, and artistools keeps the text of the first job for that timestep.
-                  lastjobfolder=$(cd ../${{ matrix.testname }}_testrun && ls -d job_from_ts* | grep -v ts0000 | tail -n 1)
+                  # Both jobs write the timestep of the restart, and artistools keeps the text of the first job for that
+                  # timestep.
+                  twojobsfolder=../${{ matrix.testname }}_testrun
+                  lastjobfolder=$(cd "$twojobsfolder" && ls -d job_from_ts* | grep -v ts0000 | tail -n 1)
                   restarttimestep=$((10#${lastjobfolder#job_from_ts}))
-                  for jobfolder in job_from_ts0000 "$lastjobfolder"; do
-                      cp -a "../${{ matrix.testname }}_testrun/${jobfolder}" "$RUNNER_TEMP/"
+                  # A cell of the estimators starts with the line "timestep <n> modelgridindex <mgi>". Each line of the
+                  # nlte and radfield files starts with "<n> <mgi>", after the header line.
+                  for basename in estimators nlte radfield; do
+                      if [ "$basename" = estimators ]; then
+                          later_job_filter='/^timestep /{keep = ($2 > ts)} keep'
+                      else
+                          later_job_filter='NR > 1 && $1 > ts'
+                      fi
+                      (zstdcat "${twojobsfolder}/job_from_ts0000/${basename}_allranks.out.zst"
+                       zstdcat "${twojobsfolder}/${lastjobfolder}/${basename}_allranks.out.zst" | awk -v ts="$restarttimestep" "$later_job_filter") > "$RUNNER_TEMP/${basename}_twojobs.txt"
+                      zstdcat "job_from_ts0000/${basename}_allranks.out.zst" > "$RUNNER_TEMP/${basename}_onejob.txt"
+                      test -s "$RUNNER_TEMP/${basename}_onejob.txt"
+                      cmp "$RUNNER_TEMP/${basename}_twojobs.txt" "$RUNNER_TEMP/${basename}_onejob.txt"
                   done
-                  uv run ../../scripts/combine_estimator_files.py "$RUNNER_TEMP/job_from_ts0000" "$RUNNER_TEMP/${lastjobfolder}"
-                  (zstdcat "$RUNNER_TEMP/job_from_ts0000/estimators_allranks.out.zst"
-                   zstdcat "$RUNNER_TEMP/${lastjobfolder}/estimators_allranks.out.zst" | awk -v ts="$restarttimestep" '/^timestep /{keep = ($2 > ts)} keep') > "$RUNNER_TEMP/estimators_twojobs.txt"
-                  zstdcat job_from_ts0000/estimators_allranks.out.zst > "$RUNNER_TEMP/estimators_onejob.txt"
-                  cmp "$RUNNER_TEMP/estimators_twojobs.txt" "$RUNNER_TEMP/estimators_onejob.txt"
+                  trap - EXIT
 
             - name: Prepare for next steps
               if: always()
@@ -358,10 +343,23 @@ jobs:
                   name: ${{ matrix.testname }}_inputfiles
                   path: tests/${{ matrix.testname }}_inputfiles/results_md5*
 
+            - name: Setup uv
+              uses: astral-sh/setup-uv@v10.4.0
+              if: always() && inputs.testmode != 'ON'
+              id: setup-uv
+              with:
+                enable-cache: "false"
+
             - name: Install artistools
               if: always() && inputs.testmode != 'ON'
               run: |
                   uv tool install artistools@latest
+
+            - name: Show CPU core time
+              if: always() && inputs.testmode != 'ON'
+              working-directory: tests/${{ matrix.testname }}_testrun/
+              run: |
+                  artistools corehours .
 
             - name: Plot light curve
               if: always() && inputs.testmode != 'ON'
@@ -401,6 +399,8 @@ jobs:
               working-directory: tests/
               run: |
                   artistools plotspectra --frompackets -t ${{ startsWith(matrix.testname, 'kilonova_1d_timedepnlte') && '8.5' || '1.5' }} ${{ matrix.testname }}_testrun
+                  # the emission plot reads linelist.out, thus a change of its format fails here
+                  artistools plotspectra --frompackets --showemission -t ${{ startsWith(matrix.testname, 'kilonova_1d_timedepnlte') && '8.5' || '1.5' }} ${{ matrix.testname }}_testrun
 
             - name: Upload plot files
               if: always() && inputs.testmode != 'ON' && inputs.uploadoutputfiles == 'ON'
@@ -436,7 +436,7 @@ jobs:
               id: cache-testatomicdata
               with:
                   path: tests/atomicdata_feconi.tar.xz
-                  key: atomicdata_feconi-${{ hashFiles('tests/setupfuncs.sh') }}
+                  key: atomicdata_feconi-${{ hashFiles('tests/atomic_data_release.txt') }}
 
             - name: Download/extract test data
               working-directory: tests/
@@ -444,14 +444,13 @@ jobs:
                   source ./setup_kilonova_1d.sh
                   # this job has 2 ranks and the checksum jobs have 4, so this keeps the packets of each rank
                   cd kilonova_1d_testrun
-                  sedopt "constexpr std::int64_t NUM_PACKETS.*" "constexpr std::int64_t NUM_PACKETS = 1.6e5;"
-                  rm -f artisoptions.h.bak
+                  setoption NUM_PACKETS '1.6e5'
 
             - name: Compile
               run: |
-                  cp tests/kilonova_1d_testrun/artisoptions.h .
-                  make OPENMP=ON TESTMODE=${{ inputs.testmode }} MAX_NODE_SIZE=2 FASTMATH=OFF -j$(nproc) sn3d exspec
-                  cp sn3d exspec tests/kilonova_1d_testrun/
+                  ln -s tests/kilonova_1d_testrun/artisoptions.h artisoptions.h
+                  make OPENMP=ON TESTMODE=${{ inputs.testmode }} MAX_NODE_SIZE=2 FASTMATH=OFF -j$(nproc) sn3d
+                  cp sn3d tests/kilonova_1d_testrun/
 
             - name: Run test job0 with OpenMP threads
               working-directory: tests/kilonova_1d_testrun/
@@ -487,14 +486,14 @@ jobs:
                   echo "CXX=g++-16" >> $GITHUB_ENV
                   echo "OMPI_CXX=g++-16" >> $GITHUB_ENV
                   sudo apt-get update
-                  sudo apt-get install -y --no-install-recommends g++-16 openmpi-bin libopenmpi-dev libtbb-dev
+                  sudo apt-get install -y --no-install-recommends g++-16 openmpi-bin libopenmpi-dev libtbb-dev libzstd-dev
 
             - name: Cache test atomic data
               uses: actions/cache@v6
               id: cache-testatomicdata
               with:
                   path: tests/atomicdata_feconi.tar.xz
-                  key: atomicdata_feconi-${{ hashFiles('tests/setupfuncs.sh') }}
+                  key: atomicdata_feconi-${{ hashFiles('tests/atomic_data_release.txt') }}
 
             - name: Download/extract test data
               working-directory: tests/
@@ -502,14 +501,13 @@ jobs:
                   source ./setup_kilonova_1d.sh
                   # this job has 2 ranks and the checksum jobs have 4, so this keeps the packets of each rank
                   cd kilonova_1d_testrun
-                  sedopt "constexpr std::int64_t NUM_PACKETS.*" "constexpr std::int64_t NUM_PACKETS = 1.6e5;"
-                  rm -f artisoptions.h.bak
+                  setoption NUM_PACKETS '1.6e5'
 
             - name: Compile
               run: |
-                  cp tests/kilonova_1d_testrun/artisoptions.h .
-                  make STDPAR=ON TESTMODE=${{ inputs.testmode }} MAX_NODE_SIZE=2 FASTMATH=OFF -j$(nproc) sn3d exspec
-                  cp sn3d exspec tests/kilonova_1d_testrun/
+                  ln -s tests/kilonova_1d_testrun/artisoptions.h artisoptions.h
+                  make STDPAR=ON TESTMODE=${{ inputs.testmode }} MAX_NODE_SIZE=2 FASTMATH=OFF -j$(nproc) sn3d
+                  cp sn3d tests/kilonova_1d_testrun/
 
             - name: Run test job0 with stdpar threads
               working-directory: tests/kilonova_1d_testrun/

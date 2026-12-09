@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <optional>
 
 #include "constants.h"
 #include "rpkt.h"
@@ -19,18 +20,18 @@ DEVICE_FUNC void update_estimators(ptrdiff_t nonemptymgi, double distance_e_cmf,
 DEVICE_FUNC void update_lineestimator(int nonemptymgi, int lineindex, double increment);
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto radfield(double nu, int nonemptymgi) -> double;
 // Fit the radiation field of one cell: the full-spectrum dilute blackbody (W, T_R), and with
-// MULTIBIN_RADFIELD_MODEL_ON one (W, T_R) per bin. T_R of a bin comes from the ratio nuJ/J, then W from J. The top
-// superbin uses T_e.
-// Shingles et al. (2020), MNRAS, 492, 2029-2043, Section 2.2.2, doi:10.1093/mnras/stz3412.
+// MULTIBIN_RADFIELD_FIRST_TIMESTEP one (W, T_R) per bin. T_R of a bin comes from the ratio nuJ/J, then W from J. The
+// top superbin uses T_e. Shingles et al. (2020), MNRAS, 492, 2029-2043, Section 2.2.2, doi:10.1093/mnras/stz3412.
 void fit_parameters(int nonemptymgi, int timestep);
-void flush_file();
+void write_timestep_text();
 void set_J_normfactor(int nonemptymgi, double normfactor);
 void invalidate_bin_fits(int nonemptymgi);
 void normalise_J(int nonemptymgi, double estimator_normfactor_over4pi);
 void normalise_nuJ(int nonemptymgi, double estimator_normfactor_over4pi);
 [[nodiscard]] auto get_T_J_from_J(int nonemptymgi) -> float;
 [[nodiscard]] auto get_Jblueindex(int lineindex) -> int;
-[[nodiscard]] auto get_Jb_lu(int nonemptymgi, int jblueindex) -> double;
+// The detailed line estimator of the last timestep, or no value for a cell that was thick and collected none
+[[nodiscard]] auto get_Jb_lu(int nonemptymgi, int jblueindex) -> std::optional<double>;
 void reduce_estimators();
 void do_MPI_Bcast(ptrdiff_t nstart_nonempty, ptrdiff_t ndo_nonempty, int root, int root_node_id);
 void write_restart_data(FILE* gridsave_file);

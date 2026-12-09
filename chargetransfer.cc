@@ -71,8 +71,10 @@ const double LZ_VGRID_DLOG = std::log(LZ_VGRID_MAX_CMS / LZ_VGRID_MIN_CMS) / (LZ
 // the temperature grid of the rate coefficient tables, the same grid as in ratecoeff.cc
 const double T_STEP_LOG = (std::log(MAXTEMP) - std::log(MINTEMP)) / (RATECOEFF_TABLESIZE - 1.);
 
-// nodes of the impact parameter integral and of the thermal average integral
-constexpr int LZ_BNODES = 48;
+// With this node count, the cross section has an error below 1% where sigma v is above RADIATIVE_CT_FLOOR.
+constexpr int LZ_INCIDENCE_ANGLE_NODES_PER_HALF_PI = 24;
+
+// nodes of the thermal average integral
 constexpr int LZ_THERMALNODES = 48;
 
 // keep only the crossing channels inside this radius window [Bohr radii]. Outside the window the
@@ -107,7 +109,7 @@ struct CTReaction {
 
   int ratetable_index{-1};  // >= 0 selects a tabulated Landau-Zener rate coefficient
 
-  // a reverse (endothermic) entry carries the energy release of its exothermic forward reaction [erg]
+  // a reverse entry carries the energy release of its forward reaction [erg], negative if that reaction needs energy
   bool is_reverse{false};
   double delta_e{0.};
 };
@@ -205,38 +207,56 @@ auto sigma_lz_sorted_channels(const std::span<const LZChannel> channels, const d
     return 0.;
   }
   const double v_au = v_cms / V_ATOMIC_CMS;
-  const double bmax_au = channels.front().rx_au;
-  const double db_au = bmax_au / LZ_BNODES;
 
   std::vector<double> p_pass(channels.size());
   std::vector<double> captured(channels.size());
 
+  // The integral has one segment below each crossing radius rx, down to the next radius or to b = 0. The variable of a
+  // segment is the incidence angle of the trajectory on the sphere of radius rx, with b = rx sin(angle). The factor
+  // cos(angle) of b db then cancels the factor 1 / cos(angle) in the transfer probability of a weak channel.
   double integral_au2 = 0.;
-  for (int i = 0; i < LZ_BNODES; i++) {
-    const double b_au = (i + 0.5) * db_au;
-
-    // inbound: a crossing takes the fraction (1 - p) out of the entrance channel
-    double p_entrance = 1.;
-    std::size_t ncrossed = 0;
-    for (; ncrossed < channels.size() && channels[ncrossed].rx_au > b_au; ncrossed++) {
-      const auto& channel = channels[ncrossed];
-      const double t = std::sqrt(1. - ((b_au * b_au) / (channel.rx_au * channel.rx_au)));
-      const double p = std::exp(-channel.w_au / (v_au * t));
-      p_pass[ncrossed] = p;
-      captured[ncrossed] = p_entrance * (1. - p);
-      p_entrance *= p;
+  for (std::size_t outer_channel = 0; outer_channel < channels.size(); outer_channel++) {
+    const double rx_outer_au = channels[outer_channel].rx_au;
+    const double rx_inner_au = (outer_channel + 1 < channels.size()) ? channels[outer_channel + 1].rx_au : 0.;
+    if (rx_inner_au >= rx_outer_au) {
+      // levels with equal energies have equal crossing radii
+      continue;
     }
+    const double incidence_angle_min = std::asin(rx_inner_au / rx_outer_au);
+    const double incidence_angle_range = (PI / 2.) - incidence_angle_min;
+    const int nnodes =
+        static_cast<int>(std::ceil(LZ_INCIDENCE_ANGLE_NODES_PER_HALF_PI * incidence_angle_range / (PI / 2.)));
+    const double incidence_angle_step = incidence_angle_range / nnodes;
 
-    // outbound: the same crossings in reverse order mix the entrance channel with each capture channel
-    for (std::size_t k = 0; k < ncrossed; k++) {
-      const std::size_t j = ncrossed - 1 - k;
-      const double p = p_pass[j];
-      const double p_entrance_new = (p_entrance * p) + (captured[j] * (1. - p));
-      captured[j] = (captured[j] * p) + (p_entrance * (1. - p));
-      p_entrance = p_entrance_new;
+    for (int i = 0; i < nnodes; i++) {
+      const double incidence_angle = incidence_angle_min + ((i + 0.5) * incidence_angle_step);
+      const double b_au = rx_outer_au * std::sin(incidence_angle);
+
+      // inbound: a crossing takes the fraction (1 - p) out of the entrance channel. The crossings after
+      // the entrance channel is almost empty have a negligible effect.
+      double p_entrance = 1.;
+      std::size_t ncrossed = 0;
+      for (; ncrossed < channels.size() && channels[ncrossed].rx_au > b_au && p_entrance > 1e-3; ncrossed++) {
+        const auto& channel = channels[ncrossed];
+        const double t = std::sqrt(1. - ((b_au * b_au) / (channel.rx_au * channel.rx_au)));
+        const double p = std::exp(-channel.w_au / (v_au * t));
+        p_pass[ncrossed] = p;
+        captured[ncrossed] = p_entrance * (1. - p);
+        p_entrance *= p;
+      }
+
+      // outbound: the same crossings in reverse order mix the entrance channel with each capture channel
+      for (std::size_t k = 0; k < ncrossed; k++) {
+        const std::size_t j = ncrossed - 1 - k;
+        const double p = p_pass[j];
+        const double p_entrance_new = (p_entrance * p) + (captured[j] * (1. - p));
+        captured[j] = (captured[j] * p) + (p_entrance * (1. - p));
+        p_entrance = p_entrance_new;
+      }
+
+      integral_au2 += (1. - p_entrance) * rx_outer_au * rx_outer_au * std::sin(incidence_angle) *
+                      std::cos(incidence_angle) * incidence_angle_step;
     }
-
-    integral_au2 += (1. - p_entrance) * b_au * db_au;
   }
 
   return 2. * PI * integral_au2 * A_BOHR_CM * A_BOHR_CM;
@@ -290,7 +310,7 @@ auto eval_reaction_ratecoeff(const CTReaction& r, const int nonemptymgi, const d
                  : chargetransfer::evaluate_ctfit(r.a, r.b, r.c, r.d, r.eexp, r.tmin, r.tmax, T_e);
   if (r.is_reverse) {
     // detailed balance for the per-ion rates: the products of this entry are the reactants of the
-    // exothermic forward reaction, so the partition functions of the products go over those of the
+    // forward reaction, so the partition functions of the products go over those of the
     // reactants, with the Boltzmann factor of the energy release
     const double partner_partfunc_ratio = get_ion_partfunct(nonemptymgi, r.partner_element, r.partner_ion - step) /
                                           get_ion_partfunct(nonemptymgi, r.partner_element, r.partner_ion);
@@ -352,12 +372,8 @@ auto add_reaction(const int element_acc, const int ion_acc, const int element_do
   }
 
   // energy release of the forward reaction: the captured electron binds more strongly on the
-  // acceptor than it did on the donor. An endothermic file entry gets no detailed balance
-  // reverse, because its listed rate is a floor value and the balance would amplify it.
+  // acceptor than it did on the donor. The value is negative for a forward reaction that needs energy.
   const double delta_e = get_ionpot(element_acc, ion_acc - 1) - get_ionpot(element_don, ion_don);
-  if (delta_e <= 0.) {
-    return false;
-  }
 
   CTReaction rev = params;
   rev.is_reverse = true;

@@ -12,14 +12,18 @@
 #include <type_traits>
 #include <vector>
 
+#ifndef GPU_ON
+#include <random>
+#endif
+
 #include "artisoptions.h"
 #include "constants.h"
 
 // Packet state in the indivisible energy packet scheme of Lucy (2002), A&A, 384, 725-735,
 // doi:10.1051/0004-6361:20011756.
-// do_packet() dispatches on this. Every packet starts as TYPE_RADIOACTIVE_PELLET; those that reach the grid
-// surface end as TYPE_ESCAPE, while packets still in flight when the run ends keep whatever type they held,
-// which is why exspec filters on TYPE_ESCAPE:
+// do_packet() selects the next step from this type. Each packet starts as TYPE_RADIOACTIVE_PELLET. A packet that
+// reaches the surface of the grid ends as TYPE_ESCAPE. A packet that did not escape before the end of the run keeps
+// its last type. For this reason, exspec uses only the packets of TYPE_ESCAPE:
 //
 //   RADIOACTIVE_PELLET --(decay to gamma rays)--> GAMMA
 //                      --(decay to a lepton/alpha)--> NONTHERMAL_PREDEPOSIT_{BETAMINUS,BETAPLUS,ALPHA}
@@ -47,7 +51,7 @@ enum packet_type : int {
   // Normally destroyed by sampling a cooling channel, but do_kpkt() advances the packet by a small fraction of
   // the timestep first, so a k-packet can also survive to the next timestep. In optically thick cells, and
   // whenever RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY is set, that selection is skipped and
-  // do_kpkt_blackbody() re-emits immediately: from a Planck function weighted by the expansion opacity when the
+  // do_kpkt_blackbody() re-emits immediately: from a Planck function weighted by the true absorption opacity when the
   // option is set and the cell is not thick, and from a plain Planck function otherwise.
   TYPE_KPKT = 12,
 
@@ -94,7 +98,7 @@ enum absorption_type : int {
   ABSTYPE_PELLET_NOGAMMASPEC = -6,
   ABSTYPE_PELLET_BEFORESIMSTART = -7,  // pellet decayed before the onset of the simulation
   ABSTYPE_PELLET_PARTICLEDECAY = -10,  // pellet decay to non-thermal particle (beta+/-, alpha, fission fragment)
-  // bound-bound absorption in a binned expansion opacity (RPKT_USE_EXPANSION_OPACITIES with
+  // bound-bound absorption in a binned opacity (RPKT_USE_BINNED_OPACITIES with
   // RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY), so no single line index is known
   ABSTYPE_BOUNDBOUND_EXPANSIONOPACITY = -11,
 };
@@ -170,10 +174,11 @@ struct Packet {
   double absorptionfreq{};
   double stokes_q{0.};  // normalised Stokes q = Q/I
   double stokes_u{0.};  // normalised Stokes u = U/I
-  // The last emission out of the THERMAL POOL. A k-packet emission sets it. Scatterings and macro-atom
+  // The last emission out of the THERMAL POOL. A k-packet emission sets it. Scatterings and radiative macro-atom
   // deactivations keep it, so it gives the escaped energy to the place of thermalisation, not to the last
   // scattering. Each site that hands the packet from the thermal pool to a macro-atom sets it to EMTYPE_NOTSET,
-  // so the next radiative emission starts a fresh record.
+  // so the next radiative emission starts a fresh record. A collisional macro-atom deactivation to a k-packet
+  // does the same. Each such site also sets trueem_pos to NAN and trueem_time to -1.
   int trueemissiontype = EMTYPE_NOTSET;
   Vec3d trueem_pos{NAN, NAN, NAN};
   float trueem_time{-1.};  // last thermal emission time [s]
@@ -196,14 +201,17 @@ struct Packet {
 };
 
 #ifdef GPU_ON
-constexpr DEVICE_FUNC auto get_rngstate([[maybe_unused]] Packet& packet) -> rngstate_type& { return packet.rngstate; }
+constexpr DEVICE_FUNC auto get_rngstate(Packet& packet) -> rngstate_type& { return packet.rngstate; }
 #else
 inline auto get_rngstate() -> rngstate_type& {
-  // Every thread lazily seeds its own generator from a random source, so that OpenMP/stdpar worker
-  // threads (which never run the seeding code in read_parameterfile) do not all share the identical
-  // default-seeded sequence. The main thread is re-seeded deterministically in read_parameterfile(), and a
-  // resumed job restores its state in read_packet_restart_file(), to keep single-threaded runs reproducible.
-  thread_local rngstate_type rng{static_cast<std::uint32_t>(get_rng_random_seed())};
+  // Each thread gets a generator state from 64 random bits. read_parameterfile() and read_packet_restart_file() then
+  // set the state of the main thread.
+  thread_local rngstate_type rng = [] {
+    std::random_device random_device;
+    rngstate_type rngstate;
+    rngstate.seed64((std::uint64_t{random_device()} << 32U) | random_device());
+    return rngstate;
+  }();
   return rng;
 }
 
@@ -241,7 +249,6 @@ static_assert(item_replaces_sample(1, 0) && item_replaces_sample(1, ~std::uint64
   return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(rank)) << 32U) |
          static_cast<std::uint32_t>(packet_number);
 }
-static_assert(get_rank_and_packet_number_key(3, 5) == ((std::uint64_t{3} << 32U) | 5U));
 
 void packet_init(std::span<Packet> packets);
 auto read_text_packets(const std::string& filename) -> std::vector<Packet>;

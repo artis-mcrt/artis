@@ -8,9 +8,12 @@ sn3d
 exspec
 unittests
 # duplicates of the build symlinks that a cloud sync makes
-sn3d ?
-exspec ?
-unittests ?
+sn3d [0-9]
+sn3d [0-9][0-9]
+exspec [0-9]
+exspec [0-9][0-9]
+unittests [0-9]
+unittests [0-9][0-9]
 tags
 browse.VC.db
 *.optrpt
@@ -20,11 +23,12 @@ sn3d.dSYM
 .vscode/c_cpp_properties.json
 .DS_Store
 artisoptions.h
+artisoptions_base.h
 build
 compile_commands.json
 *.dSYM/
 .cache
 *.log
-boost*.tar.gz
 pixi.lock
 __pycache__/
+docs/_build/

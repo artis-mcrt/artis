@@ -1,33 +1,83 @@
 # it's recommended that you add the following to your startup script:
-# export MAKEFLAGS="--check-symlink-times --jobs=$(nproc)"
+# export MAKEFLAGS="--jobs=$(nproc)"
 .DEFAULT_GOAL := all
 
-# artisoptions.h is gitignored and must be supplied (normally as a symlink to a preset). Check up front
-# to give one actionable message rather than a compiler error per translation unit. 'make clean' is exempt
-ifneq ($(strip $(filter-out clean,$(if $(MAKECMDGOALS),$(MAKECMDGOALS),all))),)
-  ifeq ($(wildcard artisoptions.h),)
-    $(error artisoptions.h not found. Select a compile-time option preset, e.g. 'ln -s artisoptions_classic.h artisoptions.h'. Symlinking (rather than copying) keeps it in sync when the preset changes. The options are documented in artisoptions_doc.md)
-  endif
-  # without --check-symlink-times ('L' in the first dashless word of MAKEFLAGS), make compares timestamps
-  # through the symlink, so a preset switch via ln -sf may not trigger a rebuild
-  ifneq ($(shell test -L artisoptions.h && echo is_symlink),)
-    ifeq (,$(findstring L,$(filter-out -%,$(firstword $(MAKEFLAGS)))))
-      $(warning artisoptions.h is a symlink, but make was started without --check-symlink-times: switching presets with ln -sf may not trigger a rebuild. Recommended: export MAKEFLAGS="--check-symlink-times --jobs=$$(nproc)")
-    endif
+define HELP_TEXT
+Usage: make [OPTION=value ...] [target ...]
+
+Targets:
+  all                    build sn3d and exspec (the default target)
+  sn3d, exspec           build one program
+  unittests              build the unit tests
+  sn3dwhole              build sn3d with one compiler command for all sources
+  check                  run clang-tidy on all sources
+  compile_commands.json  write the compilation database for the clang tools
+  clean                  remove all build folders and the program symlinks
+  help                   show this text
+
+Options:
+  TESTMODE=ON            add the sanitizers and the extra assertions
+  OPTIMIZE=OFF           compile without optimisation, which is the quickest compile test
+  FASTMATH=OFF           keep the floating-point operations of the source
+  REPRODUCIBLE=ON        use stable sorts and FASTMATH=OFF
+  OPENMP=ON              add OpenMP threads in each MPI rank
+  STDPAR=ON              use the parallel algorithms of the standard library
+  GPU=ON                 compile for a GPU, together with STDPAR=ON or OPENMP=ON. hipcc needs STDPAR=ON
+  GPUARCH=N              with nvc++ and GPU=ON, compile for the compute capability N
+  GCCTOOLCHAIN=path      with nvc++, use the gcc toolchain at that path
+  ZSTD=ON, ZSTD=OFF      stop without libzstd, or build without it. The default uses libzstd if make finds it
+  MAX_NODE_SIZE=N        limit the ranks that share memory to N for each node
+  PGO=GENERATE, PGO=USE  profile-guided optimisation with gcc or clang
+
+docs/makeoptions.md describes each option. artisoptions.h holds the compile-time options of the physics.
+endef
+
+# this target needs no artisoptions.h and no compiler, so the rest of the file is for the other targets
+.PHONY: help
+help:
+	$(info $(HELP_TEXT))
+	@:
+
+ifneq ($(MAKECMDGOALS),help)
+
+# make ignores an unknown variable. Without this check, the incorrect name TESTMOD=ON gives a build without TESTMODE
+MAKE_OPTION_NAMES := TESTMODE OPTIMIZE FASTMATH REPRODUCIBLE OPENMP STDPAR GPU GPUARCH GCCTOOLCHAIN ZSTD MAX_NODE_SIZE PGO
+# a sub-make gets the command-line variables of its parent make, so only the top-level make checks the names.
+# bash-completion sets __BASH_MAKE_COMPLETION__ when it reads the targets.
+ifeq ($(MAKELEVEL),0)
+  COMMAND_LINE_VARIABLES := $(foreach variable,$(.VARIABLES),$(if $(findstring command line,$(origin $(variable))),$(variable)))
+  UNKNOWN_COMMAND_LINE_VARIABLES := $(filter-out $(MAKE_OPTION_NAMES) CXX CXXFLAGS CPPFLAGS LDFLAGS __BASH_MAKE_COMPLETION__,\
+    $(COMMAND_LINE_VARIABLES))
+  ifneq ($(UNKNOWN_COMMAND_LINE_VARIABLES),)
+    $(error make has no option $(UNKNOWN_COMMAND_LINE_VARIABLES). 'make help' lists the options. Use 'export' for a variable of another program, e.g. OMPI_CXX)
   endif
 endif
 
-$(info mpicxx version: $(shell mpicxx --showme:version 2> /dev/null))
+# artisoptions.h is gitignored and must be supplied (normally as a symlink to a preset). Check up front
+# to give one actionable message rather than a compiler error per translation unit. 'make clean' and 'make help'
+# are exempt
+BUILD_GOALS := $(strip $(filter-out clean help,$(if $(MAKECMDGOALS),$(MAKECMDGOALS),all)))
+ifneq ($(BUILD_GOALS),)
+  ifeq ($(wildcard artisoptions.h),)
+    $(error make cannot find artisoptions.h. Symlink a compile-time option preset to artisoptions.h, e.g. 'ln -s artisoptions_classic.h artisoptions.h'. The symlink follows the changes of the preset. artisoptions_doc.md documents the options)
+  endif
+endif
 
 # each option is exactly ON, OFF, or empty. The strip removes the spaces around a value, because the ifeq tests
 # below compare the exact text.
 $(foreach option,TESTMODE REPRODUCIBLE GPU OPENMP STDPAR FASTMATH OPTIMIZE ZSTD,\
   $(eval override $(option) := $(strip $($(option))))\
   $(if $(or $(filter-out ON OFF,$($(option))),$(filter-out 0 1,$(words $($(option))))),\
-    $(error bad value for $(option) option. Should be ON or OFF)))
+    $(error The value '$($(option))' of $(option) is incorrect. Set $(option) to ON or OFF)))
 
 CXX := mpicxx
-COMPILER_VERSION := $(shell $(CXX) --version)
+$(info $(CXX) version: $(shell $(CXX) --showme:version 2> /dev/null))
+COMPILER_VERSION := $(shell $(CXX) --version 2> /dev/null)
+ifneq ($(BUILD_GOALS),)
+  ifeq ($(strip $(COMPILER_VERSION)),)
+    $(error make cannot run '$(CXX) --version'. Install an MPI library that supplies mpicxx, e.g. Open MPI. On a cluster, load the module of the MPI library. The job scripts in scripts/ show the modules of some clusters. With Open MPI, OMPI_CXX must name an installed compiler)
+  endif
+endif
 COMPILER_VERSION_NUMBER := $(shell $(CXX) -dumpfullversion -dumpversion | head -n1)
 $(info $(COMPILER_VERSION))
 CXX_STD := c++26
@@ -53,23 +103,26 @@ else ifneq '' '$(findstring clang,$(COMPILER_VERSION))'
 	ifeq '' '$(findstring Apple,$(COMPILER_VERSION))'
 		# Use lld only when it can link a trivial program. An older lld does not know every target that a
 		# new macOS SDK lists in its TAPI files, and the link then fails with "unknown target".
-		ifeq ($(shell echo 'int main(){}' | mpicxx -fuse-ld=lld -x c++ - -o /dev/null >/dev/null 2>&1 && echo true), true)
+		ifeq ($(shell echo 'int main(){}' | $(CXX) -fuse-ld=lld -x c++ - -o /dev/null >/dev/null 2>&1 && echo true), true)
 			LDFLAGS += -fuse-ld=lld
 		endif
 	endif
 
 define GET_ARCH_CMD
-	mpicxx $(ARCH_FLAGS) -### -c -x c++ /dev/null 2>&1 \
+	$(CXX) $(ARCH_FLAGS) -### -c -x c++ /dev/null 2>&1 \
 	| tr ' ' '\n' \
 	| awk '/-target-cpu/ {getline; gsub(/"/,""); print; exit}'
 endef
 	CPU_ARCH := $(shell $(GET_ARCH_CMD))
 
-else ifneq (,$(or $(findstring g++,$(COMPILER_VERSION)),$(findstring gcc,$(COMPILER_VERSION))))
+# a gcc with the command name c++ can report "c++ (Ubuntu ...)", but it always reports the Free Software Foundation
+else ifneq (,$(or $(findstring g++,$(COMPILER_VERSION)),$(findstring gcc,$(COMPILER_VERSION)),$(findstring Free Software Foundation,$(COMPILER_VERSION))))
 	COMPILER_NAME := gcc
 	MIN_GCC_VERSION := 14
 	ifeq ($(shell expr $(firstword $(subst ., ,$(COMPILER_VERSION_NUMBER))) \< $(MIN_GCC_VERSION)),1)
-$(warning WARNING: Detected GCC version $(COMPILER_VERSION_NUMBER) but minimum supported version is $(MIN_GCC_VERSION))
+		ifneq ($(BUILD_GOALS),)
+$(error gcc $(COMPILER_VERSION_NUMBER) is older than the minimum version $(MIN_GCC_VERSION). Load a newer gcc. With Open MPI, you can also export OMPI_CXX with the name of a newer g++)
+		endif
 	endif
 	CXXFLAGS += -Wno-psabi -Wno-interference-size
 # 	CXXFLAGS += -Wsuggest-attribute=pure -Wsuggest-attribute=const
@@ -77,8 +130,8 @@ $(warning WARNING: Detected GCC version $(COMPILER_VERSION_NUMBER) but minimum s
 
 else ifneq '' '$(findstring nvc++,$(COMPILER_VERSION))'
 	COMPILER_NAME := nvhpc
-	# to use the pixi installed libstdc++
 	CXXFLAGS += -Minfo=accel
+	# to use the pixi installed libstdc++
 # 	CXXFLAGS += --gcc-toolchain=$(PWD)/.pixi/envs/default -Wl,-rpath,$(PWD)/.pixi/envs/default/lib
 
 	ifneq ($(GCCTOOLCHAIN),)
@@ -107,7 +160,8 @@ endif
 $(info detected compiler is $(COMPILER_NAME) $(COMPILER_VERSION_NUMBER))
 $(info detected CPU is $(CPU_ARCH))
 
-# Use a custom build directory for each combination of compiler, CPU architecture, and options to avoid conflicts and ensure that the correct binaries are used
+# Use a custom build directory for each combination of compiler, CPU architecture, make options, and content of
+# artisoptions.h to avoid conflicts and ensure that the correct binaries are used
 BUILD_DIR = build/$(COMPILER_NAME)-$(COMPILER_VERSION_NUMBER)_$(CPU_ARCH)
 
 # -UNDEBUG keeps assert_always() active when the environment CXXFLAGS holds -DNDEBUG
@@ -130,13 +184,21 @@ endif
 # CXXFLAGS += -DUSE_SIMPSON_INTEGRATOR
 
 ifeq ($(GPU),ON)
+	ifeq ($(filter ON,$(STDPAR) $(OPENMP)),)
+    $(error GPU=ON needs STDPAR=ON or OPENMP=ON, because a build without them runs on the CPU)
+	endif
+	ifeq ($(COMPILER_NAME),hipcc)
+		ifneq ($(STDPAR),ON)
+      $(error GPU=ON with hipcc needs STDPAR=ON, because the Makefile gives hipcc no OpenMP flags)
+		endif
+	endif
 	CXXFLAGS += -DGPU_ON -DUSE_SIMPSON_INTEGRATOR -U_GLIBCXX_ASSERTIONS
 	BUILD_DIR := $(BUILD_DIR)_gpu
 endif
 
 ifeq ($(OPENMP),ON)
 	ifeq ($(STDPAR),ON)
-		$(error cannot combine OPENMP and STDPAR)
+    $(error cannot combine OPENMP and STDPAR)
 	endif
 	BUILD_DIR := $(BUILD_DIR)_openmp
 
@@ -222,17 +284,19 @@ ifneq ($(ZSTD),OFF)
 	ifeq ($(ZSTD_LDFLAGS),)
 		ZSTD_LDFLAGS := -lzstd
 	endif
-	ZSTD_PROBE_SRC := $(BUILD_DIR)/zstdprobe.cc
+	# the process ID of make keeps the files of two makes at the same time apart
+	ZSTD_PROBE_SRC := $(BUILD_DIR)/zstdprobe_$(shell echo $$PPID).cc
 $(shell mkdir -p $(BUILD_DIR))
 $(shell printf '\043include <zstd.h>\nint main() { ZSTD_CCtx* cctx = ZSTD_createCCtx(); ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, 3); ZSTD_inBuffer in = {nullptr, 0, 0}; ZSTD_outBuffer out = {nullptr, 0, 0}; return ZSTD_compressStream2(cctx, &out, &in, ZSTD_e_end) == 0; }\n' > $(ZSTD_PROBE_SRC))
 	ZSTD_FOUND := $(shell $(CXX) $(CPPFLAGS) $(ZSTD_CXXFLAGS) $(ZSTD_PROBE_SRC) $(LDFLAGS) $(ZSTD_LDFLAGS) -o $(ZSTD_PROBE_SRC).out > /dev/null 2>&1 && echo true)
+$(shell rm -f $(ZSTD_PROBE_SRC) $(ZSTD_PROBE_SRC).out)
 	ifeq ($(ZSTD_FOUND),true)
 		CXXFLAGS += -DUSE_ZSTD $(ZSTD_CXXFLAGS)
 		LDFLAGS += $(ZSTD_LDFLAGS)
 		BUILD_DIR := $(BUILD_DIR)_zstd
 $(info libzstd found: the programs read .zst input files and write .zst output files)
 	else ifeq ($(ZSTD),ON)
-		$(error ZSTD=ON, but the probe does not find libzstd 1.4.0 or later. Install the development package of zstd, or set PKG_CONFIG_PATH)
+    $(error ZSTD=ON, but the probe does not find libzstd 1.4.0 or later. Install the development package of zstd, or export PKG_CONFIG_PATH)
 	else
 $(info libzstd not found: the programs read and write plain files only. Set ZSTD=OFF to skip the probe)
 	endif
@@ -289,6 +353,11 @@ else
 	endif
 endif
 
+# The checksum of the content of artisoptions.h, which cksum reads through a symlink. The builds of different
+# presets then coexist, and a change of the preset or of an option value compiles all objects in a new folder.
+ARTISOPTIONS_CHECKSUM := $(firstword $(shell cksum artisoptions.h 2> /dev/null))
+BUILD_DIR := $(BUILD_DIR)_options$(ARTISOPTIONS_CHECKSUM)
+
 # profile-guided optimisation (gcc and clang):
 #   1. build with 'make PGO=GENERATE', then run a representative simulation to collect profile data
 #      (written into the build directory)
@@ -331,34 +400,100 @@ endif
 
 .ONESHELL:
 # the shell command and the C++ string literal must not see a quote, a backslash, a dollar, or a backtick
-GIT_STATUS_TEXT := $(subst ",,$(subst \,,$(subst `,,$(subst $$,,$(shell git status --short)))))
+text_without_quotes_and_escapes = $(subst ",,$(subst \,,$(subst `,,$(subst $$,,$(1)))))
 define version_cc
-extern const char* const GIT_VERSION = \"$(shell git describe --dirty --always --tags)\";
-extern const char* const GIT_BRANCH = \"$(shell git symbolic-ref --short HEAD 2>/dev/null || git rev-parse --short HEAD )\";
-extern const char* const GIT_STATUS = \"$(GIT_STATUS_TEXT)\";
+extern const char* const GIT_VERSION = \"$(call text_without_quotes_and_escapes,$(shell git describe --dirty --always --tags))\";
+extern const char* const GIT_BRANCH = \"$(call text_without_quotes_and_escapes,$(shell git symbolic-ref --short HEAD 2>/dev/null || git rev-parse --short HEAD ))\";
+extern const char* const GIT_STATUS = \"$(call text_without_quotes_and_escapes,$(shell git status --short))\";
+extern const char* const ARTISOPTIONS_SYMLINK_TARGET = \"$(call text_without_quotes_and_escapes,$(or $(shell readlink artisoptions.h 2> /dev/null),unknown because artisoptions.h is not a symlink))\";
+extern const char* const COMPILER_VERSION_LINE = \"$(call text_without_quotes_and_escapes,$(shell $(CXX) --version 2> /dev/null | awk 'NF { print; exit }'))\";
+extern const char* const COMPILE_FLAGS = \"$(call text_without_quotes_and_escapes,$(CXXFLAGS))\";
 endef
+
+# the lines of artisoptions.h without the comment lines, the preprocessor lines, the blank lines, and the carriage
+# returns. A raw string literal holds them, so no character needs an escape. With LC_ALL=C, BSD tr and sed accept
+# every byte.
+ARTISOPTIONS_LINES_CMD := LC_ALL=C tr -d '\r' < artisoptions.h | LC_ALL=C sed -e '/^[[:space:]]*\/\//d' -e '/^[[:space:]]*\#/d' -e '/^[[:space:]]*$$/d'
+
+# the lines of the preset that differ from the git commit HEAD, without the diff headers. diff reads the file, because
+# an index flag of git can hide an edit from git diff. A change of only the line ends gives the text none. If git does
+# not track the file, a symlink artisoptions_base.h next to it can name the committed preset of the comparison. The
+# copypreset function of tests/setupfuncs.sh makes this symlink for the options of each test.
+UNCOMMITTED_PRESET_EDITS_CMD := preset=$$(readlink -f artisoptions.h || readlink artisoptions.h || echo artisoptions.h); \
+  preset_shown=$${preset\#"$$(pwd -P)/"}; \
+  preset_without_carriage_returns="$(BUILD_DIR)/preset_without_carriage_returns_$$$$.h"; \
+  committed_name=$$(git -c core.quotePath=false ls-tree --full-name --name-only HEAD -- "$$preset"); \
+  base_link="$$(dirname "$$preset")/artisoptions_base.h"; \
+  if ! git rev-parse --verify --quiet HEAD > /dev/null; then \
+    echo 'unknown, because git cannot read a commit of the source folder'; \
+  elif ! preset_text=$$(LC_ALL=C tr -d '\r' < "$$preset"); then \
+    echo 'unknown, because make cannot read artisoptions.h'; \
+  else \
+    if [ -n "$$committed_name" ] && [ "$$(readlink artisoptions.h | sed 's|^\./||')" != "$$committed_name" ]; then \
+      printf 'the lines compare the committed version of %s\n' "$$committed_name"; \
+    elif [ -z "$$committed_name" ] && [ -L "$$base_link" ] && base_preset=$$(readlink -f "$$base_link") && \
+        [ -f "$$base_preset" ]; then \
+      committed_name=$$(git -c core.quotePath=false ls-tree --full-name --name-only HEAD -- "$$base_preset"); \
+      if [ -n "$$committed_name" ]; then \
+        printf 'git has no committed version of %s, so the lines compare it with its base preset %s\n' \
+          "$$preset_shown" "$$committed_name"; \
+      fi; \
+    fi; \
+    if [ -z "$$committed_name" ] && [ -L "$$base_link" ]; then \
+      printf 'unknown, because git has no committed version of %s or of the target of artisoptions_base.h\n' \
+        "$$preset_shown"; \
+    elif [ -z "$$committed_name" ]; then \
+      printf 'unknown, because git has no committed version of %s\n' "$$preset_shown"; \
+    elif ! committed_text=$$(git cat-file blob "HEAD:$$committed_name"); then \
+      echo 'unknown, because git cannot read the committed version of the preset'; \
+    elif [ "$$preset_text" = "$$committed_text" ]; then \
+      echo none; \
+    else \
+      printf '%s\n' "$$preset_text" > "$$preset_without_carriage_returns"; \
+      edits=$$(printf '%s\n' "$$committed_text" | LC_ALL=C diff -U0 - "$$preset_without_carriage_returns"); \
+      if [ $$? -eq 1 ]; then \
+        printf '%s\n' "$$edits" | LC_ALL=C sed -e 1,2d -e '/^@@/d'; \
+      else \
+        echo 'unknown, because diff cannot compare the preset with its committed version'; \
+      fi; \
+    fi; \
+  fi; \
+  rm -f "$$preset_without_carriage_returns"
+
+$(shell mkdir -p $(BUILD_DIR))
+$(info build directory: $(BUILD_DIR))
 
 # the git metadata changes at almost every git operation. version.h declares the strings and stays
 # the same, and this generated file holds the definitions. Only this small file compiles again,
-# and not sn3d.cc and exspec.cc
-$(shell echo "$(version_cc)" > .version_tmp.cc)
-$(shell test -f version.cc || touch version.cc)
+# and not sn3d.cc and exspec.cc. The file is in the build folder, because it holds the options of that folder.
+VERSION_CC := $(BUILD_DIR)/version.cc
+# the process ID of make keeps the files of two makes at the same time apart
+VERSION_CC_TMP := $(VERSION_CC).$(shell echo $$PPID).tmp
+$(shell { printf '\043include <string_view>\n'; \
+  echo "$(version_cc)"; \
+  printf 'extern const std::string_view ARTISOPTIONS_LINES = R"artisoptions\050\n'; \
+  { $(ARTISOPTIONS_LINES_CMD); } 2> /dev/null; \
+  printf '\051artisoptions";\n'; \
+  printf 'extern const std::string_view UNCOMMITTED_PRESET_EDITS = R"artisoptions\050'; \
+  { $(UNCOMMITTED_PRESET_EDITS_CMD); } 2> /dev/null; \
+  printf '\051artisoptions";\n'; } > $(VERSION_CC_TMP))
 
-ifneq ($(shell cat version.cc),$(shell cat .version_tmp.cc))
-  $(info updating version.cc)
-  $(shell mv .version_tmp.cc version.cc)
+ifneq ($(shell cmp -s $(VERSION_CC) $(VERSION_CC_TMP) || echo differ),)
+  $(info updating $(VERSION_CC))
+  $(shell mv $(VERSION_CC_TMP) $(VERSION_CC))
 else
-  $(shell rm .version_tmp.cc)
+  $(shell rm $(VERSION_CC_TMP))
 endif
 
-# the sources of all three programs. sn3d.cc, exspec.cc, and unittests.cc have main() defined, so
-# they are not here. Add a new source file to this list. A wildcard is not correct here, because
-# make caches the content of the directory and does not find a version.cc that this run made
+# the sources of all three programs, without the generated version.cc. sn3d.cc, exspec.cc, and unittests.cc
+# have main() defined, so they are not here. Add a new source file to this list.
 common_files := \
 	chargetransfer.cc \
 	decay.cc \
 	gammapkt.cc \
 	grid.cc \
+	grid_geometry.cc \
+	grid_modelinput.cc \
 	input.cc \
 	kpkt.cc \
 	ltepop.cc \
@@ -375,28 +510,32 @@ common_files := \
 	thermalbalance.cc \
 	update_grid.cc \
 	update_packets.cc \
-	version.cc \
 	vpkt.cc
 
 sn3d_files = $(common_files) sn3d.cc
-sn3d_objects = $(addprefix $(BUILD_DIR)/,$(sn3d_files:.cc=.o))
+sn3d_objects = $(addprefix $(BUILD_DIR)/,$(sn3d_files:.cc=.o) version.o)
 sn3d_dep = $(sn3d_objects:%.o=%.d)
 
 exspec_files = $(common_files) exspec.cc
-exspec_objects = $(addprefix $(BUILD_DIR)/,$(exspec_files:.cc=.o))
+exspec_objects = $(addprefix $(BUILD_DIR)/,$(exspec_files:.cc=.o) version.o)
 exspec_dep = $(exspec_objects:%.o=%.d)
 
 unittests_files = $(common_files) unittests.cc
-unittests_objects = $(addprefix $(BUILD_DIR)/,$(unittests_files:.cc=.o))
+unittests_objects = $(addprefix $(BUILD_DIR)/,$(unittests_files:.cc=.o) version.o)
 unittests_dep = $(unittests_objects:%.o=%.d)
-
-$(shell mkdir -p $(BUILD_DIR))
-$(info build directory: $(BUILD_DIR))
 
 all: sn3d exspec
 
-# artisoptions.h is explicit so the most consequential header dependency does not rely on .d generation
-$(BUILD_DIR)/%.o: %.cc artisoptions.h Makefile
+# The name of the build folder holds the checksum of artisoptions.h, so an object needs no comparison with the
+# timestamp of that file. The sed command removes the file from the prerequisites that the compiler wrote.
+# An object from a different content of artisoptions.h must not stay in this folder, so the recipe compares the
+# checksum again after the compile.
+$(BUILD_DIR)/%.o: %.cc Makefile
+	$(CXX) $(CXXFLAGS) -c $< -o $@ || exit 1
+	@set -- $$(cksum artisoptions.h); [ "$$1" = "$(ARTISOPTIONS_CHECKSUM)" ] || { rm -f $@; echo "error: artisoptions.h changed during the build. Run make again" >&2; exit 1; }
+	if [ -f $(@:.o=.d) ]; then sed -i.bak -e 's| artisoptions\.h | |' -e 's| artisoptions\.h$$||' $(@:.o=.d) && rm -f $(@:.o=.d).bak; fi
+
+$(BUILD_DIR)/version.o: $(VERSION_CC) Makefile
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 # runs the same check as CI, over sn3d, exspec, and unittests
@@ -443,9 +582,8 @@ $(BUILD_DIR)/sn3d: $(sn3d_objects)
 sn3d: $(BUILD_DIR)/sn3d compile_commands.json
 	rm -f sn3d && ln -s $(BUILD_DIR)/sn3d sn3d
 
-$(BUILD_DIR)/sn3dwhole: $(sn3d_files) $(wildcard *.h) Makefile
-	$(CXX) $(CXXFLAGS) $(sn3d_files) $(LDFLAGS) -o $(BUILD_DIR)/sn3dwhole
--include $(sn3d_dep)
+$(BUILD_DIR)/sn3dwhole: $(sn3d_files) $(VERSION_CC) $(wildcard $(filter %.h,$(wildcard *.h))) Makefile
+	$(CXX) $(CXXFLAGS) $(sn3d_files) $(VERSION_CC) $(LDFLAGS) -o $(BUILD_DIR)/sn3dwhole
 
 sn3dwhole: $(BUILD_DIR)/sn3dwhole compile_commands.json
 	rm -f sn3d && ln -s $(BUILD_DIR)/sn3dwhole sn3d
@@ -467,4 +605,6 @@ unittests: $(BUILD_DIR)/unittests compile_commands.json
 .PHONY: clean sn3d sn3dwhole exspec unittests check
 
 clean:
-	rm -rf sn3d exspec unittests build *.o *.d
+	rm -rf sn3d exspec unittests build
+
+endif

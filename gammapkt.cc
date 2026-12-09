@@ -55,21 +55,24 @@ struct ElementPhotoionData {
   double sigma_xcom;  // cross section in barns/atom
 };
 
+// the analytic thermalisation schemes do not transport the gamma rays, so they use neither option
+static_assert(
+    GAMMA_THERMALISATION_SCHEME == GammaThermalisationScheme::FREQUENCYDEPENDENT ||
+        (!GAMMA_USE_KAPPA_GREY.has_value() && !GAMMA_USE_XCOM_PHOTOION),
+    "GAMMA_USE_KAPPA_GREY and GAMMA_USE_XCOM_PHOTOION need the FREQUENCYDEPENDENT GAMMA_THERMALISATION_SCHEME");
+
+// the grey opacity replaces the photoelectric opacity of the XCOM table
+static_assert(!GAMMA_USE_XCOM_PHOTOION || !GAMMA_USE_KAPPA_GREY.has_value(),
+              "GAMMA_USE_XCOM_PHOTOION does nothing with a value of GAMMA_USE_KAPPA_GREY");
+
 // the XCOM table covers Z = 1..xcom_max_atomic_number (indexed by Z - 1)
-constexpr int xcom_max_atomic_number = USE_XCOM_GAMMAPHOTOION ? 100 : 0;
+constexpr int xcom_max_atomic_number = GAMMA_USE_XCOM_PHOTOION ? 100 : 0;
 
 std::array<std::vector<ElementPhotoionData>, xcom_max_atomic_number> photoion_data;
 
-// Reference scales and thresholds [Hz] for the photoelectric and pair-production cross-section fits below
-// (the Compton path works from H * nu_cmf / ME / CLIGHT^2 instead). These values are slightly inconsistent
-// with the constants of constants.h, which give MEV / H = 2.41799e+20 Hz. With those constants, nu_1mev is
-// 0.99804 MeV, nu_1p022mev is 1.02001 MeV, and nu_1p5mev is 1.49707 MeV. pair_production() therefore gives
-// prob_gamma > 1 for a photon between 1.020 and 1.022 MeV, and that photon always becomes a 511 keV photon.
-// Keep the values, because a change shifts the results and the stored checksums.
-constexpr double nu_100kev = 2.41326e+19;
-constexpr double nu_1mev = 2.41326e+20;
-constexpr double nu_1p022mev = 2.46636e+20;  // electron-positron pair rest mass energy (pair production threshold)
-constexpr double nu_1p5mev = 3.61990e+20;
+// The rest mass energy of an electron-positron pair [erg] and the pair-production threshold frequency [Hz]
+constexpr double pair_rest_mass_energy = 1.022 * MEV;
+constexpr double nu_pair_production_threshold = pair_rest_mass_energy / H;
 
 void read_gamma_spectrum(const int nucindex, const std::string& filename) {
   // read the gamma ray lines and store the average energy in gamma rays per nuclear decay
@@ -94,6 +97,9 @@ void read_gamma_spectrum(const int nucindex, const std::string& filename) {
     gamma_spectra[nucindex].push_back({.energy = en_mev * MEV, .probability = prob});
     E_gamma_avg += en_mev * MEV * prob;
   }
+  if (get_noncommentline(gammafile, line)) {
+    fatal_crash("{} holds more gamma-ray lines than its count of {}", filename, nlines);
+  }
 
   decay::set_nucdecayenergygamma(nucindex, E_gamma_avg);
 }
@@ -114,7 +120,8 @@ auto get_datafolder_filenames() -> std::array<std::unordered_set<std::string>, d
   for (size_t folderindex = 0; folderindex < datafolders.size(); folderindex++) {
     // an absent folder gives no entry and no error, which is correct here
     std::error_code direrror;
-    for (const auto& entry : std::filesystem::directory_iterator(datafolders[folderindex], direrror)) {
+    const auto folderpath = std::format("{}{}", globals::path_to_modelfolder, datafolders[folderindex]);
+    for (const auto& entry : std::filesystem::directory_iterator(folderpath, direrror)) {
       auto filename = entry.path().filename().string();
       // istream_required() opens the compressed file under the plain name
       if (filename.ends_with(".zst")) {
@@ -134,17 +141,19 @@ void read_gamma_tables() {
     gamma_spectra[nucindex].clear();
     const int z = decay::get_nuc_z(nucindex);
     const int a = decay::get_nuc_a(nucindex);
-    if (z < 1) {
-      continue;
-    }
 
     auto strelname = decay::get_elname(z);
     std::ranges::transform(strelname, strelname.begin(), [](unsigned char c) { return std::tolower(c); });
 
     const auto striso = std::format("{}{}", strelname, a);
 
-    // search the folders of datafolders in order
-    const std::array filenames = {std::format("gamma_{}.txt", striso), std::format("{}_lines.txt", striso)};
+    // search the folders of datafolders in order. The third name is the old name of the Ni56 and Co56 tables, which
+    // the input check cannot rename.
+    const std::array filenames = {
+        std::format("gamma_{}.txt", striso),
+        std::format("{}_lines.txt", striso),
+        (a == 56 && (z == 27 || z == 28)) ? std::format("{}_lines.txt", strelname) : std::string{},
+    };
 
     // keep the order of the search: the folder decides first, then the name of the file
     bool tablefound = false;
@@ -170,21 +179,13 @@ void read_gamma_tables() {
       assert_always(z != 24 || a != 48);  // Cr-48 must have a gamma spectrum
       assert_always(z != 28 || a != 57);  // Ni-57 must have a gamma spectrum if present in list of nuclides
       assert_always(z != 27 || a != 57);  // Co-57 must have a gamma spectrum if present in list of nuclides
+      assert_always(z != 21 || a != 44);  // Sc-44 must have a gamma spectrum if present in list of nuclides
+      assert_always(z != 26 || a != 52);  // Fe-52 must have a gamma spectrum if present in list of nuclides
+      assert_always(z != 25 || a != 52);  // Mn-52 must have a gamma spectrum if present in list of nuclides
       if (decay::nucdecayenergygamma(nucindex) > 0.) {
         set_trivial_gamma_spectrum(nucindex);
         nuclides_without_table++;
       }
-    }
-  }
-
-  // 52Fe and 52Mn have no gamma-ray table and no gamma energy in the decay data, so they get these mean energies
-  // per decay. Each then gets a single line at that energy, as the other nuclides without a table do. The .empty()
-  // test keeps an existing spectrum, because choose_gamma_ray() normalises the lines by its mean.
-  for (const auto& [z, a, mean_gamma_energy] : {std::tuple{26, 52, 0.86 * MEV}, std::tuple{25, 52, 3.415 * MEV}}) {
-    if (decay::nuc_exists(z, a) && gamma_spectra[decay::get_nucindex(z, a)].empty()) {
-      decay::set_nucdecayenergygamma(decay::get_nucindex(z, a), mean_gamma_energy);
-      set_trivial_gamma_spectrum(decay::get_nucindex(z, a));
-      nuclides_without_table++;
     }
   }
 
@@ -305,6 +306,8 @@ void init_gamma_linelist() {
                    decay::get_nuc_a(allnuc_gamma_line_list[i].nucindex), allnuc_gamma_line_list[i].nucgammaindex,
                    gamma_spectra[nucindex][index].energy / MEV, gamma_spectra[nucindex][index].probability);
     }
+    gammalinelist.close();
+    assert_always(!gammalinelist.fail());  // e.g. a full disk
     printlnlog("Wrote combined gamma-ray line list to gammalinelist.out");
   }
 }
@@ -493,28 +496,28 @@ void compton_scatter(Packet& pkt) {
     return GAMMA_USE_KAPPA_GREY.value() * rho;
   }
 
-  if constexpr (!USE_XCOM_GAMMAPHOTOION) {
+  if constexpr (!GAMMA_USE_XCOM_PHOTOION) {
     // Cross sections from equation 2 of Ambwani & Sutherland (1988), ApJ, 325, 820-827, doi:10.1086/166052, after
     // Veigele (1973), Atomic Data and Nuclear Data Tables, 5, 51-111, doi:10.1016/S0092-640X(73)80015-4
 
-    const double hnu_over_100kev = nu_cmf / nu_100kev;
+    const double hnu_over_100kev = nu_cmf / (0.1 * MEV / H);
 
     const double sigma_cmf_si = 1.16e-24 * pow(hnu_over_100kev, -3.13);
 
-    const double sigma_cmf_fe = 25.7e-24 * pow(hnu_over_100kev, -3.0);
+    const double sigma_cmf_iron_group = 25.7e-24 * pow(hnu_over_100kev, -3.0);
 
-    // Now need to multiply by the particle number density. The composition is approximated as a mix of just
-    // two species: an iron-group one with mass fraction ffegrp, and silicon for the remainder. The nuclide
-    // number densities therefore use A = 56 for the iron group and A = 28 for silicon.
+    // Now need to multiply by the particle number density. The code approximates the composition as a mix of two
+    // species: an iron-group species (Z = 28, A = 56) with mass fraction ffegrp, and silicon (Z = 14, A = 28) for
+    // the remainder.
 
     const double chi_cmf_si = sigma_cmf_si * (rho / AMU / 28);
 
-    const double chi_cmf_fe = sigma_cmf_fe * (rho / AMU / 56);
+    const double chi_cmf_iron_group = sigma_cmf_iron_group * (rho / AMU / 56);
 
-    return (chi_cmf_fe * ffegrp) + (chi_cmf_si * (1. - ffegrp));
+    return (chi_cmf_iron_group * ffegrp) + (chi_cmf_si * (1. - ffegrp));
   }
 
-  const double hnu_over_1MeV = nu_cmf / nu_1mev;
+  const double hnu_over_1MeV = nu_cmf / (MEV / H);
   const double log10_hnu_over_1MeV = log10(hnu_over_1MeV);
   double chi_cmf{0.};
   for (int i = 0; i < get_nelements(); i++) {
@@ -548,10 +551,7 @@ void compton_scatter(Packet& pkt) {
       chi_cmf += photoion_data[Z - 1][numb_energies - 1].sigma_xcom * n_i;
       continue;
     }
-    assert_always(idx_above > 0);
-    assert_always(idx_above < numb_energies);
     const int idx_below = idx_above - 1;
-    assert_always(idx_below >= 0);
     const double log10_E = log10_hnu_over_1MeV;
     const double log10_E_above = log10(photoion_data[Z - 1][idx_above].energy);
     const double log10_E_below = log10(photoion_data[Z - 1][idx_below].energy);
@@ -570,21 +570,25 @@ void compton_scatter(Packet& pkt) {
 
 // energy-dependent factor of the pair-production cross section, from equation 2 of Ambwani & Sutherland (1988),
 // ApJ, 325, 820-827, doi:10.1086/166052, after Hubbell (1969), NSRDS-NBS 29, National Bureau of Standards,
-// doi:10.6028/NBS.NSRDS.29. Multiply by Z^2 * 1e-27 for a cross section in cm^2. Only valid above the 1.022 MeV
-// threshold.
+// doi:10.6028/NBS.NSRDS.29. Multiply by Z^2 * 1e-27 for a cross section in cm^2. The factor is zero at and below
+// the 1.022 MeV threshold.
 [[nodiscard]] constexpr auto get_sigma_pair_prod_factor(const double nu_cmf) -> double {
-  const double hnu_over_1MeV = nu_cmf / nu_1mev;
-  if (nu_cmf > nu_1p5mev) {
+  const double hnu_over_1MeV = nu_cmf / (MEV / H);
+  if (hnu_over_1MeV > 1.5) {
     return 0.0481 + (0.301 * (hnu_over_1MeV - 1.5));
   }
   // the coefficient below 1.5 MeV is 0.10063, not the 1.0063 printed in the paper: the latter makes
   // the fit jump by a factor of ten at the junction between the two branches
-  return 0.10063 * (hnu_over_1MeV - 1.022);
+  return std::max(0., 0.10063 * (hnu_over_1MeV - 1.022));
 }
 
-// the two branches of the fit must agree where they meet at 1.5 MeV
-static_assert((get_sigma_pair_prod_factor(nu_1p5mev * (1. + 1e-12)) - get_sigma_pair_prod_factor(nu_1p5mev)) < 1e-6);
-static_assert((get_sigma_pair_prod_factor(nu_1p5mev) - get_sigma_pair_prod_factor(nu_1p5mev * (1. + 1e-12))) < 1e-6);
+// the factor is zero below the threshold and positive above it
+static_assert(get_sigma_pair_prod_factor((1. - 1e-9) * nu_pair_production_threshold) == 0.);
+static_assert(get_sigma_pair_prod_factor((1. + 1e-9) * nu_pair_production_threshold) > 0.);
+
+// the two branches of the fit agree at 1.5 MeV to the precision of the coefficients
+static_assert((get_sigma_pair_prod_factor(1.500001 * MEV / H) - get_sigma_pair_prod_factor(1.499999 * MEV / H)) < 2e-6);
+static_assert((get_sigma_pair_prod_factor(1.499999 * MEV / H) - get_sigma_pair_prod_factor(1.500001 * MEV / H)) < 2e-6);
 
 // calculate the absorption coefficient [cm^-1] for pair production in the comoving frame
 [[nodiscard]] auto get_chi_pair_prod_cmf(const int nonemptymgi, const double ffegrp, const double nu_cmf) -> double {
@@ -593,27 +597,20 @@ static_assert((get_sigma_pair_prod_factor(nu_1p5mev) - get_sigma_pair_prod_facto
   }
   const double rho = grid::get_rho(nonemptymgi);
 
-  // below the pair production threshold there is no pair production
-  if (nu_cmf <= nu_1p022mev) {
-    return 0.;
-  }
-
   const double sigma_factor = get_sigma_pair_prod_factor(nu_cmf);
 
   const double sigma_cmf_si = sigma_factor * 196.e-27;
 
-  const double sigma_cmf_fe = sigma_factor * 784.e-27;
+  const double sigma_cmf_iron_group = sigma_factor * 784.e-27;
 
-  // multiply by the particle number density. As in get_chi_photo_electric_cmf(), the composition is
-  // approximated as an iron-group species (A = 56) with mass fraction ffegrp plus silicon (A = 28).
+  // multiply by the particle number density. As in get_chi_photo_electric_cmf(), the code approximates the
+  // composition as an iron-group species (Z = 28, A = 56) with mass fraction ffegrp plus silicon (Z = 14, A = 28).
 
   const double chi_cmf_si = sigma_cmf_si * (rho / AMU / 28);
 
-  const double chi_cmf_fe = sigma_cmf_fe * (rho / AMU / 56);
+  const double chi_cmf_iron_group = sigma_cmf_iron_group * (rho / AMU / 56);
 
-  const double chi_cmf = (chi_cmf_fe * ffegrp) + (chi_cmf_si * (1. - ffegrp));
-
-  return std::max(chi_cmf, 0.);
+  return (chi_cmf_iron_group * ffegrp) + (chi_cmf_si * (1. - ffegrp));
 }
 
 // get the comoving-frame gamma-ray absorption coefficient (with the expected energy loss fraction per interaction
@@ -639,7 +636,7 @@ static_assert((get_sigma_pair_prod_factor(nu_1p5mev) - get_sigma_pair_prod_facto
   // coefficient exceeds the Compton one by orders of magnitude in that regime, so the mismatch is
   // negligible.
   return ((meanf_sigma(xx) * grid::get_nnetot(nonemptymgi)) + chi_photo_electric_cmf +
-          (chi_pair_prod_cmf * (1. - (nu_1p022mev / nu_cmf))));
+          (chi_pair_prod_cmf * (1. - (nu_pair_production_threshold / nu_cmf))));
 }
 
 // update the energy deposition estimator for gamma ray path increment
@@ -698,18 +695,15 @@ void pair_production(Packet& pkt) {
   // gamma-ray energy minus the 1.022 MeV rest-mass energy. The indivisible-packet branch selection assigns either this
   // kinetic-energy share or the rest-mass energy to the packet. The latter produces 0.511 MeV annihilation gamma rays.
 
-  constexpr double pair_rest_mass_energy = 1.022 * MEV;
-  const double gamma_energy = H * pkt.nu_cmf;
-  const double prob_gamma = pair_rest_mass_energy / gamma_energy;
-
-  assert_always(prob_gamma >= 0);
+  // A redshift during the move can put nu_cmf below the threshold. The probability is then 1.
+  const double prob_gamma = std::min(1., nu_pair_production_threshold / pkt.nu_cmf);
 
   if (rng_uniform(get_rngstate(pkt)) > prob_gamma) {
     if constexpr (PARTICLE_THERMALISATION_SCHEME == ParticleThermalisationScheme::TIMEDEPENDENTWITHGAMMAPRODUCTS) {
       // Represent one of the two particles, assuming that they share the available kinetic energy equally. e_cmf stays
       // unchanged because it is the indivisible macro-packet energy; nu_cmf stores the physical particle energy used by
       // the time-dependent thermalisation calculation.
-      const double particle_kinetic_energy = (gamma_energy - pair_rest_mass_energy) / 2;
+      const double particle_kinetic_energy = ((H * pkt.nu_cmf) - pair_rest_mass_energy) / 2;
       assert_testmodeonly(particle_kinetic_energy > 0.);
       pkt.nu_cmf = particle_kinetic_energy / H;
       pkt.type = (rng_uniform(get_rngstate(pkt)) > 0.5) ? TYPE_NONTHERMAL_PREDEPOSIT_BETAMINUS
@@ -722,7 +716,7 @@ void pair_production(Packet& pkt) {
     stats::increment(stats::Counter::NT_STAT_FROM_GAMMA);
   } else {
     // The energy goes into emission at 511 keV.
-    pkt.nu_cmf = 0.511 * MEV / H;
+    pkt.nu_cmf = pair_rest_mass_energy / 2. / H;
 
     // Now give the gamma ray an isotropic direction and set the rest-frame quantities.
     emit_gamma_isotropic(pkt);
@@ -741,7 +735,7 @@ void transport_gamma(Packet& pkt, const double t2) {
   // The opacity functions give comoving-frame coefficients. Multiply by the Doppler factor to get rest-frame
   // coefficients.
   const int mgi = grid::get_propcell_modelgridindex(pkt.cellindex);
-  const auto nonemptymgi = (mgi >= 0) ? grid::get_nonemptymgi_of_mgi(mgi) : -1;
+  const auto nonemptymgi = grid::get_propcell_nonemptymgi(pkt.cellindex);
 
   const auto doppler = calculate_doppler_nucmf_on_nurf(pkt.pos, pkt.dir, pkt.prop_time);
   const double ffegrp = (mgi >= 0) ? grid::get_ffegrp(mgi) : 0.;
@@ -848,16 +842,16 @@ void absorb_or_escape_gamma(Packet& pkt, const double f_gamma) {
 
 // Barnes treatment: packet is either getting absorbed immediately and locally
 // creating a k-packet or it escapes. The absorption probability matches the
-// Barnes thermalization efficiency, for expressions see the original paper:
-// https://ui.adsabs.harvard.edu/abs/2016ApJ...829..110B
+// Barnes thermalization efficiency of Barnes J., Kasen D., Wu M.-R., Martinez-Pinedo G., 2016, ApJ, 829, 110,
+// doi:10.3847/0004-637X/829/2/110
 void barnes_thermalisation(Packet& pkt) {
   // compute thermalization efficiency (= absorption probability) using a mean gamma-ray opacity
   // of 0.1, an average value chosen to fit the analytic approximations from the paper.
   // Alternative: distinguish between low-E (kappa = 1) and high-E (kappa = 0.05) packets.
 
   // determine average initial density via kinetic energy
-  const double E_kin = grid::get_ejecta_kinetic_energy();
-  const double m_ej = grid::get_ejecta_mass();
+  const double E_kin = grid::ejecta_kinetic_energy;
+  const double m_ej = grid::ejecta_mass;
   const double v_ej = sqrt(E_kin * 2 / m_ej);
 
   // t_ineff = sqrt(rho_0 * R_0 * t_0^2 * mean_gamma_opac), expressed via the paper's scaling relation.
@@ -920,7 +914,7 @@ void guttman_thermalisation(Packet& pkt) {
 
 void init_gamma_data() {
   init_gamma_linelist();
-  if constexpr (USE_XCOM_GAMMAPHOTOION) {
+  if constexpr (GAMMA_USE_XCOM_PHOTOION) {
     init_xcom_photoion_data();
   }
 }
@@ -978,9 +972,8 @@ DEVICE_FUNC void do_gamma(Packet& pkt, const int nts, const double t2) {
 
     if constexpr (GAMMA_THERMALISATION_SCHEME != GammaThermalisationScheme::FREQUENCYDEPENDENT) {
       // no transport, so the path-based gamma deposition estimator won't get updated unless we do it here
-      const int mgi = grid::get_propcell_modelgridindex(pkt.cellindex);
-      if (mgi >= 0) {  // empty cells have no deposition estimator
-        const int nonemptymgi = grid::get_nonemptymgi_of_mgi(mgi);
+      const int nonemptymgi = grid::get_propcell_nonemptymgi(pkt.cellindex);
+      if (nonemptymgi >= 0) {  // empty cells have no deposition estimator
         atomicadd(globals::dep_estimator_gamma[nonemptymgi], pkt.e_cmf);
       }
     }

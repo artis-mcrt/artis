@@ -12,9 +12,7 @@
 #include <cstdlib>
 #include <limits>
 #include <optional>
-#ifdef GPU_ON
 #include <ranges>
-#endif
 #include <span>
 #include <tuple>
 #include <vector>
@@ -73,8 +71,8 @@ void do_nonthermal_predeposit(Packet& pkt, const int nts, const double ts_end) {
     // absorption happens
     pkt.type = deposit_type;
   } else if constexpr (PARTICLE_THERMALISATION_SCHEME == ParticleThermalisationScheme::BARNES) {
-    const double E_kin = grid::get_ejecta_kinetic_energy();
-    const double m_ej = grid::get_ejecta_mass();
+    const double E_kin = grid::ejecta_kinetic_energy;
+    const double m_ej = grid::ejecta_mass;
     const double v_ej = std::sqrt(E_kin * 2 / m_ej);
 
     const double prefactor = (pkt.type == TYPE_NONTHERMAL_PREDEPOSIT_ALPHA) ? 7.74 : 7.4;
@@ -270,11 +268,8 @@ void update_pellet(Packet& pkt, const int nts, const double t2) {
     stats::increment(stats::Counter::K_STAT_FROM_EARLIERDECAY);
 
     pkt.prop_time = globals::tmin;
-  } else if constexpr (TESTMODE) {
-    printlnlog("[error] Something wrong with decaying pellets. tdecay {:g} ts {:g} (ts + tw) {:g}", tdecay, ts, t2);
-    assert_testmodeonly(false);
   } else {
-    __builtin_unreachable();
+    fatal_crash("a pellet at the time {:g} has the earlier decay time {:g}", ts, tdecay);
   }
 }
 
@@ -331,12 +326,7 @@ void do_packet(Packet& pkt, const double t2, const int nts, ContinuumOpacity& ch
     }
 
     default: {
-      if constexpr (TESTMODE) {
-        printlnlog("[error] Unknown packet type {}", static_cast<int>(pkt.type));
-        assert_testmodeonly(false);
-      } else {
-        __builtin_unreachable();
-      }
+      fatal_crash("Unknown packet type {}", static_cast<int>(pkt.type));
     }
   }
 }
@@ -368,11 +358,10 @@ auto get_packet_cellcachegroupid(const Packet& pkt) -> std::optional<int> {
   if (std::ranges::find(nocache_packettypes, pkt.type) != nocache_packettypes.end()) {
     return std::nullopt;  // these types do not use the cell cache
   }
-  const auto mgi = grid::get_propcell_modelgridindex(pkt.cellindex);
-  if (mgi < 0) {
+  const auto nonemptymgi = grid::get_propcell_nonemptymgi(pkt.cellindex);
+  if (nonemptymgi < 0) {
     return std::nullopt;  // for empty cell, no cell cache required
   }
-  const auto nonemptymgi = grid::get_nonemptymgi_of_mgi(mgi);
   if (grid::thick_allcells[nonemptymgi] == grid::CellThickness::THICK) {
     return std::nullopt;  // for thick cell, no cell cache required
   }
@@ -406,16 +395,16 @@ auto compare_packet_order(const Packet& p1, const Packet& p2, const double ts_en
   }
 
   // all packets in empty or thick cells can be grouped together since they don't use the cell cache
-  const int cellcachenonemptymgi1 = get_packet_cellcachegroupid(p1).value_or(-1);
-  const int cellcachenonemptymgi2 = get_packet_cellcachegroupid(p2).value_or(-1);
-  const auto rho1 = cellcachenonemptymgi1 >= 0 ? grid::get_rho(cellcachenonemptymgi1) : 0.0;
-  const auto rho2 = cellcachenonemptymgi2 >= 0 ? grid::get_rho(cellcachenonemptymgi2) : 0.0;
+  const int cellcache_groupid1 = get_packet_cellcachegroupid(p1).value_or(-1);
+  const int cellcache_groupid2 = get_packet_cellcachegroupid(p2).value_or(-1);
+  const auto rho1 = cellcache_groupid1 >= 0 ? grid::get_rho(cellcache_groupid1) : 0.0;
+  const auto rho2 = cellcache_groupid2 >= 0 ? grid::get_rho(cellcache_groupid2) : 0.0;
 
   // rho1 and rho2 are swapped here so that higher density cells are first (descending order of density)
   // nu_cmf 1 and 2 are also swapped so that higher energy packets are first (descending order of nu_cmf)
   // other fields are ascending order
-  return std::tie(rho2, cellcachenonemptymgi1, p1.type, p2.nu_cmf) <
-         std::tie(rho1, cellcachenonemptymgi2, p2.type, p1.nu_cmf);
+  return std::tie(rho2, cellcache_groupid1, p1.type, p2.nu_cmf) <
+         std::tie(rho1, cellcache_groupid2, p2.type, p1.nu_cmf);
 }
 
 // fill the cellcache with values for the current cell

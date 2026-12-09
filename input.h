@@ -12,6 +12,7 @@
 #include <istream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -29,12 +30,12 @@ void read_parameterfile(std::span<Packet> packets);
 void update_parameterfile(int nts);
 void setup_timesteps();
 
-// calculate the timestep grid: ntimesteps entries with start, mid, and width set, plus a zero-width
-// entry holding the end time. tmin and tmax are in seconds; the fixed width and transition time of the
-// hybrid methods are in days
+// calculate the timestep grid: ntimesteps entries with start, mid, and width set, and a zero-width entry that
+// holds the end time. tmin and tmax are in seconds. The maximum width of a constant timestep and the transition
+// time of the hybrid schemes are in days.
 [[nodiscard]] auto calculate_timesteps(TimeStepSizeMethod method, double tmin, double tmax, int ntimesteps,
-                                       double fixed_timestep_width_days, double timestep_transition_time_days)
-    -> std::vector<globals::TimeStep>;
+                                       std::optional<double> constant_max_width_days,
+                                       std::optional<double> transition_time_days) -> std::vector<globals::TimeStep>;
 
 // Count the levels in the ground term of an ion. The ground term is the multiplet with the lowest energy.
 // The caller gives the level energies and the statistical weights in the sequence of increasing energy.
@@ -204,10 +205,11 @@ static_assert(count_groundterm_levels(std::array{0., 0.0254, 0.1091, 0.1652, 0.2
 }
 
 // read the next line, skipping any comment lines beginning with '#'
-inline auto get_noncommentline(std::istream& input, std::string& line) -> bool {
+[[nodiscard]] inline auto get_noncommentline(std::istream& input, std::string& line) -> bool {
   while (true) {
     const bool linefound = !(!std::getline(input, line));
     if (!linefound) {
+      line.clear();
       return false;
     }
     if (!lineiscommentonly(line)) {
@@ -219,6 +221,17 @@ inline auto get_noncommentline(std::istream& input, std::string& line) -> bool {
 // the characters that separate two tokens of a line. A reader that tests for a token of its own must use this
 // set, so that it agrees with parse_next_token about where a line ends.
 constexpr std::string_view token_whitespace = " \t\r";
+
+// Return the text without the whitespace at its two ends
+[[nodiscard]] constexpr auto trim_token_whitespace(const std::string_view text) -> std::string_view {
+  const auto first = text.find_first_not_of(token_whitespace);
+  if (first == std::string_view::npos) {
+    return {};
+  }
+  return text.substr(first, text.find_last_not_of(token_whitespace) - first + 1);
+}
+static_assert(trim_token_whitespace(" \tkey value\r") == "key value");
+static_assert(trim_token_whitespace(" \t\r").empty());
 
 // parse the next whitespace-delimited token of the line as a number and advance past it.
 // Return false if there is no token left or the token is not fully numeric.
@@ -260,7 +273,7 @@ template <bool ALLOW_NAN = false, typename T>
       // a syntactically valid number outside the range of T. Stream extraction stored zero for underflow (even
       // below double range, such as 1e-400) but rejected overflow, so use strtod, which returns zero for
       // underflow, to distinguish the two (the token views a null-terminated getline buffer, and strtod stops
-      // at the whitespace or end of line that terminates the token)
+      // at the whitespace, '#', or end of line that terminates the token)
       char* parseend{};
       const double dvalue = std::strtod(tokenfirst, &parseend);
       if (parseend == tokenlast && std::fabs(dvalue) <= std::numeric_limits<T>::max()) {

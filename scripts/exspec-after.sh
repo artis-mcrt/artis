@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
 
+# A job script sources this file, and a sourced file sees the arguments of the job script.
+if [ "${BASH_SOURCE:-$0}" = "$0" ] && [ $# -gt 0 ]; then
+  echo "Usage: artis/scripts/exspec-after.sh with no argument, in the model folder. After the last timestep, the script removes the restart files and compresses the output files." >&2
+  exit 1
+fi
+
 # only change the model folder if sn3d finished cleanly after the last timestep of the model. A run that
 # stopped at an earlier timestep_finish needs its restart files to continue.
 if grep -qs "No need for restart" output_0-0.txt && grep -qs "sn3d finished" output_0-0.txt; then
   rm -f packets_*.tmp gridsave_*.tmp vspecpol_*.tmp vpkt_grid_*.tmp vpackets_*.tmp
 
   # join 3D direction files, if they exist
-  python3 ./artis/scripts/mergeangleres.py
+  if ! python3 ./artis/scripts/mergeangleres.py; then
+    echo "ERROR: mergeangleres.py stopped with an error. The merged files of the direction bins can be missing or not complete." >&2
+    echo "Correct the cause. Then run 'python3 artis/scripts/mergeangleres.py' again in the model folder." >&2
+  fi
 
   # remove empty directories, but keep the artis folder
   find . -maxdepth 1 -type d -empty ! -name artis -delete
@@ -37,7 +46,7 @@ if grep -qs "No need for restart" output_0-0.txt && grep -qs "sn3d finished" out
   echo "$(date): tar_rm_logs.sh archives the log files"
   ./artis/scripts/tar_rm_logs.sh
 
-  echo "$(date): artistools converts the output files to parquet"
+  echo "$(date): artistools makes the parquet caches of the output files"
   export PATH="$(pwd)/../uv/bin:$PATH"
   export PATH="$HOME/.local/bin/:$PATH"
   if ! command -v uv >/dev/null 2>&1
@@ -49,16 +58,8 @@ if grep -qs "No need for restart" output_0-0.txt && grep -qs "sn3d finished" out
   fi
   uv tool install -U artistools@latest
 
-  # convert packets to parquet for fast reading
-  uvx artistools lc --frompackets || true
-
-  if [ -f vpkt.txt ]; then
-    # convert virtual packets to parquet
-    uvx artistools lc --frompackets -plotvspecpol 0 || true
-  fi
-
-  # convert estimators to parquet. On JUWELS, you might need to limit the number of processes to 16 in artistools/artistools/configuration.py
-  uvx --from artistools -- python3 -c 'import artistools as at; at.estimators.scan_estimators()' || true
+  # the caches of the input model, the line list, the estimators, the packets, and the virtual packets
+  uvx artistools cache make . || true
 
 else
   echo "sn3d did not finish cleanly after the last timestep of the model, so exspec-after.sh changes no file"

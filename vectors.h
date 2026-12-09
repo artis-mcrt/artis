@@ -83,7 +83,7 @@ template <size_t VECDIM>
   });
 }
 
-// Doppler factor either to first order v/c or fully relativisitic depending on USE_RELATIVISTIC_DOPPLER_SHIFT
+// Doppler factor either to first order v/c or fully relativistic depending on USE_RELATIVISTIC_DOPPLER_SHIFT
 // Arguments:
 //   pos_rf: the rest frame position of the packet
 //   dir_rf: the rest frame direction (unit vector) of light propagation
@@ -94,7 +94,6 @@ template <size_t VECDIM>
   // velocity of the comoving frame relative to the rest frame
   const auto vel_rf = get_velocity(pos_rf, prop_time);
 
-  assert_testmodeonly(dot(vel_rf, vel_rf) / CLIGHTSQUARED >= 0.);
   assert_testmodeonly(dot(vel_rf, vel_rf) / CLIGHTSQUARED < 1.);
 
   const double ndotv = dot(dir_rf, vel_rf);
@@ -102,8 +101,6 @@ template <size_t VECDIM>
 
   if constexpr (USE_RELATIVISTIC_DOPPLER_SHIFT) {
     const double betasq = dot(vel_rf, vel_rf) / CLIGHTSQUARED;
-    assert_testmodeonly(betasq >= 0.);  // v < c
-    assert_testmodeonly(betasq < 1.);  // v < c
     dopplerfactor = dopplerfactor / std::sqrt(1 - betasq);
   }
 
@@ -146,32 +143,25 @@ DEVICE_FUNC constexpr void set_pkt_restframe_from_cmf(Packet& pkt) {
 }
 
 [[gnu::pure]] [[nodiscard]] constexpr auto get_escapedirectionbin(const Vec3d& dir_in) -> int {
-  constexpr auto xhat = Vec3d{1.0, 0.0, 0.0};
-
   // sometimes dir vectors aren't accurately normalised
   const double dirmag = vec_len(dir_in);
   const auto dir = Vec3d{dir_in[0] / dirmag, dir_in[1] / dirmag, dir_in[2] / dirmag};
 
-  // find the cos(theta) bin and the phi bin of the direction relative to syn_dir
-  const double costheta = dot(dir, syn_dir);
+  // theta is the polar angle from zhat, and phi is the azimuthal angle from xhat towards yhat
+  const double costheta = dir[2];
   const int costhetabin = std::clamp(static_cast<int>((costheta + 1.0) * NCOSTHETABINS / 2.0), 0, NCOSTHETABINS - 1);
 
-  const auto vec1 = cross_prod(dir, syn_dir);
-  constexpr auto vec2 = cross_prod(xhat, syn_dir);
-  const double vec1_len = vec_len(vec1);
-  const double cosphi = vec1_len > 1e-12 ? std::clamp(dot(vec1, vec2) / vec1_len, -1.0, 1.0) : 1.0;
+  const double sintheta = std::sqrt(pow2(dir[0]) + pow2(dir[1]));
+  const double cosphi = sintheta > 1e-12 ? std::clamp(dir[0] / sintheta, -1.0, 1.0) : 1.0;
 
-  constexpr auto vec3 = cross_prod(vec2, syn_dir);
-  const double testphi = dot(vec1, vec3);
-
-  // With syn_dir = z and phi defined by dir = (sin(theta) cos(phi), sin(theta) sin(phi), cos(theta)),
+  // With phi defined by dir = (sin(theta) cos(phi), sin(theta) sin(phi), cos(theta)),
   // the mapped angle is phi + pi for phi in (0, pi) and 2 pi - phi for phi in (pi, 2 pi).
   // The bins 0..(NPHIBINS/2 - 1) therefore cover phi from 2 pi down to pi in decreasing order, and
   // the bins NPHIBINS/2..(NPHIBINS - 1) cover phi from 0 up to pi in increasing order.
   // artistools contains the same mapping, so a change here breaks the analysis of the output files.
   // test_escapedirectionbin() in unittests.cc pins this mapping.
   const int phibin =
-      std::clamp(static_cast<int>((testphi > 0 ? std::acos(cosphi) : std::acos(cosphi) + PI) / 2. / PI * NPHIBINS), 0,
+      std::clamp(static_cast<int>((dir[1] < 0 ? std::acos(cosphi) : std::acos(cosphi) + PI) / 2. / PI * NPHIBINS), 0,
                  NPHIBINS - 1);
 
   const int na = ((costhetabin * NPHIBINS) + phibin);
@@ -333,7 +323,8 @@ constexpr auto scatter_polarisation_to_rf(const Vec3d& old_dir_cmf, const Vec3d&
     -> std::tuple<Vec3d, double, double, double> {
   const auto [ref1_olddir, ref2_olddir] = meridian(old_dir_cmf);
 
-  // This is the i1 angle of Bulla+2015, obtained by computing the angle between the
+  // This is the i1 angle of Bulla, Sim & Kromer (2015), MNRAS, 450, 967-981, doi:10.1093/mnras/stv657, obtained by
+  // computing the angle between the
   // reference axes ref1 and ref2 in the meridian frame and the corresponding axes
   // ref1_sc and ref2_sc in the scattering plane.
   const double i1 = get_rot_angle(old_dir_cmf, new_dir_cmf, ref1_olddir, ref2_olddir);
@@ -349,6 +340,11 @@ constexpr auto scatter_polarisation_to_rf(const Vec3d& old_dir_cmf, const Vec3d&
   const double musquared = pow2(mu);
 
   const double I_new = 0.75 * ((musquared + 1.) + (q_old * (musquared - 1.)));
+  if (I_new <= 0.) {
+    // This direction carries no flux. Its normalised Stokes parameters are undefined.
+    const auto new_dir_rf = angle_ab(new_dir_cmf, vec_scale(vel_vec, -1.));
+    return {new_dir_rf, 0., 0., 0.};
+  }
   const double q_new = (0.75 * ((musquared - 1.) + (q_old * (musquared + 1.)))) / I_new;
   const double u_new = (1.5 * mu * u_old) / I_new;
 
@@ -356,7 +352,7 @@ constexpr auto scatter_polarisation_to_rf(const Vec3d& old_dir_cmf, const Vec3d&
 
   const auto [ref1, ref2] = meridian(new_dir_cmf);
 
-  // This is the i2 angle of Bulla+2015, obtained from the angle THETA between the
+  // This is the i2 angle of Bulla et al. (2015), obtained from the angle THETA between the
   // reference axes ref1_sc and ref2_sc in the scattering plane and ref1 and ref2 in the
   // meridian frame. NB: we need to add PI to transform THETA to i2
   const double i2 = PI + get_rot_angle(new_dir_cmf, old_dir_cmf, ref1, ref2);

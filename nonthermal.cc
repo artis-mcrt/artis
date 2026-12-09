@@ -43,6 +43,7 @@
 #include "ltepop.h"
 #include "macroatom.h"
 #include "mpi_logging.h"
+#include "nltepop.h"
 #include "packet.h"
 #include "random.h"
 #include "sn3d.h"
@@ -58,22 +59,6 @@ namespace {
 // the minimum and maximum energies for the Spencer-Fano solution vector [eV]
 constexpr double SF_EMIN = 0.1;
 constexpr double SF_EMAX = 16000;
-
-// number of nodes resolving the integral over the secondary energy epsilon in equation 11 of Kozma & Fransson (1992),
-// the term for primaries carried across E by an ionisation energy loss. That integral spans at most SF_EMIN, far
-// narrower than one cell of the solution energy grid, so it needs a sub-grid of its own rather than being
-// sampled on that grid.
-constexpr int NPTS_EPSILON_SUBGRID = 64;
-
-// number of nodes for the integral over E in [0, SF_EMIN] in the third term of the heating fraction,
-// equation 8 of Kozma & Fransson (1992). This is a property of that integral alone, not of the solution energy grid.
-// Each node costs a full N_e() over every ion and shell, so it dominates the cost of calculate_frac_heating().
-//
-// The node count has no measurable effect on the stored float frac_heating. The term carries only about
-// 2e-5 of frac_heating, because the source is injected near SF_EMAX while this integral covers [0, SF_EMIN].
-// A larger count does not reduce the error, because N_e(E) steps wherever 2E + I crosses a grid point.
-constexpr int NPTS_SUB_E0_INTEGRAL = 9;
-static_assert(NPTS_SUB_E0_INTEGRAL > 1);
 
 // set true to divide up the mean Auger energy by the number of electrons that come out
 constexpr bool SF_AUGER_CONTRIBUTION_DISTRIBUTE_EN = false;
@@ -123,15 +108,26 @@ static_assert(NT_MAX_AUGER_ELECTRONS == 0 || !NT_USE_VALENCE_IONPOTENTIAL,
               "Overriding the shell potential with the valence potential is not compatible with including Auger "
               "electrons, because the shell potential is used to calculate the energy of Auger electrons.");
 
-// energy grid on which solution is sampled [eV]
+// The energy grid of the Spencer-Fano matrix [eV]. Row i is the equation at the energy engrid(i). Column j holds the
+// electrons of the grid interval from engrid(j) to engrid(j) + DELTA_E.
 constexpr auto engrid(int index) -> double { return SF_EMIN + (index * DELTA_E); }
 
-const auto logengrid = [] {
-  std::vector<double> _logengrid(SFPTS);
+// The energy at the middle of grid interval index [eV]. The code takes the loss function and each cross section of
+// column j at engrid_mid(j), and the solution y of column j is at that energy. The grid error of the deposition
+// fractions and of the rate coefficients is smaller with these inputs at engrid_mid(j) than at engrid(j). The code
+// uses engrid() for these quantities:
+// - the rows;
+// - the source;
+// - the secondary-electron distribution;
+// - the energy of each matrix term.
+constexpr auto engrid_mid(int index) -> double { return engrid(index) + (0.5 * DELTA_E); }
+
+const auto logengrid_mid = [] {
+  std::vector<double> _logengrid_mid(SFPTS);
   for (int i = 0; i < SFPTS; i++) {
-    _logengrid[i] = std::log(engrid(i));
+    _logengrid_mid[i] = std::log(engrid_mid(i));
   }
-  return _logengrid;
+  return _logengrid_mid;
 }();
 
 // evaluate the source function (distribution of deposited energy) [s^-1 cm^-3 eV^-1] at energy engrid(index):
@@ -154,10 +150,14 @@ constexpr auto sourcevec(const int index) {
 
 // the energy injection rate density (integral of E * S(e) dE) in eV/s/cm3 that the Spencer-Fano equation is solved for.
 // This is arbitrary and the solution will be scaled to match the actual energy deposition rate density.
+// rhsvec[i] includes the source of point i itself, so the matrix carries each source electron of point s through the
+// rows 0 to s. The sum of these rows times DELTA_E, plus the energy SF_EMIN that the electron takes below the grid,
+// is engrid(s) + DELTA_E. With engrid(s) alone, each fraction of the deposition energy is too large by
+// DELTA_E / E_init_ev, which is 2.5e-4 on a grid of 4096 points to 16 keV.
 constexpr double E_init_ev = [] {
   double integral = 0.;
   for (int s = 0; s < SFPTS; s++) {
-    integral += sourcevec(s) * DELTA_E * engrid(s);
+    integral += sourcevec(s) * DELTA_E * (engrid(s) + DELTA_E);
   }
   return integral;
 }();
@@ -167,8 +167,8 @@ constexpr double E_init_ev = [] {
 // row energy E = engrid(i)).
 // rhsvec[i] discretises it as a left-endpoint rectangle sum that includes point i itself. This matches
 // the convention used for the integrals over y(E') on the left-hand side, where
-// sfmatrix_apply_excitation() and sfmatrix_add_ionisation() both sum from j = i with weight DELTA_E, and
-// the convention used for E_init_ev above.
+// sfmatrix_apply_excitation() and sfmatrix_add_ionisation() both sum from j = i with weight DELTA_E. E_init_ev above
+// counts the energy that these rows give to each source electron.
 constexpr auto rhsvec = [] {
   std::array<double, SFPTS> _rhsvec{};
   double source_integral_to_SF_EMAX = 0.;
@@ -201,21 +201,21 @@ struct NonThermalSolutionIon {
   // probability that one ionisation of this ion will produce n Auger electrons.
   // items sum to 1.0 for a given ion
   std::array<float, NT_MAX_AUGER_ELECTRONS + 1> prob_num_auger{};
-  // like prob_num_auger, but energy weighted. items sum to 1.0 for an ion
-  std::array<float, NT_MAX_AUGER_ELECTRONS + 1> ionenfrac_num_auger{};
+
+  // the fraction of the deposition energy that ionises this ion with n Auger electrons, without the recycled Auger
+  // energy. The sum over n and over the ions of the cell is frac_ionisation.
+  std::array<float, NT_MAX_AUGER_ELECTRONS + 1> frac_deposition_ionisation_by_numaugerelec{};
 };
 
 MPI_shared_array<NonThermalSolutionIon> ion_data_all_cells{};
 
 struct NonThermalCellSolution {
-  float frac_heating = 1.;  // energy fractions should add up to 1.0 if the solution is good
+  // fraction of deposition energy going to heat, with the excitation of the transitions outside the stored list
+  float frac_heating = 1.;
   float frac_ionisation = 0.;  // fraction of deposition energy going to ionisation
-  float frac_excitation = 0.;  // fraction of deposition energy going to excitation
 
-  int frac_excitations_list_size = 0;
-  // The sum of frac_deposition over the stored excitation list. The list does not cover all of frac_excitation,
-  // because analyse_sf_solution() truncates it and excludes some ions.
-  double frac_excitation_of_stored_list = 0.;
+  int excitations_list_count = 0;
+  double frac_excitation_of_stored_list = 0.;  // the sum of frac_deposition over the stored excitation list
 
   int timestep_last_solved = -1;  // the quantities above were calculated for this timestep
   float nneperion_when_solved{NAN};  // nne divided by the total ion density at the last solution
@@ -352,7 +352,7 @@ void read_binding_energies() {
 
 [[nodiscard]] auto get_cell_ntexcitations(const ptrdiff_t nonemptymgi) {
   return excitations_list_all_cells.subspan(nonemptymgi * nt_excitations_stored,
-                                            nt_solution[nonemptymgi].frac_excitations_list_size);
+                                            nt_solution[nonemptymgi].excitations_list_count);
 }
 
 [[nodiscard]] auto get_cell_allions_data(const ptrdiff_t nonemptymgi) {
@@ -365,22 +365,14 @@ auto get_auger_probability(const ptrdiff_t nonemptymgi, const int element, const
   return get_cell_allions_data(nonemptymgi)[uniqueionindex].prob_num_auger[naugerelec];
 }
 
-auto get_ion_auger_enfrac(const ptrdiff_t nonemptymgi, const int element, const int ion, const int naugerelec) {
-  assert_always(naugerelec <= NT_MAX_AUGER_ELECTRONS);
-  const int uniqueionindex = get_uniqueionindex(element, ion);
-  return get_cell_allions_data(nonemptymgi)[uniqueionindex].ionenfrac_num_auger[naugerelec];
-}
-
 void check_auger_probabilities(const ptrdiff_t nonemptymgi) {
   bool problem_found = false;
 
   for (int element = 0; element < get_nelements(); element++) {
     for (int ion = 0; ion < get_nions(element) - 1; ion++) {
       double prob_sum = 0.;
-      double ionenfrac_sum = 0.;
       for (int a = 0; a <= NT_MAX_AUGER_ELECTRONS; a++) {
         prob_sum += get_auger_probability(nonemptymgi, element, ion, a);
-        ionenfrac_sum += get_ion_auger_enfrac(nonemptymgi, element, ion, a);
       }
 
       if (fabs(prob_sum - 1.0) > 0.001) {
@@ -390,19 +382,6 @@ void check_auger_probabilities(const ptrdiff_t nonemptymgi) {
             prob_sum, grid::get_mgi_of_nonemptymgi(nonemptymgi), get_atomicnumber(element), get_ionstage(element, ion));
         for (int a = 0; a <= NT_MAX_AUGER_ELECTRONS; a++) {
           printlog(" {}:{:g}", a, get_auger_probability(nonemptymgi, element, ion, a));
-        }
-        printlnlog("");
-        problem_found = true;
-      }
-
-      if (fabs(ionenfrac_sum - 1.0) > 0.001) {
-        printlog(
-            "[error] Auger energy fractions sum to {:g} (expected 1.0 +/- 0.001) for cell {} Z={} ionstage {}: "
-            "enfrac(n_Auger):",
-            ionenfrac_sum, grid::get_mgi_of_nonemptymgi(nonemptymgi), get_atomicnumber(element),
-            get_ionstage(element, ion));
-        for (int a = 0; a <= NT_MAX_AUGER_ELECTRONS; a++) {
-          printlog(" {}:{:g}", a, get_ion_auger_enfrac(nonemptymgi, element, ion, a));
         }
         printlnlog("");
         problem_found = true;
@@ -522,8 +501,12 @@ void read_auger_data() {
           // update the statistical-weight averaged values
           collionrow.en_auger_ev = static_cast<float>((oldweight * collionrow.en_auger_ev) + (newweight * en_auger_ev));
 
+          // Some rows of the table have probabilities that sum to between 0.9999 and 1.0005. The matrix gives each
+          // ionisation one unit of probability, so the code divides by the sum. The ionisation fraction of the shell
+          // otherwise has a factor that the matrix does not have.
           for (int a = 0; a <= NT_MAX_AUGER_ELECTRONS; a++) {
-            collionrow.prob_num_auger[a] = (oldweight * collionrow.prob_num_auger[a]) + (newweight * prob_num_auger[a]);
+            collionrow.prob_num_auger[a] =
+                (oldweight * collionrow.prob_num_auger[a]) + (newweight * (prob_num_auger[a] / prob_sum));
           }
           const double prob_sum_final = std::ranges::fold_left(collionrow.prob_num_auger, 0.0, std::plus<>());
           assert_always(fabs(prob_sum_final - 1.0) < 0.001);
@@ -580,7 +563,9 @@ void read_collion_data() {
 
   auto cifile = istream_required("collion.txt");
   std::string line;
-  get_noncommentline(cifile, line);
+  if (!get_noncommentline(cifile, line)) {
+    fatal_crash("collion.txt has no line with the row count");
+  }
   std::istringstream ssline(line);
   int colliondatacount = 0;
   assert_always(ssline >> colliondatacount);
@@ -590,7 +575,9 @@ void read_collion_data() {
   for (int i = 0; i < colliondatacount; i++) {
     ShellParams collionrow{};
     int nelec = -1;
-    get_noncommentline(cifile, line);
+    if (!get_noncommentline(cifile, line)) {
+      fatal_crash("collion.txt declares {} rows but ends after {} rows", colliondatacount, i);
+    }
     assert_always(std::istringstream{line} >> collionrow.Z >> nelec >> collionrow.n >> collionrow.l >>
                   collionrow.ionpot_ev >> collionrow.A >> collionrow.B >> collionrow.C >> collionrow.D);
 
@@ -638,13 +625,9 @@ void read_collion_data() {
 
         // shell occupancies of this ion from electron_shell_occupancy.txt
         const auto& shells_q = allions_shell_occupancies[get_uniqueionindex(element, ion)];
-        int electron_count = 0;
         const auto num_shells = std::ssize(shells_q);
         for (int shellindex = 0; shellindex < num_shells; shellindex++) {
           const int electronsinshell = shells_q.at(shellindex);
-
-          electron_count += electronsinshell;
-
           if (electronsinshell <= 0) {
             continue;
           }
@@ -670,9 +653,6 @@ void read_collion_data() {
           collionrow.en_auger_ev = 0.;
 
           colliondata.push_back(collionrow);
-          if (electron_count >= nbound) {
-            break;
-          }
         }
       }
     }
@@ -715,12 +695,11 @@ auto get_possible_nt_excitation_count() -> int {
 void set_axelrod_solution(const ptrdiff_t nonemptymgi) {
   nt_solution[nonemptymgi].frac_heating = 0.97;
   nt_solution[nonemptymgi].frac_ionisation = 0.03;
-  nt_solution[nonemptymgi].frac_excitation = 0.;
 
   nt_solution[nonemptymgi].nneperion_when_solved = -1.;
   nt_solution[nonemptymgi].timestep_last_solved = -1;
 
-  nt_solution[nonemptymgi].frac_excitations_list_size = 0;
+  nt_solution[nonemptymgi].excitations_list_count = 0;
   nt_solution[nonemptymgi].frac_excitation_of_stored_list = 0.;
 
   for (int uniqueionindex = 0; uniqueionindex < get_includedions(); uniqueionindex++) {
@@ -729,21 +708,12 @@ void set_axelrod_solution(const ptrdiff_t nonemptymgi) {
 
     std::ranges::fill(celliondata.prob_num_auger, 0.);
     celliondata.prob_num_auger[0] = 1.;
-    std::ranges::fill(celliondata.ionenfrac_num_auger, 0.);
-    celliondata.ionenfrac_num_auger[0] = 1.;
+    std::ranges::fill(celliondata.frac_deposition_ionisation_by_numaugerelec, 0.);
 
     const auto [element, ion] = get_ionfromuniqueionindex(uniqueionindex);
     assert_always(fabs(get_auger_probability(nonemptymgi, element, ion, 0) - 1.0) < 1e-3);
-    assert_always(fabs(get_ion_auger_enfrac(nonemptymgi, element, ion, 0) - 1.0) < 1e-3);
   }
   check_auger_probabilities(nonemptymgi);
-}
-
-// Find the highest energy point <= energy_ev
-[[nodiscard]] constexpr auto get_energyindex_ev_lteq(const double energy_ev) -> int {
-  const auto index = static_cast<int>(get_linearbinindex(energy_ev, SF_EMIN, DELTA_E));
-
-  return std::clamp(index, 0, SFPTS - 1);
 }
 
 // Find the lowest energy point >= energy_ev
@@ -753,11 +723,11 @@ void set_axelrod_solution(const ptrdiff_t nonemptymgi) {
   return std::clamp(index, 0, SFPTS - 1);
 }
 
-// The exclusive row limit of the Auger electron source term of a shell: the rows [0, limit) lie
-// below the mean Auger electron energy and receive the source. The limit is 0 for a shell that
-// injects nothing, and SFPTS when the Auger energy is above the top of the grid, because every row
-// is then below it. calculate_eff_ionpot_auger_rates() subtracts the recycled Auger energy from the
-// ionisation fraction only when this limit is positive, so the two sites must use this same function.
+// The exclusive row limit of the Auger electron source term of a shell. The rows [0, limit) are below the mean Auger
+// electron energy. They get the source with the weight of get_auger_source_row_weight(). The limit is 0 for a shell
+// that injects nothing. It is SFPTS if the Auger energy is above the top of the grid, because each row is then below
+// that energy. calculate_ionisation_channels_of_ion() subtracts the recycled Auger energy from the ionisation
+// fraction only if this limit is positive. The two sites must thus use this same function.
 [[nodiscard]] constexpr auto get_auger_rowstopindex(const ShellParams& collionrow) -> int {
   if (!SF_AUGER_CONTRIBUTION_ON || collionrow.en_auger_ev <= 0.) {
     return 0;
@@ -771,21 +741,44 @@ void set_axelrod_solution(const ptrdiff_t nonemptymgi) {
   return (en_inject_ev > SF_EMAX) ? SFPTS : get_energyindex_ev_gteq(en_inject_ev);
 }
 
-// interpolate the y flux values to get the value at a given energy
-// y has units of particles / cm2 / s / eV
-[[nodiscard]] constexpr auto get_y(const std::array<double, SFPTS>& yfunc, const double energy_ev) -> double {
-  // energies below SF_EMIN give a negative index and return zero
-  const auto index = static_cast<int>(get_linearbinindex(energy_ev, SF_EMIN, DELTA_E));
-
-  if (index < 0 || index >= (SFPTS - 1)) {
-    return 0.;
-  }
-  const double enbelow = engrid(index);
-  const double enabove = engrid(index + 1);
-  const double ybelow = yfunc[index];
-  const double yabove = yfunc[index + 1];
-  return std::lerp(ybelow, yabove, (energy_ev - enbelow) / (enabove - enbelow));
+// The row weight of the Auger electron source term in the matrix row rowindex, for an electron that appears at the
+// energy en_inject_ev. The row energy is E = engrid(rowindex). The source term of a row is the integral of a delta
+// function at en_inject_ev over [E, SF_EMAX], which is 1 for each row below en_inject_ev. The sum of the rows times
+// DELTA_E is the energy that the solution degrades, as it is for the rectangle sums of calculate_frac_heating().
+//
+// A row weight of 1 for each row below en_inject_ev gives the electron the energy of the next grid point above
+// en_inject_ev. The fractions of the deposition energy then sum to more than 1. The last row below en_inject_ev
+// thus gets the part of DELTA_E that en_inject_ev covers. The sum of the row weights times DELTA_E is then
+// en_inject_ev - SF_EMIN, for an en_inject_ev at or below SF_EMAX + DELTA_E. Above that energy, each row has the row
+// weight 1.
+[[nodiscard]] constexpr auto get_auger_source_row_weight(const double en_inject_ev, const int rowindex) -> double {
+  return std::clamp((en_inject_ev - engrid(rowindex)) / DELTA_E, 0., 1.);
 }
+
+// The source rows of an Auger electron hold its energy above SF_EMIN, up to the top of the grid. The check has four
+// energies:
+// - between two grid points;
+// - on a grid point;
+// - in the lowest grid interval;
+// - above the top of the grid, where each row has the row weight 1.
+static_assert([] {
+  constexpr auto energy_of_source_rows_ev = [](const double en_inject_ev) {
+    double weight_sum = 0.;
+    for (int i = 0; i < SFPTS; i++) {
+      weight_sum += get_auger_source_row_weight(en_inject_ev, i);
+    }
+    return weight_sum * DELTA_E;
+  };
+  constexpr auto is_close = [](const double a, const double b) {
+    return (a - b) < 1e-9 * DELTA_E && (b - a) < 1e-9 * DELTA_E;
+  };
+  return is_close(energy_of_source_rows_ev(SF_EMIN + (9.3 * DELTA_E)), 9.3 * DELTA_E) &&
+         is_close(energy_of_source_rows_ev(engrid(7)), 7. * DELTA_E) &&
+         is_close(energy_of_source_rows_ev(SF_EMIN + (0.4 * DELTA_E)), 0.4 * DELTA_E) &&
+         is_close(energy_of_source_rows_ev(2. * SF_EMAX), SFPTS * DELTA_E) &&
+         get_auger_source_row_weight(SF_EMIN + (9.3 * DELTA_E), 8) == 1. &&
+         get_auger_source_row_weight(SF_EMIN + (9.3 * DELTA_E), 10) == 0.;
+}());
 
 // The cross section of an ion without a row in collion.txt. In the non-relativistic limit, it is the Lotz formula
 // sigma = A q ln(E/I) / (E I) for each shell. See LOTZ_FORMULA_CONSTANT_A in constants.h for the value of A and for
@@ -819,172 +812,10 @@ constexpr auto xs_ionisation_lotz(const double en_erg, const ShellParams& collio
       (electronsinshell / ionpot *
        (std::log(betasq * ME * pow2(CLIGHT) / 2.0 / ionpot) - std::log(1 - betasq) - betasq));
   if (part_sigma_shell > 0.) {
-    const double sigma = 2 * LOTZ_FORMULA_CONSTANT_A / ME / (betasq * pow2(CLIGHT)) * part_sigma_shell;
-    assert_always(sigma >= 0);
-    return sigma;
+    return 2 * LOTZ_FORMULA_CONSTANT_A / ME / (betasq * pow2(CLIGHT)) * part_sigma_shell;
   }
 
   return 0.;
-}
-
-auto get_xs_ionisation_vector_lotz(std::array<double, SFPTS>& xs_vec, const ShellParams& colliondata_ion) -> int {
-  const int element = get_elementindex(colliondata_ion.Z);
-  const int ion = colliondata_ion.ionstage - get_ionstage(element, 0);
-  const int shellindex = -colliondata_ion.l;
-  const int electronsinshell = allions_shell_occupancies[get_uniqueionindex(element, ion)][shellindex];
-
-  const double ionpot_ev = colliondata_ion.ionpot_ev;
-  const int startindex = get_energyindex_ev_gteq(ionpot_ev);
-  std::fill_n(xs_vec.begin(), startindex, 0.);
-
-  for (int i = startindex; i < SFPTS; i++) {
-    xs_vec[i] = xs_ionisation_lotz(engrid(i) * EV, colliondata_ion, electronsinshell);
-  }
-
-  return startindex;
-}
-
-// xs_vec will be set with impact ionisation cross sections [cm2] for E > ionpot_ev (and zeros below this energy)
-// Return the index of the first energy point >= ionpot_ev, or SFPTS (one past the last index, with xs_vec
-// all zeros) when ionpot_ev is above the top of the energy grid
-auto get_xs_ionisation_vector(std::array<double, SFPTS>& xs_vec, const ShellParams& colliondata_ion) -> int {
-  const double ionpot_ev = colliondata_ion.ionpot_ev;
-  if (ionpot_ev > SF_EMAX) {
-    // every grid point is below the ionisation threshold, so all cross sections are zero.
-    // Without this, the clamped startindex below would evaluate the Younger fitting formula at
-    // u = E / I < 1, where it goes negative.
-    xs_vec.fill(0.);
-    return SFPTS;
-  }
-  const double A = colliondata_ion.A;
-  if (A < 0) {
-    return get_xs_ionisation_vector_lotz(xs_vec, colliondata_ion);
-  }
-
-  const int startindex = get_energyindex_ev_gteq(ionpot_ev);
-
-  std::fill_n(xs_vec.begin(), startindex, 0.);
-
-  const double B = colliondata_ion.B;
-  const double C = colliondata_ion.C;
-  const double D = colliondata_ion.D;
-
-  for (int i = startindex; i < SFPTS; i++) {
-    const double u = engrid(i) / ionpot_ev;
-    const double xs_ioniz =
-        1e-14 * ((A * (1 - (1 / u))) + (B * pow2(1 - (1 / u))) + (C * std::log(u)) + (D * std::log(u) / u)) /
-        (u * pow2(ionpot_ev));
-    // a fit with A + C + D < 0 dips below zero just above the threshold, and a negative cross
-    // section must not enter the matrix (the Lotz path has the same guard)
-    xs_vec[i] = std::max(xs_ioniz, 0.);
-  }
-
-  return startindex;
-}
-
-// distribution of secondary electron energies for primary electron with energy e_p: equation 4 of Kozma & Fransson
-// (1992), their analytically integrable Lorentzian adaptation of the shape that Opal, Peterson & Beaty (1971), J. Chem.
-// Phys., 55, 4100-4106, doi:10.1063/1.1676707, fitted to their measurements (whose published exponent is 2.1 rather
-// than 2). Equation 5 of Kozma & Fransson (1992) uses it to factorise the differential ionisation cross section into
-// this distribution times the total cross section.
-[[nodiscard]] constexpr auto Psecondary(const double e_p, const double en_epsilon, const double I, const double J)
-    -> double {
-  const double e_s = en_epsilon - I;
-
-  if (e_p <= I || e_s < 0.) {
-    return 0.;
-  }
-  assert_testmodeonly(J > 0);
-  assert_testmodeonly(e_p >= I);
-  assert_testmodeonly(e_s >= 0);
-  assert_testmodeonly(std::isfinite(std::atan((e_p - I) / 2 / J)));
-  return 1 / (J * std::atan((e_p - I) / 2 / J) * (1 + pow2(e_s / J)));
-}
-
-[[nodiscard]] constexpr auto get_J(const int Z, const int ionstage, const double ionpot_ev) -> double {
-  // returns an energy in eV
-  // values from Opal, Peterson & Beaty (1971), J. Chem. Phys., 55, 4100-4106, doi:10.1063/1.1676707, as applied
-  // by Kozma & Fransson (1992)
-  if (ionstage == 1) {
-    if (Z == 2) {  // He I
-      return 15.8;
-    }
-    if (Z == 10) {  // Ne I
-      return 24.2;
-    }
-    if (Z == 18) {  // Ar I
-      return 10.;
-    }
-  }
-
-  return 0.6 * ionpot_ev;
-}
-
-// collisional excitation cross section in cm^2
-// energies are in erg
-constexpr auto xs_excitation(const int element, const int ion, const int lower, const int uptransindex,
-                             const double epsilon_trans, const double lowerstatweight, const double energy) -> double {
-  if (energy < epsilon_trans) {
-    return 0.;
-  }
-
-  const auto alltrans_startup = get_alltrans_startup(element, ion, lower);
-  const auto alltransindex = alltrans_startup + uptransindex;
-  if (globals::alltrans.coll_str[alltransindex] >= 0) {
-    // collision strength is available, so use it
-    // Equation 11 of Li, Hillier & Dessart (2012): sigma = pi * a_0^2 * (I_H / E) * Omega / g_lower,
-    // with k_i^2 = E / I_H in units of the inverse Bohr radius squared
-    return (H_ionpot / energy) / lowerstatweight * globals::alltrans.coll_str[alltransindex] * PI * A_naught_squared;
-  }
-  if (!globals::alltrans.forbidden[alltransindex]) {
-    // permitted E1 electric dipole transitions
-    const double U = energy / epsilon_trans;
-
-    // Mewe (1972), A&A, 20, 215-221, bibcode 1972A&A....20..215M, equation 5 fits g(U) = A + B/U + C/U^2 +
-    // D*ln(U); keep the A and D ln(U) terms, with the D = sqrt(3)/(2 pi) that Mewe recommends for all optically
-    // allowed transitions rounded to 0.28 (Shingles et al. 2020, section 2.5, where this pair is described as the
-    // formula's "first two terms")
-    constexpr double mewe_A = 0.15;
-    constexpr double mewe_D = 0.28;
-    const double g_bar = (mewe_D * std::log(U)) + mewe_A;
-
-    constexpr double prefactor = 45.585750051;  // 8 * pi^2/sqrt(3)
-    // van Regemorter (1962), ApJ, 136, 906-915, doi:10.1086/147445, approximation with the g_bar above from
-    // Mewe (1972), A&A, 20, 215-221, bibcode 1972A&A....20..215M
-    return prefactor * A_naught_squared * pow2(H_ionpot / epsilon_trans) *
-           globals::alltrans.osc_strength[alltransindex] * g_bar / U;
-  }
-  return 0.;
-}
-
-// -dE / dx for fast electrons: the loss function L(E) of the Spencer-Fano equation, the energy loss
-// rate to the free thermal electrons. Equation 1 of Kozma & Fransson (1992) above 14 eV and equation 2 below it, with
-// the plasma energy zeta_e of their equation 3 in the high-energy Coulomb logarithm.
-// energy is in ergs
-// nne is the thermal electron density [cm^-3]
-// return value has units of erg/cm
-constexpr auto electron_loss_rate(const double energy, const double nne) -> double {
-  // with no thermal electrons there is no Coulomb energy loss. Without this guard the plasma
-  // frequency is zero and the Coulomb logarithm diverges, giving 0 * inf = NaN
-  if (energy <= 0. || nne <= 0.) {
-    return 0;
-  }
-
-  // normally 1.0, but the heatboost4/heatboost8 models of Shingles et al. (2022), MNRAS, 512, 6150-6163,
-  // doi:10.1093/mnras/stac902, boosted this loss rate by factors of four and eight to test the
-  // sensitivity of nebular Type Ia ionisation to the non-thermal heating fraction
-  constexpr double boostfactor = 1.;
-
-  const double omegap = std::sqrt(4 * PI * nne * pow2(QE) / ME);
-  const double zetae = H * omegap / 2 / PI;
-  if (energy > 14 * EV) {
-    return boostfactor * nne * 2 * PI * pow4(QE) / energy * std::log(2 * energy / zetae);
-  }
-  const double v = std::sqrt(2 * energy / ME);
-  // Equation 2 of Kozma & Fransson (1992) describes the gamma in this Coulomb logarithm as "Euler's constant (Schunk &
-  // Hays 1971)", but Schunk & Hays (1971), Planet. Space Sci., 19, 113-117, doi:10.1016/0032-0633(71)90071-7, p. 114,
-  // define it by "ln gamma is Euler's constant", i.e. gamma = exp(0.5772) = 1.781 rather than 0.5772 itself.
-  return boostfactor * nne * 2 * PI * pow4(QE) / energy * std::log(ME * pow3(v) / (EXP_EULERGAMMA * pow2(QE) * omegap));
 }
 
 // impact ionisation cross section in cm^2
@@ -1019,144 +850,164 @@ constexpr auto xs_impactionisation(const double energy_ev, const ShellParams& co
               (u * pow2(ionpot_ev)));
 }
 
-// N(E) of equation 11 of Kozma & Fransson (1992): the rate at which electrons appear at an energy E below the solved
-// grid. Its three terms are electrons that excited an ion from E + epsilon_trans, primaries carried down to E by an
-// ionisation energy loss, and the secondaries of ionisations by primaries above 2E + I. The third term of the heating
-// fraction (equation 8 of Kozma & Fransson 1992) integrates E * N(E) over [0, SF_EMIN] for the energy that thermalises
-// below the grid.
-// not valid for energy > SF_EMIN
-auto N_e(const int nonemptymgi, const double energy, const std::array<double, SFPTS>& yfunc) -> double {
-  const double energy_ev = energy / EV;
-  const double nnion_tot = get_nnion_tot(nonemptymgi);
-  double N_e_total = 0.;  // named to avoid shadowing the enclosing function N_e()
+// Set xs_vec to the impact ionisation cross section [cm2] of each column of the Spencer-Fano matrix. The cross section
+// of column i is at the middle of its grid interval, engrid_mid(i). The matrix terms of a column use the primary energy
+// engrid(i) in the secondary-electron distribution. The cross section is thus zero for each interval that starts at or
+// below ionpot_ev, also where the middle of the interval is above ionpot_ev. It is also zero for an interval that
+// starts at most 1e-9 * ionpot_ev above ionpot_ev. There, rounding can make the two expressions of the normalisation
+// of the distribution in sfmatrix_add_ionisation() differ by a large factor. sfmatrix_add_ionisation() and the
+// analysis of the solution both read this vector, so they use the same columns.
+// Return the index of the first energy point >= ionpot_ev, or SFPTS (one past the last index, with xs_vec
+// all zeros) when ionpot_ev is above the top of the energy grid
+auto get_xs_ionisation_vector(std::array<double, SFPTS>& xs_vec, const ShellParams& colliondata_ion) -> int {
+  const double ionpot_ev = colliondata_ion.ionpot_ev;
+  if (ionpot_ev > SF_EMAX) {
+    // every grid point is below the ionisation threshold, so all cross sections are zero
+    xs_vec.fill(0.);
+    return SFPTS;
+  }
+  const int startindex = get_energyindex_ev_gteq(ionpot_ev);
+  std::fill_n(xs_vec.begin(), startindex, 0.);
+  const double min_en_above_ionpot_ev = 1e-9 * ionpot_ev;
+  for (int i = startindex; i < SFPTS; i++) {
+    // a grid point at ionpot_ev has no matrix terms, because the normalisation of the distribution is zero there
+    xs_vec[i] =
+        (engrid(i) - ionpot_ev > min_en_above_ionpot_ev) ? xs_impactionisation(engrid_mid(i), colliondata_ion) : 0.;
+  }
+  return startindex;
+}
 
-  for (int element = 0; element < get_nelements(); element++) {
-    const int Z = get_atomicnumber(element);
-    const int nions = get_nions(element);
-
-    for (int ion = 0; ion < nions; ion++) {
-      double N_e_ion = 0.;
-      const int ionstage = get_ionstage(element, ion);
-      const double nnion = get_nnion(nonemptymgi, element, ion);
-
-      if (nnion < MIN_ION_OVER_NNTOT * nnion_tot) {  // skip negligible ions
-        continue;
-      }
-
-      // excitation terms
-
-      const int nlevels_all = get_nlevels(element, ion);
-      const int nlevels = std::min(NTEXCITATION_MAXNLEVELS_LOWER, nlevels_all);
-
-      for (int lower = 0; lower < nlevels; lower++) {
-        const auto uniquelevelindex = get_uniquelevelindex(element, ion, lower);
-        const double nnlevel = calculate_levelpop(nonemptymgi, element, ion, lower);
-        const double epsilon_lower = epsilon(uniquelevelindex);
-        const auto statweight_lower = stat_weight(uniquelevelindex);
-        const int nuptrans = get_nuptrans(uniquelevelindex);
-        const auto alltrans_startup = get_alltrans_startup(uniquelevelindex);
-        for (int t = 0; t < nuptrans; t++) {
-          const int upper = globals::alltrans.targetlevelindex[alltrans_startup + t];
-          if (upper >= NTEXCITATION_MAXNLEVELS_UPPER) {
-            continue;
-          }
-          const double epsilon_trans = epsilon(element, ion, upper) - epsilon_lower;
-          const double epsilon_trans_ev = epsilon_trans / EV;
-          if (epsilon_trans_ev < SF_EMIN) {
-            // sfmatrix_accumulate_excitation() does not include these transitions in the solution, so skip
-            // them here too for a consistent energy accounting
-            continue;
-          }
-          N_e_ion += (nnlevel / nnion) * get_y(yfunc, energy_ev + epsilon_trans_ev) *
-                     xs_excitation(element, ion, lower, t, epsilon_trans, statweight_lower, energy + epsilon_trans);
-        }
-      }
-
-      // ionisation terms
-      // sfmatrix_add_ionisation() is only called for ion < nions - 1 (the top ion is not ionised in
-      // the solution), so skip the top ion here too for a consistent energy accounting.
-      // NB: the Auger-electron source that sfmatrix_add_ionisation() injects has no counterpart here
-      if (ion < nions - 1) {
-        for (const auto& collionrow : colliondata) {
-          if (collionrow.Z == Z && collionrow.ionstage == ionstage) {
-            const double ionpot_ev = collionrow.ionpot_ev;
-            const double J = get_J(Z, ionstage, ionpot_ev);
-            const double lambda = std::min(SF_EMAX - energy_ev, energy_ev + ionpot_ev);
-
-            // integral over the secondary energy epsilon from ionpot_ev to lambda, on a sub-grid of its own.
-            // y is sampled at energy_ev + endash by interpolation, so the left-endpoint rectangle convention
-            // of rhsvec does not apply here. The domain is at most SF_EMIN wide, much narrower than one cell
-            // of the solution grid. The midpoint nodes stay inside the domain and away from both limits.
-            if (lambda > ionpot_ev) {
-              const double delta_epsilon = (lambda - ionpot_ev) / NPTS_EPSILON_SUBGRID;
-              for (int i = 0; i < NPTS_EPSILON_SUBGRID; i++) {
-                const double endash = ionpot_ev + ((i + 0.5) * delta_epsilon);
-
-                N_e_ion += get_y(yfunc, energy_ev + endash) * xs_impactionisation(energy_ev + endash, collionrow) *
-                           Psecondary(energy_ev + endash, endash, ionpot_ev, J) * delta_epsilon;
-              }
-            }
-
-            // integral from 2E + I to SF_EMAX over the solution grid. It reads yfunc[i] directly and keeps
-            // the left-endpoint rectangle convention of rhsvec, which the matrix uses. A different
-            // discretisation here would break the energy conservation test of frac_sum. The sum starts at
-            // the first grid point at or above the lower limit, as get_xs_ionisation_vector() does for its
-            // threshold.
-            const double integral2_min = (2 * energy_ev) + ionpot_ev;
-            if (integral2_min < SF_EMAX) {
-              const int integral2startindex = get_energyindex_ev_gteq(integral2_min);
-
-              for (int i = integral2startindex; i < SFPTS; i++) {
-                const double endash = engrid(i);
-                N_e_ion += yfunc[i] * xs_impactionisation(endash, collionrow) *
-                           Psecondary(endash, energy_ev + ionpot_ev, ionpot_ev, J) * DELTA_E;
-              }
-            }
-          }
-        }
-      }
-
-      N_e_total += nnion * N_e_ion;
+[[nodiscard]] constexpr auto get_J(const int Z, const int ionstage, const double ionpot_ev) -> double {
+  // returns an energy in eV
+  // values from Opal, Peterson & Beaty (1971), J. Chem. Phys., 55, 4100-4106, doi:10.1063/1.1676707, as applied
+  // by Kozma & Fransson (1992)
+  if (ionstage == 1) {
+    if (Z == 2) {  // He I
+      return 15.8;
+    }
+    if (Z == 10) {  // Ne I
+      return 24.2;
+    }
+    if (Z == 18) {  // Ar I
+      return 10.;
     }
   }
 
-  // source term, should be zero at the low end anyway
-  N_e_total += sourcevec(get_energyindex_ev_lteq(energy_ev));
-
-  assert_always(std::isfinite(N_e_total));
-  return N_e_total;
+  return 0.6 * ionpot_ev;
 }
 
-// fraction of deposited energy that goes into heating the thermal electrons: equation 8 of Kozma & Fransson (1992). Its
-// three terms below are the loss-function integral over the solved grid, the boundary term SF_EMIN * y(SF_EMIN) *
-// L(SF_EMIN) for the electrons flowing through the bottom of the grid, and the energy of the electrons that first
-// appear below SF_EMIN (N(E) of equation 11 of Kozma & Fransson 1992).
-auto calculate_frac_heating(const int nonemptymgi, const std::array<double, SFPTS>& yfunc) -> float {
+// -dE / dx for fast electrons: the loss function L(E) of the Spencer-Fano equation, the energy loss
+// rate to the free thermal electrons. Equation 1 of Kozma & Fransson (1992) above 14 eV and equation 2 below it, with
+// the plasma energy zeta_e of their equation 3 in the high-energy Coulomb logarithm.
+// energy is in ergs
+// nne is the thermal electron density [cm^-3]
+// return value has units of erg/cm
+constexpr auto electron_loss_rate(const double energy, const double nne) -> double {
+  // with no thermal electrons there is no Coulomb energy loss. Without this guard the plasma
+  // frequency is zero and the Coulomb logarithm diverges, giving 0 * inf = NaN
+  if (energy <= 0. || nne <= 0.) {
+    return 0;
+  }
+
+  // normally 1.0, but the heatboost4/heatboost8 models of Shingles et al. (2022), MNRAS, 512, 6150-6163,
+  // doi:10.1093/mnras/stac902, boosted this loss rate by factors of four and eight to test the
+  // sensitivity of nebular Type Ia ionisation to the non-thermal heating fraction
+  constexpr double boostfactor = 1.;
+
+  const double omegap = std::sqrt(4 * PI * nne * pow2(QE) / ME);
+  const double zetae = H * omegap / 2 / PI;
+  if (energy > 14 * EV) {
+    return boostfactor * nne * 2 * PI * pow4(QE) / energy * std::log(2 * energy / zetae);
+  }
+  const double v = std::sqrt(2 * energy / ME);
+  // Equation 2 of Kozma & Fransson (1992) describes the gamma in this Coulomb logarithm as "Euler's constant (Schunk &
+  // Hays 1971)", but Schunk & Hays (1971), Planet. Space Sci., 19, 113-117, doi:10.1016/0032-0633(71)90071-7, p. 114,
+  // define it by "ln gamma is Euler's constant", i.e. gamma = exp(0.5772) = 1.781 rather than 0.5772 itself.
+  return boostfactor * nne * 2 * PI * pow4(QE) / energy * std::log(ME * pow3(v) / (EXP_EULERGAMMA * pow2(QE) * omegap));
+}
+
+// The fraction of the deposition energy that heats the thermal electrons: equation 8 of Kozma & Fransson (1992, ApJ,
+// 390, 602-621, doi:10.1086/171311). With E_0 = SF_EMIN and the deposition energy E_init, the equation is:
+//
+//   E_init * frac_heating = integral from E_0 to E_max of y(E) L_e(E) dE    (first term)
+//                           + E_0 y(E_0) L_e(E_0)                           (second term)
+//                           + integral from 0 to E_0 of E N(E) dE           (third term)
+//
+// The first term is the Coulomb loss of the electrons on the grid. The second term is the energy of the electrons that
+// the Coulomb loss moves through the bottom of the grid. The third term is the energy of the electrons that a
+// collision puts below the grid. N(E) is the rate at which these electrons appear at the energy E (their equation 11):
+//
+//   N(E) = sum over the transitions of n y(E + eps_trans) sigma_exc(E + eps_trans)                     (excitation)
+//        + sum over the shells of n integral from I to lambda of y(E + eps) sigma_ic(E + eps, eps) d eps  (primary)
+//        + sum over the shells of n integral from 2E + I to E_max of y(E') sigma_ic(E', E + I) dE'      (secondary)
+//
+// The first two terms of equation 8 are the two sums in the function below. The loss function of each row is at
+// engrid_mid(), as in the matrix.
+//
+// The third term without N(E)
+// ---------------------------
+// This code has no function for N(E) and no quadrature over E from 0 to E_0. Each term of N(E) is an integral over
+// y(E'), so the third term is a double integral over E and E'. The code changes the order of the two integrals:
+//
+//   integral from 0 to E_0 of E N(E) dE = integral from E_0 to E_max of y(E') K(E') dE'
+//
+// K(E') is the energy that one electron at E' puts below E_0 for each unit of its path length. It is a sum over the
+// collisions of n sigma(E') times the mean energy below E_0 of the electrons that leave the collision:
+// - an excitation leaves one electron at E' - eps_trans (the excitation term of N);
+// - an ionisation with the energy transfer eps leaves the primary electron at E' - eps (the primary term of N);
+// - the same ionisation ejects the secondary electron at eps - I (the secondary term of N);
+// - an ionisation of an inner shell also gives the Auger electrons of Shingles et al. (2020, MNRAS, 492, 2029-2043,
+//   doi:10.1093/mnras/stz3412), which equation 11 does not have.
+// For an ionisation, the mean is over eps with the distribution P of equation 4. That mean has a closed form, as
+// the matrix terms of the ionisation have.
+//
+// en_below_emin_ev_per_y[j] is K(E') times DELTA_E for column j. The third term is thus the sum over j of yfunc[j]
+// times en_below_emin_ev_per_y[j]. The matrix setup fills the vector where it writes the matrix terms of the same
+// collisions (see sfmatrix_add_ionisation() and add_excitation_energy_below_emin()).
+//
+// This form has two advantages. First, the vector and the matrix count each collision with the same weights. The three
+// terms and the ionisation and excitation fractions of the ions in the matrix then sum to the deposition energy. The
+// difference is rounding (about 3e-8) on each energy grid. Second, the form needs no sub-grid. SF_EMIN (0.1 eV) is
+// much smaller than DELTA_E (3.9 eV for 4096 points), so the grid of the solution cannot resolve the energies from 0
+// to E_0.
+//
+// The lowest grid interval
+// ------------------------
+// On the grid, the energy "below E_0" of an electron is the energy that the rows of the matrix do not hold. Row i
+// holds the energy DELTA_E of each electron at or above engrid(i) + DELTA_E. The second term adds SF_EMIN for each
+// electron in row 0. The lowest grid interval is from SF_EMIN to SF_EMIN + DELTA_E. An electron that appears at an
+// energy E in that interval has only a part of the row weight of row 0. That part is (E - SF_EMIN) / DELTA_E. Row 0
+// and the second term then hold only that part of DELTA_E + SF_EMIN, and the vector holds the rest of E. The energy
+// in the vector for one electron at E is:
+//
+//   E                                           for E < SF_EMIN
+//   SF_EMIN * (1 - (E - SF_EMIN) / DELTA_E)     for E from SF_EMIN to SF_EMIN + DELTA_E
+//   0                                           for E above SF_EMIN + DELTA_E
+//
+// The third term of this code is the integral of N(E) times that energy. For a DELTA_E much smaller than SF_EMIN,
+// it is the third term of equation 8. With SF_EMIN = 0.1 eV and DELTA_E = 3.9 eV, the electrons of the lowest grid
+// interval give about 40 times the energy of the electrons below SF_EMIN.
+auto calculate_frac_heating(const int nonemptymgi, const std::array<double, SFPTS>& yfunc,
+                            std::span<const double> en_below_emin_ev_per_y) -> float {
   // frac_heating multiplied by E_init, which will be divided out at the end
   double frac_heating_Einit = 0.;
   const auto nne = grid::get_nne(nonemptymgi);
 
   for (int i = 0; i < SFPTS; i++) {
-    const double endash = engrid(i);
+    // the loss function at the energy of the matrix diagonal (see solve_spencerfano())
+    const double endash = engrid_mid(i);
 
     // first term
     frac_heating_Einit += yfunc[i] * (electron_loss_rate(endash * EV, nne) / EV) * DELTA_E;
   }
 
-  // second term
-  frac_heating_Einit += SF_EMIN * get_y(yfunc, SF_EMIN) * (electron_loss_rate(SF_EMIN * EV, nne) / EV);
+  // second term. It takes the loss function of row 0 of the matrix, so that the fractions sum to 1 to rounding.
+  frac_heating_Einit += SF_EMIN * yfunc[0] * (electron_loss_rate(engrid_mid(0) * EV, nne) / EV);
 
-  double N_e_contrib_Einit = 0.;
-  // third term, the integral from zero to SF_EMIN by the trapezoid rule on a sub-grid of
-  // NPTS_SUB_E0_INTEGRAL nodes. The integrand has a factor endash and is zero at the lower end, so that
-  // node is omitted.
-  constexpr double delta_endash = SF_EMIN / (NPTS_SUB_E0_INTEGRAL - 1);
-  for (int j = 1; j < NPTS_SUB_E0_INTEGRAL; j++) {
-    const double endash = delta_endash * j;
-    const double weight = (j == (NPTS_SUB_E0_INTEGRAL - 1)) ? 0.5 : 1.;
-    N_e_contrib_Einit += weight * N_e(nonemptymgi, endash * EV, yfunc) * endash * delta_endash;
+  // third term
+  for (int j = 0; j < SFPTS; j++) {
+    frac_heating_Einit += yfunc[j] * en_below_emin_ev_per_y[j];
   }
-  frac_heating_Einit += N_e_contrib_Einit;
 
   const auto frac_heating = static_cast<float>(frac_heating_Einit / E_init_ev);
 
@@ -1182,19 +1033,6 @@ auto get_nt_frac_ionisation(const int nonemptymgi) -> float {
   assert_always(nt_solution[nonemptymgi].frac_ionisation >= 0.);
 
   return nt_solution[nonemptymgi].frac_ionisation;
-}
-
-// fraction of deposited energy that goes into collisional excitation
-auto get_nt_frac_excitation(const int nonemptymgi) -> float {
-  if (NT_SCHEME != NonThermalScheme::NT_SPENCERFANO) {
-    return 0.;
-  }
-
-  const float frac_excitation = nt_solution[nonemptymgi].frac_excitation;
-  assert_always(frac_excitation >= 0.);
-  assert_always(std::isfinite(frac_excitation));
-
-  return frac_excitation;
 }
 
 // Reciprocal work per ion pair, 1/W, from the analytic estimate of Axelrod (1980): high-energy cross-section
@@ -1299,11 +1137,15 @@ auto calculate_nt_ionisation_ratecoeff(const int nonemptymgi, const int element,
   return yscalefactor * y_xs_de;
 }
 
-// Equation 12 of Kozma & Fransson (1992), except modified to be a sum over all shells of an ion (the per-shell
-// ionisation fractions are equation 11 of Shingles et al. 2020). Return the fraction of the deposition energy that
-// ionises the ion, without the recycled Auger energy.
-auto calculate_eff_ionpot_auger_rates(const int nonemptymgi, const int element, const int ion,
-                                      const std::array<double, SFPTS>& yfunc) -> double {
+// Store the ionisation channels of the ion from the Spencer-Fano solution. A channel is a count of Auger electrons.
+// The function stores:
+// - the effective ionisation potential, from equation 12 of Kozma & Fransson (1992) as a sum over all shells of
+//   the ion (the per-shell ionisation fractions are equation 11 of Shingles et al. 2020);
+// - the probability of each channel;
+// - the fraction of the deposition energy for each channel.
+// Return the fraction of the deposition energy that ionises the ion, without the recycled Auger energy.
+auto calculate_ionisation_channels_of_ion(const int nonemptymgi, const int element, const int ion,
+                                          const std::array<double, SFPTS>& yfunc) -> double {
   const int Z = get_atomicnumber(element);
   const int ionstage = get_ionstage(element, ion);
   const int uniqueionindex = get_uniqueionindex(element, ion);
@@ -1318,14 +1160,11 @@ auto calculate_eff_ionpot_auger_rates(const int nonemptymgi, const int element, 
   // where eta is the fraction of the deposition energy going into ionisation of the ion or shell
 
   std::array<double, NT_MAX_AUGER_ELECTRONS + 1> eta_nauger_ionise_over_ionpot_sum{};
-  std::array<double, NT_MAX_AUGER_ELECTRONS + 1> eta_nauger_ionise_sum{};
+  std::array<double, NT_MAX_AUGER_ELECTRONS + 1> frac_deposition_ionisation_by_numaugerelec_before_top_ion_limit{};
   auto& celliondata = get_cell_allions_data(nonemptymgi)[uniqueionindex];
   std::ranges::fill(celliondata.prob_num_auger, 0.);
-  std::ranges::fill(celliondata.ionenfrac_num_auger, 0.);
 
   double eta_over_ionpot_sum = 0.;
-  double eta_sum = 0.;
-  double frac_ionisation_ion = 0.;
   double ionpot_valence = -1;
   int matching_nlsubshell_count = 0;
   for (const auto& collionrow : colliondata) {
@@ -1333,16 +1172,27 @@ auto calculate_eff_ionpot_auger_rates(const int nonemptymgi, const int element, 
       matching_nlsubshell_count++;
       const double frac_ionisation_shell =
           calculate_nt_frac_ionisation_shell(nonemptymgi, element, ion, collionrow, yfunc);
-      eta_sum += frac_ionisation_shell;
-      // with SF_AUGER_CONTRIBUTION_ON, the mean Auger energy per ionisation is re-injected into the
-      // electron pool and gets counted in the heating/excitation fractions, so only the net energy
-      // removed per ionisation (shell potential minus Auger energy) counts as ionisation here.
-      // The subtraction only applies when the matrix really injected the source, which
-      // get_auger_rowstopindex() decides for both sites.
-      const double frac_auger_recycled = (get_auger_rowstopindex(collionrow) > 0)
-                                             ? frac_ionisation_shell * collionrow.en_auger_ev / collionrow.ionpot_ev
-                                             : 0.;
-      frac_ionisation_ion += frac_ionisation_shell - frac_auger_recycled;
+      // with SF_AUGER_CONTRIBUTION_ON, the Auger energy is re-injected into the electron pool and gets counted in
+      // the heating/excitation fractions, so only the net energy removed per ionisation (shell potential minus Auger
+      // energy) counts as ionisation here. This is the Auger energy that sfmatrix_add_ionisation() injects for each
+      // count of Auger electrons. It is zero when the matrix injects no source, which get_auger_rowstopindex()
+      // decides for both sites.
+      for (int numaugerelec = 0; numaugerelec <= NT_MAX_AUGER_ELECTRONS; numaugerelec++) {
+        double en_auger_injected_ev = 0.;
+        if (get_auger_rowstopindex(collionrow) > 0) {
+          if constexpr (SF_AUGER_CONTRIBUTION_DISTRIBUTE_EN) {
+            en_auger_injected_ev =
+                (numaugerelec > 0) ? collionrow.en_auger_ev / (1. - collionrow.prob_num_auger[0]) : 0.;
+          } else {
+            en_auger_injected_ev = collionrow.en_auger_ev;
+          }
+        }
+        // the packet draws need a channel energy that is not negative
+        assert_always(en_auger_injected_ev <= collionrow.ionpot_ev);
+        frac_deposition_ionisation_by_numaugerelec_before_top_ion_limit[numaugerelec] +=
+            frac_ionisation_shell * collionrow.prob_num_auger[numaugerelec] *
+            (1. - (en_auger_injected_ev / collionrow.ionpot_ev));
+      }
       const double ionpot_shell = collionrow.ionpot_ev * EV;
 
       if (ionpot_valence < 0) {
@@ -1357,49 +1207,37 @@ auto calculate_eff_ionpot_auger_rates(const int nonemptymgi, const int element, 
 
       eta_over_ionpot_sum += eta_over_ionpot;
 
-      for (auto a = 0Z; a < std::ssize(eta_nauger_ionise_sum); a++) {
-        eta_nauger_ionise_over_ionpot_sum[a] += eta_over_ionpot * collionrow.prob_num_auger[a];
-        eta_nauger_ionise_sum[a] += frac_ionisation_shell * collionrow.prob_num_auger[a];
+      for (int numaugerelec = 0; numaugerelec <= NT_MAX_AUGER_ELECTRONS; numaugerelec++) {
+        eta_nauger_ionise_over_ionpot_sum[numaugerelec] += eta_over_ionpot * collionrow.prob_num_auger[numaugerelec];
       }
     }
   }
 
-  if (NT_MAX_AUGER_ELECTRONS > 0 && matching_nlsubshell_count > 0 && eta_over_ionpot_sum > 0.) {
-    const int nions = get_nions(element);
-    const int topion = nions - 1;
-    if (ion < topion)  // don't try to ionise the top ion
-    {
-      for (int a = 0; a <= NT_MAX_AUGER_ELECTRONS; a++) {
-        const int upperion = ion + 1 + a;
-        if (upperion <= topion)  // not too many Auger electrons to exceed the top ion of this element
-        {
-          celliondata.prob_num_auger[a] =
-              static_cast<float>(eta_nauger_ionise_over_ionpot_sum[a] / eta_over_ionpot_sum);
-          celliondata.ionenfrac_num_auger[a] = static_cast<float>(eta_nauger_ionise_sum[a] / eta_sum);
-        } else {
-          // the following ensures that multiple ionisations can't send you to an ion stage that is not in
-          // the model. Send it to the highest ion stage instead
-          const int a_replace = topion - ion - 1;
-          celliondata.prob_num_auger.at(a_replace) = static_cast<float>(
-              celliondata.prob_num_auger.at(a_replace) + (eta_nauger_ionise_over_ionpot_sum[a] / eta_over_ionpot_sum));
-          celliondata.ionenfrac_num_auger.at(a_replace) =
-              static_cast<float>(celliondata.ionenfrac_num_auger.at(a_replace) + (eta_nauger_ionise_sum[a] / eta_sum));
-
-          celliondata.prob_num_auger[a] = 0;
-          celliondata.ionenfrac_num_auger[a] = 0.;
-        }
+  // The top ion is not ionised. A channel past the top ion goes to the top ion, because the model has no higher ion.
+  const int topion = get_nions(element) - 1;
+  const bool has_auger_probabilities = NT_MAX_AUGER_ELECTRONS > 0 && eta_over_ionpot_sum > 0.;
+  std::array<float, NT_MAX_AUGER_ELECTRONS + 1> frac_deposition_ionisation_by_numaugerelec{};
+  if (ion < topion) {
+    for (int numaugerelec = 0; numaugerelec <= NT_MAX_AUGER_ELECTRONS; numaugerelec++) {
+      const int numaugerelec_within_top_ion = std::min(ion + 1 + numaugerelec, topion) - ion - 1;
+      if (has_auger_probabilities) {
+        celliondata.prob_num_auger[numaugerelec_within_top_ion] =
+            static_cast<float>(celliondata.prob_num_auger[numaugerelec_within_top_ion] +
+                               (eta_nauger_ionise_over_ionpot_sum[numaugerelec] / eta_over_ionpot_sum));
       }
-    } else {
-      // the top ion cannot be ionised further; keep the documented invariant that the
-      // probabilities sum to one (matching set_axelrod_solution())
-      celliondata.prob_num_auger[0] = 1.;
-      celliondata.ionenfrac_num_auger[0] = 1.;
+      frac_deposition_ionisation_by_numaugerelec[numaugerelec_within_top_ion] +=
+          static_cast<float>(frac_deposition_ionisation_by_numaugerelec_before_top_ion_limit[numaugerelec]);
     }
-  } else {
-    const int a = 0;
-    celliondata.prob_num_auger[a] = 1.;
-    celliondata.ionenfrac_num_auger[a] = 1.;
   }
+  if (ion == topion || !has_auger_probabilities) {
+    // the probabilities sum to one also without ionisation, as in set_axelrod_solution()
+    celliondata.prob_num_auger[0] = 1.;
+  }
+  celliondata.frac_deposition_ionisation_by_numaugerelec = frac_deposition_ionisation_by_numaugerelec;
+
+  // the sum of the channels, so that frac_ionisation divides exactly between them
+  const double frac_ionisation_ion =
+      std::ranges::fold_left(frac_deposition_ionisation_by_numaugerelec_before_top_ion_limit, 0., std::plus<>());
 
   // read_collion_data() gives every ion with a bound electron at least one shell row
   assert_always(matching_nlsubshell_count > 0);
@@ -1433,15 +1271,18 @@ auto nt_ionisation_ratecoeff_sf(const int nonemptymgi, const int element, const 
 // evaluate: the excitation threshold must not be above the top of the energy grid (the cross section
 // would be zero at every grid point, and the clamped start index would wrongly give a nonzero cross
 // section at the top grid point), and there must be either a tabulated collision strength or, for
-// permitted lines, an oscillator strength for the van Regemorter approximation
+// permitted lines, an oscillator strength for the approximation of van Regemorter (1962), ApJ, 136, 906-915,
+// doi:10.1086/147445
 auto has_xs_excitation(const int alltransindex, const double epsilon_trans_ev) -> bool {
   return (epsilon_trans_ev <= SF_EMAX) &&
          (globals::alltrans.coll_str[alltransindex] >= 0 || !globals::alltrans.forbidden[alltransindex]);
 }
 
-// call usexs(j, xs) with the collisional excitation cross section xs [cm^2] at every energy grid point
-// j at or above the transition threshold (en >= epsilon_trans), without materialising a cross section
-// vector. The caller must have checked has_xs_excitation(). epsilon_trans is in erg
+// This function calls usexs(j, xs) for each column j whose middle energy engrid_mid(j) is at or above the transition
+// threshold. xs is the collisional excitation cross section [cm^2] of the column, at engrid_mid(j). The function
+// makes no cross section vector. The first column can start below the threshold. The matrix bands and the analysis
+// of the solution both call this function, so they use the same columns.
+// The caller must have checked has_xs_excitation(). epsilon_trans is in erg
 template <typename Func>
 void xs_excitation_for_each(const int alltransindex, const double statweight_lower, const double epsilon_trans,
                             Func usexs) {
@@ -1452,10 +1293,10 @@ void xs_excitation_for_each(const int alltransindex, const double statweight_low
     const double constantfactor =
         H_ionpot / statweight_lower * globals::alltrans.coll_str[alltransindex] * PI * A_naught_squared;
 
-    const int en_startindex = get_energyindex_ev_gteq(epsilon_trans / EV);
+    const int en_startindex = get_energyindex_ev_gteq((epsilon_trans / EV) - (0.5 * DELTA_E));
 
     for (int j = en_startindex; j < SFPTS; j++) {
-      const double energy = engrid(j) * EV;
+      const double energy = engrid_mid(j) * EV;
       usexs(j, constantfactor / energy);
     }
     return;
@@ -1465,9 +1306,10 @@ void xs_excitation_for_each(const int alltransindex, const double statweight_low
   const double trans_osc_strength = globals::alltrans.osc_strength[alltransindex];
   // permitted E1 electric dipole transitions
 
-  // the A and D ln(U) terms of the Mewe (1972), A&A, 20, 215-221, bibcode 1972A&A....20..215M, equation 5
-  // fitting formula
-  // g(U) = A + B/U + C/U^2 + D*ln(U); see the comment in xs_excitation()
+  // Mewe (1972), A&A, 20, 215-221, bibcode 1972A&A....20..215M, equation 5 fits g(U) = A + B/U + C/U^2 + D*ln(U).
+  // The code keeps the A and D ln(U) terms. Mewe recommends D = sqrt(3)/(2 pi) for all optically allowed
+  // transitions, and the code rounds it to 0.28. Section 2.5 of Shingles et al. (2020) calls this pair the
+  // "first two terms" of the formula.
   constexpr double mewe_A = 0.15;
   constexpr double mewe_D = 0.28;
 
@@ -1479,16 +1321,16 @@ void xs_excitation_for_each(const int alltransindex, const double statweight_low
   const double constantfactor =
       epsilon_trans_ev * prefactor * A_naught_squared * pow2(H_ionpot / epsilon_trans) * trans_osc_strength;
 
-  const int en_startindex = get_energyindex_ev_gteq(epsilon_trans_ev);
+  const int en_startindex = get_energyindex_ev_gteq(epsilon_trans_ev - (0.5 * DELTA_E));
 
   // U = en / epsilon
   // g_bar = mewe_D * std::log(U) + mewe_A
-  // xs = constantfactor * g_bar / engrid(j)
+  // xs = constantfactor * g_bar / engrid_mid(j)
   const double logepsilon = std::log(epsilon_trans_ev);
   for (int j = en_startindex; j < SFPTS; j++) {
-    const double logU = logengrid[j] - logepsilon;
+    const double logU = logengrid_mid[j] - logepsilon;
     const double g_bar = (mewe_D * logU) + mewe_A;
-    usexs(j, constantfactor * g_bar / engrid(j));
+    usexs(j, constantfactor * g_bar / engrid_mid(j));
   }
 }
 
@@ -1510,66 +1352,63 @@ auto calculate_nt_excitation_ratecoeff_perdeposition(const std::array<double, SF
   return y_xs_de / E_init_ev / EV;
 }
 
-// Return the energy rate [erg/cm3/s] going toward non-thermal ionisation of lowerion
-auto ion_ntion_energyrate(const int nonemptymgi, const int element, const int lowerion) -> double {
-  const double nnlowerion = get_nnion(nonemptymgi, element, lowerion);
-  double enrate = 0.;
-  const auto maxupperion = nt_ionisation_maxupperion(element, lowerion);
-  for (int upperion = lowerion + 1; upperion <= maxupperion; upperion++) {
-    const double upperionprobfrac = nt_ionisation_upperion_probability(nonemptymgi, element, lowerion, upperion, false);
-    const double epsilon_trans = epsilon(element, upperion, 0) - epsilon(element, lowerion, 0);
-    enrate += nnlowerion * upperionprobfrac * epsilon_trans;
+// Select an ion to ionise, weighted by the fraction of the deposition energy that ionises each ion in the
+// Spencer-Fano solution. A cell without a Spencer-Fano solution has the Axelrod fractions and only single
+// ionisations. The weight of an ion is then its ionisation rate with the work per ion pair, times the energy from its
+// ground level to the ground level of the next ion. Returns {-1, -1} if every weight is zero, e.g. because the
+// deposition rate density is zero (the caller then deposits the packet as heat).
+auto select_nt_ionisation(const int nonemptymgi, rngstate_type& rngstate) -> std::tuple<int, int> {
+  const auto cell_ion_data = get_cell_allions_data(nonemptymgi);
+  const auto frac_deposition_ionisation_of_ion = [&](const int uniqueionindex) {
+    return std::ranges::fold_left(cell_ion_data[uniqueionindex].frac_deposition_ionisation_by_numaugerelec, 0.,
+                                  std::plus<>());
+  };
+  const auto axelrod_ionisation_energyrate_of_ion = [&](const int uniqueionindex) {
+    const auto [element, ion] = get_ionfromuniqueionindex(uniqueionindex);
+    if (ion >= get_nions(element) - 1) {
+      return 0.;
+    }
+    return get_nnion(nonemptymgi, element, ion) * nt_ionisation_ratecoeff_wfapprox(nonemptymgi, element, ion) *
+           (epsilon(element, ion + 1, 0) - epsilon(element, ion, 0));
+  };
+
+  double ionisation_energy_weight_total = 0.;
+  for (int uniqueionindex = 0; uniqueionindex < std::ssize(cell_ion_data); uniqueionindex++) {
+    ionisation_energy_weight_total += frac_deposition_ionisation_of_ion(uniqueionindex);
   }
-
-  const double gamma_nt = nt_ionisation_ratecoeff(nonemptymgi, element, lowerion);
-  return gamma_nt * enrate;
-}
-
-// Return the energy rate density [erg/cm3/s] going toward non-thermal ionisation in a cell
-auto get_ntion_energyrate(const int nonemptymgi) -> double {
-  double ratetotal = 0.;
-  for (int ielement = 0; ielement < get_nelements(); ielement++) {
-    const int nions = get_nions(ielement);
-    for (int ilowerion = 0; ilowerion < nions - 1; ilowerion++) {
-      ratetotal += ion_ntion_energyrate(nonemptymgi, ielement, ilowerion);
+  const bool has_spencerfano_ionisation_energies = ionisation_energy_weight_total > 0.;
+  if (!has_spencerfano_ionisation_energies) {
+    for (int uniqueionindex = 0; uniqueionindex < std::ssize(cell_ion_data); uniqueionindex++) {
+      ionisation_energy_weight_total += axelrod_ionisation_energyrate_of_ion(uniqueionindex);
     }
   }
-  return ratetotal;
-}
 
-// select an ion to ionise, weighted by each ion's non-thermal ionisation energy rate. Returns {-1, -1}
-// if no ion can be selected because the total rate is zero (the caller then deposits the packet as heat).
-auto select_nt_ionisation(const int nonemptymgi, rngstate_type& rngstate) -> std::tuple<int, int> {
-  const double ratetotal = get_ntion_energyrate(nonemptymgi);
+  const auto ionisation_energy_weight = [&](const int uniqueionindex) {
+    return has_spencerfano_ionisation_energies ? frac_deposition_ionisation_of_ion(uniqueionindex)
+                                               : axelrod_ionisation_energyrate_of_ion(uniqueionindex);
+  };
 
-  if (!(ratetotal > 0.)) {
-    // No ion has a non-zero non-thermal ionisation energy rate. This happens when the cell's deposition
-    // rate density is zero (nt_ionisation_ratecoeff is then zero everywhere), e.g. a cell reached by
-    // energy for the first time this timestep, whose stored deposition rate is still from the previous
-    // (dark) timestep. Signal that no ion can be selected.
+  if (!(ionisation_energy_weight_total > 0.)) {
     return {-1, -1};
   }
 
   const double zrand = rng_uniform(rngstate);
 
-  // select based on the calculated energy going to ionisation for each ion
-  double ratesum = 0.;
-  for (int ielement = 0; ielement < get_nelements(); ielement++) {
-    const int nions = get_nions(ielement);
-    for (int ilowerion = 0; ilowerion < nions - 1; ilowerion++) {
-      ratesum += ion_ntion_energyrate(nonemptymgi, ielement, ilowerion);
-      // Strict comparison ensures that zrand == 0 skips leading ions with zero rate.
-      if (ratesum > zrand * ratetotal) {
-        return {ielement, ilowerion};
-      }
+  double ionisation_energy_weight_sum = 0.;
+  for (int uniqueionindex = 0; uniqueionindex < std::ssize(cell_ion_data); uniqueionindex++) {
+    ionisation_energy_weight_sum += ionisation_energy_weight(uniqueionindex);
+    // Strict comparison ensures that zrand == 0 skips leading ions with zero weight.
+    if (ionisation_energy_weight_sum > zrand * ionisation_energy_weight_total) {
+      return get_ionfromuniqueionindex(uniqueionindex);
     }
   }
-  fatal_crash("select_nt_ionisation: no ion selected in cell {}: ratesum {} zrand {} ratetotal {}",
-              grid::get_mgi_of_nonemptymgi(nonemptymgi), ratesum, zrand, ratetotal);
+  fatal_crash("select_nt_ionisation: no ion selected in cell {}: sum {} zrand {} total {}",
+              grid::get_mgi_of_nonemptymgi(nonemptymgi), ionisation_energy_weight_sum, zrand,
+              ionisation_energy_weight_total);
 }
 
 void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::array<double, SFPTS>& yfunc,
-                         const bool verbose) {
+                         std::span<const double> en_below_emin_ev_per_y, const bool verbose) {
   const auto nne = grid::get_nne(nonemptymgi);
   const auto nntot = get_nnion_tot(nonemptymgi);
   const auto nnetot = grid::get_nnetot(nonemptymgi);
@@ -1581,6 +1420,11 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
   // node-shared memory
   THREADLOCALONHOST std::vector<NonThermalExcitation> tmp_excitation_list;
   tmp_excitation_list.clear();
+
+  // the loop below skips the ions without population, so these keep no ionisation energy of an earlier solution
+  for (auto& iondata : get_cell_allions_data(nonemptymgi)) {
+    std::ranges::fill(iondata.frac_deposition_ionisation_by_numaugerelec, 0.);
+  }
 
   for (int element = 0; element < get_nelements(); element++) {
     const int Z = get_atomicnumber(element);
@@ -1604,7 +1448,7 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
         printlnlog("    nnion/nntot: {:g}", nnion / nntot);
       }
 
-      const double frac_ionisation_ion = calculate_eff_ionpot_auger_rates(nonemptymgi, element, ion, yfunc);
+      const double frac_ionisation_ion = calculate_ionisation_channels_of_ion(nonemptymgi, element, ion, yfunc);
 
       // do not ionise the top ion
       if (ion < nions - 1) {
@@ -1617,6 +1461,8 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
       // excitation from all levels is expensive, so we limit it to a maximum number of levels
       const int nlevels = std::min(get_nlevels(element, ion), NTEXCITATION_MAXNLEVELS_LOWER);
       const bool above_minionfraction = (nnion >= MIN_ION_OVER_NNTOT * get_nnion_tot(nonemptymgi));
+      const bool levelpops_follow_nt_excitation =
+          elem_has_nlte_levels(element) && !elem_nlte_solve_fell_back_to_lte(nonemptymgi, element);
 
       // mark the current size so that this ion's entries can be removed again if its
       // frac_excitation_ion total turns out to be invalid below
@@ -1652,9 +1498,13 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
           frac_excitation_ion += frac_excitation_thistrans;
 
           assert_always(std::isfinite(ratecoeffperdeposition));
-          // Fe V is excluded. Its small atomic data set depletes the ground multiplet and stops the
-          // recombination.
-          if (above_minionfraction && ratecoeffperdeposition > 0 && (Z != 26 || ionstage != 5)) {
+          // The list leaves out Fe V, because its small atomic data set depletes the ground multiplet and stops the
+          // recombination. With COLLISIONAL_HEATING_FROM_LEVELPOPS, the list also leaves out each element whose
+          // level populations do not follow the excitation. These are the elements without NLTE levels and the
+          // elements whose last NLTE solve in the cell fell back to LTE. Otherwise the thermal balance loses the
+          // part of this energy that the macro atom gives to the gas in collisions.
+          if (above_minionfraction && ratecoeffperdeposition > 0 && (Z != 26 || ionstage != 5) &&
+              (levelpops_follow_nt_excitation || !COLLISIONAL_HEATING_FROM_LEVELPOPS)) {
             tmp_excitation_list.push_back({
                 .frac_deposition = frac_excitation_thistrans,
                 .ratecoeffperdeposition = ratecoeffperdeposition,
@@ -1708,7 +1558,7 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
         }
         double prob_sum = 0.;
         for (int upperion = ion + 1; upperion <= nt_ionisation_maxupperion(element, ion); upperion++) {
-          const double probability = nt_ionisation_upperion_probability(nonemptymgi, element, ion, upperion, false);
+          const double probability = nt_ionisation_upperion_probability(nonemptymgi, element, ion, upperion);
           prob_sum += probability;
           if (probability > 0. && verbose) {
             printlog(" {}: {:.3f}", get_ionstage(element, upperion), probability);
@@ -1719,26 +1569,15 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
 
         if (verbose) {
           printlnlog("");
-          printlog("         enfrac to ionstage:");
-        }
-        double enfrac_sum = 0.;
-        for (int upperion = ion + 1; upperion <= nt_ionisation_maxupperion(element, ion); upperion++) {
-          const double probability = nt_ionisation_upperion_probability(nonemptymgi, element, ion, upperion, true);
-          enfrac_sum += probability;
-          if (probability > 0. && verbose) {
-            printlog(" {}: {:.3f}", get_ionstage(element, upperion), probability);
-          }
-        }
-        assert_always(fabs(enfrac_sum - 1.0) <= 1e-2 ||
-                      (nt_ionisation_ratecoeff_sf(nonemptymgi, element, ion) < 1e-20));
-        if (verbose) {
-          printlnlog("");
         }
       }
     }
   }
 
-  nt_solution[nonemptymgi].frac_excitation_of_stored_list = 0.;
+  double frac_excitation_of_stored_list = 0.;
+  // The excitation energy of the transitions outside the stored list. The list has a maximum length and excludes
+  // some ions, and it is empty if nt_excitations_stored is zero.
+  double frac_excitation_outside_list = frac_excitation_total;
   if (nt_excitations_stored > 0) {
     // sort by descending frac_deposition
     std::ranges::SORT_OR_STABLE_SORT(tmp_excitation_list, std::ranges::greater{},
@@ -1753,14 +1592,14 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
       tmp_excitation_list.resize(nt_excitations_stored);
     }
 
-    nt_solution[nonemptymgi].frac_excitations_list_size = static_cast<int>(std::ssize(tmp_excitation_list));
+    nt_solution[nonemptymgi].excitations_list_count = static_cast<int>(std::ssize(tmp_excitation_list));
     std::ranges::copy(tmp_excitation_list, get_cell_ntexcitations(nonemptymgi).begin());
 
     const auto T_e = grid::Te_allcells[nonemptymgi];
     if (verbose) {
       printlnlog("  Top non-thermal excitation fractions (total excitations = {}):",
-                 nt_solution[nonemptymgi].frac_excitations_list_size);
-      const int ntransdisplayed = std::min(10, nt_solution[nonemptymgi].frac_excitations_list_size);
+                 nt_solution[nonemptymgi].excitations_list_count);
+      const int ntransdisplayed = std::min(10, nt_solution[nonemptymgi].excitations_list_count);
 
       for (int excitationindex = 0; excitationindex < ntransdisplayed; excitationindex++) {
         const auto& ntexc = tmp_excitation_list[excitationindex];
@@ -1809,12 +1648,23 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
     std::ranges::SORT_OR_STABLE_SORT(get_cell_ntexcitations(nonemptymgi), std::ranges::less{},
                                      &NonThermalExcitation::alltransindex);
 
-    // sum in the order of the packet selection in do_ntlepton_deposit()
-    double frac_excitation_of_stored_list = 0.;
     for (const auto& ntexcitation : get_cell_ntexcitations(nonemptymgi)) {
       frac_excitation_of_stored_list += ntexcitation.frac_deposition;
     }
-    nt_solution[nonemptymgi].frac_excitation_of_stored_list = frac_excitation_of_stored_list;
+    // the sum before the scale factor below, so that the energy that the scale factor removes is not heating
+    frac_excitation_outside_list = frac_excitation_total - frac_excitation_of_stored_list;
+    // A bad solution can give more than the deposition energy to ionisation and excitation. The packets then
+    // reach only the fraction 1 - frac_ionisation, so each stored transition gets its part of that fraction. The
+    // rate coefficients of the NLTE matrix get the same factor.
+    const double frac_not_ionisation = std::max(0., 1. - frac_ionisation_total);
+    if (frac_excitation_of_stored_list > frac_not_ionisation) {
+      const double stored_excitation_scale = frac_not_ionisation / frac_excitation_of_stored_list;
+      for (auto& ntexcitation : get_cell_ntexcitations(nonemptymgi)) {
+        ntexcitation.frac_deposition *= stored_excitation_scale;
+        ntexcitation.ratecoeffperdeposition *= stored_excitation_scale;
+      }
+      frac_excitation_of_stored_list = frac_not_ionisation;
+    }
 
   }  // nt_excitations_stored > 0
 
@@ -1824,16 +1674,17 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
 
   double nne_nt_max = 0.;
   for (int i = 0; i < SFPTS; i++) {
-    const double endash = engrid(i);
+    // yfunc[i] is the solution at the middle of grid interval i
+    const double endash = engrid_mid(i);
     const double delta_endash = DELTA_E;
     // 1 / v for a non-relativistic electron of kinetic energy endash [eV], in sec/cm
     const double oneovervelocity = std::sqrt(ME / (2 * endash * EV));
     nne_nt_max += yscalefactor * yfunc[i] * oneovervelocity * delta_endash;
   }
 
-  nt_solution[nonemptymgi].frac_excitation = static_cast<float>(frac_excitation_total);
   nt_solution[nonemptymgi].frac_ionisation = static_cast<float>(frac_ionisation_total);
-  const auto frac_heating_calculated = calculate_frac_heating(nonemptymgi, yfunc);
+  nt_solution[nonemptymgi].frac_excitation_of_stored_list = frac_excitation_of_stored_list;
+  const auto frac_heating_calculated = calculate_frac_heating(nonemptymgi, yfunc, en_below_emin_ev_per_y);
   const double frac_sum = frac_heating_calculated + frac_excitation_total + frac_ionisation_total;
 
   if (verbose) {
@@ -1845,19 +1696,33 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
 
     printlnlog("  frac_heating_tot:    {:g}", frac_heating_calculated);
     printlnlog("  frac_excitation_tot: {:g}", frac_excitation_total);
+    printlnlog("  frac_excitation of the stored list: {:g}", frac_excitation_of_stored_list);
     printlnlog("  frac_ionisation_tot: {:g}", frac_ionisation_total);
     printlnlog("  frac_sum:            {:g} (should be close to 1.0)", frac_sum);
   }
 
-  // force frac_sum to be 1.0 by adjusting frac_heating. Clamp to [0, 1] so a bad solution (where
-  // excitation + ionisation exceed 1) cannot feed a negative heating fraction into the T_e solver.
+  // The heating fraction is the result of calculate_frac_heating() plus the excitation energy of the transitions
+  // outside the stored list. do_ntlepton_deposit() makes a k-packet from that excitation energy, so the thermal
+  // balance must count it as heating.
   nt_solution[nonemptymgi].frac_heating =
-      static_cast<float>(std::clamp(1. - frac_excitation_total - frac_ionisation_total, 0., 1.));
+      static_cast<float>(std::clamp(frac_heating_calculated + frac_excitation_outside_list, 0., 1.));
 
-  if (!ftol<0.002>(frac_sum, 1.0)) {
+  // The matrix and the analysis use the same row weights. frac_sum thus differs from 1 by the rounding of the float
+  // frac_heating (about 3e-8), and by the fractions of the ions below MIN_ION_OVER_NNTOT. The analysis above counts
+  // these ions, but the matrix does not include them, and each one adds at most about 1e-8. A larger difference
+  // shows that a term counts some energy two times or not at all.
+  if (!ftol<1e-5>(frac_sum, 1.0)) {
+    // The packets give the fraction 1 - frac_ionisation - frac_excitation_of_stored_list to k-packets, whatever the
+    // stored frac_heating is. For a solution that fails the check, the thermal balance takes that same fraction, so
+    // that it counts no energy two times. The clamp keeps a negative fraction out of the T_e solver.
+    nt_solution[nonemptymgi].frac_heating =
+        static_cast<float>(std::clamp(1. - frac_excitation_of_stored_list - frac_ionisation_total, 0., 1.));
     printlnlog("[warning] frac_sum is {:g}, but should be 1.0", frac_sum);
-    printlnlog("  (replacing calculated frac_heating_tot {:g} with {:g} to make frac_sum = 1.0)",
-               frac_heating_calculated, nt_solution[nonemptymgi].frac_heating);
+    printlnlog(
+        "  (replacing the calculated heating fraction {:g} with {:g}, which is 1 - frac_ionisation - the excitation "
+        "fraction {:g} that the packets give to the stored list)",
+        frac_heating_calculated + frac_excitation_outside_list, nt_solution[nonemptymgi].frac_heating,
+        frac_excitation_of_stored_list);
   }
 }
 
@@ -1881,7 +1746,8 @@ struct ExcitationBand {
 // level with population nnlevel,
 //   nnlevel * (integral of y(E') sigma_exc(E') dE' over E' in [E, E + epsilon_trans]).
 // The integral is discretised with quadrature weight DELTA_E per column; the final column, which contains
-// the endpoint E + epsilon_trans, gets only the partial weight epsilon_trans_ev - nbinsfull * DELTA_E.
+// the endpoint E + epsilon_trans, gets only the partial weight epsilon_trans_ev - nbinsfull * DELTA_E. The cross
+// section of each column is at the middle of its grid interval (see xs_excitation_for_each()).
 // (a std::map keyed by band width keeps the iteration order deterministic for reproducible builds)
 void sfmatrix_accumulate_excitation(std::map<int, ExcitationBand>& excitationbands, const int nonemptymgi,
                                     const int element, const int ion) {
@@ -1963,6 +1829,31 @@ void sfmatrix_apply_excitation(std::span<double> sfmatrixuppertri,
   }
 }
 
+// This function adds the energy below SF_EMIN of the electrons that excite a transition, for each unit of y at each
+// grid energy. This is the excitation term of N(E) in the third term of the heating fraction (see the derivation at
+// calculate_frac_heating()). An electron at engrid(j) has the row weight 1 in each row from 0 to j. With the boundary
+// term of calculate_frac_heating(), these rows hold the energy (j + 1) * DELTA_E + SF_EMIN (see E_init_ev). An
+// excitation with the band width nbinsfull takes all of these rows if j < nbinsfull, so the energy that stays after
+// the transition energy is below SF_EMIN.
+//
+// For j == nbinsfull, the excitation takes the endpoint row weight in row 0, and the boundary term loses SF_EMIN times
+// that row weight. The endpoint row weight of a transition is (epsilon_trans_ev - nbinsfull * DELTA_E) / DELTA_E.
+// The rate factors are the level population, the cross section, and DELTA_E. band.interior[j] holds the sum of the
+// rate factors, and band.endpoint[j] holds the sum of the rate factors times the endpoint row weight.
+void add_excitation_energy_below_emin(std::span<double> en_below_emin_ev_per_y,
+                                      const std::map<int, ExcitationBand>& excitationbands) {
+  for (const auto& [nbinsfull, band] : excitationbands) {
+    for (int j = 0; j < std::min(nbinsfull, SFPTS); j++) {
+      // the transition energy times the rate factors is DELTA_E * (nbinsfull * interior[j] + endpoint[j])
+      en_below_emin_ev_per_y[j] +=
+          ((((j + 1 - nbinsfull) * DELTA_E) + SF_EMIN) * band.interior[j]) - (DELTA_E * band.endpoint[j]);
+    }
+    if (nbinsfull < SFPTS) {
+      en_below_emin_ev_per_y[nbinsfull] += SF_EMIN * band.endpoint[nbinsfull];
+    }
+  }
+}
+
 // add the ionisation terms of equation 7 of Kozma & Fransson (1992) to the Spencer-Fano matrix. With E = engrid(i) the
 // row energy, E' = engrid(j) the primary energy, I = ionpot_ev, and epsilon = I + E_secondary the energy transfer, each
 // shell contributes the two double integrals of that equation over y(E') sigma_ic(E', epsilon):
@@ -1975,7 +1866,22 @@ void sfmatrix_apply_excitation(std::span<double> sfmatrixuppertri,
 // into the shell's total cross section times the secondary-electron energy distribution of their equation 4 makes the
 // inner epsilon integrals analytic (the atan expressions below); the outer E' integrals are discretised with quadrature
 // weight DELTA_E per column.
-void sfmatrix_add_ionisation(std::span<double> sfmatrixuppertri, const int Z, const int ionstage, const double nnion) {
+//
+// Each matrix term is a probability: an ionisation by a primary at E' moves an electron across an energy. The primary
+// falls below that energy (first integral), or the secondary starts above it (second integral). The code does not
+// take this probability at the row energy E alone. It takes the mean over one grid interval: the energies from
+// E - DELTA_E to E for the primary, and from E to E + DELTA_E for the secondary. In terms of epsilon, the lower limit
+// of the inner integral covers one grid interval. The interval is [E' - E, E' - E + DELTA_E] for the first integral.
+// It is [E + I, E + I + DELTA_E] for the second integral.
+//
+// An electron that ends between two grid points thus counts in the row between them in proportion to its position.
+// The excitation bands and the Auger source rows use the same row weight. The sum of the rows of a column times
+// DELTA_E is then the exact mean energy that the primary loses, less the mean energy of the secondary above SF_EMIN.
+// The probability at the row energy alone gives an energy error that changes with the position of I between two grid
+// points. The function also adds the energy below SF_EMIN of the electrons of each ionisation to
+// en_below_emin_ev_per_y.
+void sfmatrix_add_ionisation(std::span<double> sfmatrixuppertri, std::span<double> en_below_emin_ev_per_y, const int Z,
+                             const int ionstage, const double nnion) {
   std::array<double, SFPTS> vec_xs_ionisation{};
   for (const auto& collionrow : colliondata) {
     if (collionrow.Z == Z && collionrow.ionstage == ionstage) {
@@ -1987,52 +1893,92 @@ void sfmatrix_add_ionisation(std::span<double> sfmatrixuppertri, const int Z, co
 
       const int xsstartindex = get_xs_ionisation_vector(vec_xs_ionisation, collionrow);
       assert_always(xsstartindex >= 0);
-      // The clamps on the epsilon limits below keep the energy transfer physical. The max on the lower limit is
-      // load-bearing rather than defensive: without it the integration range goes unphysical and the heating,
-      // ionisation, and excitation fractions stop summing to 100%. (The min on the upper limit is inert given
-      // this loop's start index, which already guarantees endash >= ionpot_ev, but it states the bound.) The
-      // same clamping is done in the CMFGEN source code; see Li, Hillier & Dessart (2012) for the code's description.
+      // The max in atan_integral below sets the antiderivative to zero for an epsilon below I, which keeps the energy
+      // transfer physical. This max is necessary and not defensive: the lower limit (j - i) * DELTA_E of the first
+      // integral is below I in the first columns of each row. Without the max, those terms include an energy transfer
+      // below I, and the heating, ionisation, and excitation fractions do not sum to 100%. The min in epsilon_upper[j]
+      // has no effect, because the column loop starts at xsstartindex, where endash >= ionpot_ev, but it states the
+      // bound. The CMFGEN source code has the same limits; see Li, Hillier & Dessart (2012) for the description of
+      // that code.
+      //
       // The inner epsilon integral of P(E', epsilon - I) has the closed form
       //   [atan((epsilon - I) / J)] / atan((E' - I) / (2 J))
       // evaluated between the epsilon limits: J * atan((epsilon - I) / J) is the antiderivative of the
       // Lorentzian 1 / (1 + (epsilon - I)^2 / J^2) in equation 4 of Kozma & Fransson (1992), and the J cancels against
-      // equation 4's normalisation factor 1 / (J * atan((E' - I) / (2 J))).
+      // equation 4's normalisation factor 1 / (J * atan((E' - I) / (2 J))). Equation 4 adapts the shape that Opal,
+      // Peterson & Beaty (1971) fitted to their measurements. It has the exponent 2 in place of their 2.1, so that the
+      // integral has a closed form.
       // int_eps_upper[j] is the antiderivative at epsilon = (E' + I) / 2, the upper limit shared by both
       // integrals of Kozma & Fransson (1992) (the faster post-collision electron is by convention the primary, so the
       // energy transfer cannot exceed (E' + I) / 2). prefactors[j] collects the column-only factors: ion density, shell
-      // cross section sigma_ic(E'), the dE' quadrature weight, and equation 4's normalisation.
-      std::array<double, SFPTS> int_eps_upper = {0};
-      std::array<double, SFPTS> prefactors = {0};
+      // cross section sigma_ic at the middle of the grid interval (see get_xs_ionisation_vector()), the dE' quadrature
+      // weight, and equation 4's normalisation.
+      //
+      // atan_integral(epsilon) is the integral of atan(max(x - I, 0) / J) over x from 0 to epsilon. It gives the mean
+      // of the antiderivative over a grid interval with no quadrature. It is zero for epsilon <= I.
+      const auto atan_integral = [ionpot_ev, J](const double epsilon) {
+        const double u = std::max(epsilon - ionpot_ev, 0.) / J;
+        return J * ((u * std::atan(u)) - (0.5 * std::log1p(u * u)));
+      };
+      std::vector<double> epsilon_upper(SFPTS, 0.);
+      std::vector<double> int_eps_upper(SFPTS, 0.);
+      std::vector<double> atan_integral_upper(SFPTS, 0.);
+      std::vector<double> prefactors(SFPTS, 0.);
       for (int j = xsstartindex; j < SFPTS; j++) {
         const double endash = engrid(j);
-        const double epsilon_upper = std::min((endash + ionpot_ev) / 2, endash);
-        int_eps_upper[j] = std::atan((epsilon_upper - ionpot_ev) / J);
+        epsilon_upper[j] = std::min((endash + ionpot_ev) / 2, endash);
+        int_eps_upper[j] = std::atan((epsilon_upper[j] - ionpot_ev) / J);
+        atan_integral_upper[j] = atan_integral(epsilon_upper[j]);
         // if the ionisation threshold falls exactly on a grid point, the normalisation is atan(0) = 0
-        // there; the epsilon integration range is then empty (epsilon_upper == I == epsilon_lower), so the
+        // there; the epsilon integration range is then empty (epsilon_upper == I, and the antiderivative is zero up
+        // to I), so the
         // contribution is zero, and the guard avoids a 0/0 or x/0 that would put NaN into the matrix
         const double atan_norm = std::atan((endash - ionpot_ev) / 2 / J);
         prefactors[j] = (atan_norm > 0.) ? vec_xs_ionisation[j] * nnion * DELTA_E / atan_norm : 0.;
       }
 
-      // The lower limit of the first integral of Kozma & Fransson (1992) is epsilon = E' - E, the smallest energy loss
-      // that drops a primary at E' below the row energy E (clamped to at least I, the smallest physical energy
-      // transfer). epsilon_lower = max(endash - en, ionpot_ev) depends on the matrix indices (i, j) only
-      // through the energy difference endash - en = (j - i) * DELTA_E on this uniform grid, so the
-      // antiderivative atan((epsilon_lower - I) / J) can be tabulated by the column offset (j - i).
-      std::array<double, SFPTS> int_eps_lower_tab{};
+      // The mean over [epsilon_lower, epsilon_lower + DELTA_E] of the antiderivative for column j, where the upper
+      // limit of epsilon is inside the interval. Above the upper limit, the antiderivative keeps its value at the
+      // limit. atan_integral_lower is atan_integral(epsilon_lower).
+      const auto atan_mean_across_upper = [&](const int j, const double epsilon_lower,
+                                              const double atan_integral_lower) {
+        return (atan_integral_upper[j] + (int_eps_upper[j] * (epsilon_lower + DELTA_E - epsilon_upper[j])) -
+                atan_integral_lower) /
+               DELTA_E;
+      };
+
+      // The lower limit of the first integral of Kozma & Fransson (1992) is epsilon = E' - E. This is the smallest
+      // energy loss that drops a primary at E' below the row energy E. The limit depends on the matrix indices (i, j)
+      // only through the energy difference endash - en = (j - i) * DELTA_E on this uniform grid. The code thus
+      // tabulates the integral of the antiderivative, and its mean over one grid interval, by the column offset
+      // (j - i).
+      //
+      // Each mean is a difference of two atan_integral values that can be thousands of times larger than the
+      // difference. The rounding error of a matrix term is thus about 2e-12 of prefactors[j], and a term that is zero
+      // in exact arithmetic can have the wrong sign at that size. No code depends on the sign of these terms.
+      std::vector<double> atan_integral_offset(SFPTS + 1, 0.);
+      for (int d = 0; d <= SFPTS; d++) {
+        atan_integral_offset[d] = atan_integral(d * DELTA_E);
+      }
+      std::vector<double> atan_mean_offset(SFPTS, 0.);
       for (int d = 0; d < SFPTS; d++) {
-        const double epsilon_lower = std::max(d * DELTA_E, ionpot_ev);
-        int_eps_lower_tab[d] = std::atan((epsilon_lower - ionpot_ev) / J);
+        atan_mean_offset[d] = (atan_integral_offset[d + 1] - atan_integral_offset[d]) / DELTA_E;
       }
 
-      // Both integrals run over endash >= en (skipping the zero-cross-section points below xsstartindex),
-      // but their supports are exactly complementary: for endash >= ionpot_ev, the first integral is
-      // nonzero iff its epsilon_lower = max(endash - en, ionpot_ev) is below epsilon_upper, which reduces
-      // to (j - 2i) * DELTA_E < SF_EMIN + ionpot_ev, and the second is nonzero iff
-      // epsilon_upper > en + ionpot_ev, which reduces to (j - 2i) * DELTA_E > SF_EMIN + ionpot_ev (at
-      // equality both epsilon ranges are empty). The column loop splits at that crossover, so no clamp is
-      // needed, and the second region reads no offset table.
-      const int kcross = static_cast<int>(std::ceil((SF_EMIN + ionpot_ev) / DELTA_E));
+      // Both integrals run over endash >= en. They skip the points below xsstartindex, where the cross section is
+      // zero. The supports of the two integrals are exactly complementary. For endash >= ionpot_ev:
+      // - the first integral is nonzero if and only if its lower limit endash - en is below epsilon_upper, which
+      //   reduces to (j - 2i) * DELTA_E < SF_EMIN + ionpot_ev;
+      // - the second integral is nonzero if and only if epsilon_upper > en + ionpot_ev, which reduces to
+      //   (j - 2i) * DELTA_E > SF_EMIN + ionpot_ev.
+      // At equality, both epsilon ranges are empty. The column loop splits at that crossover.
+      //
+      // For the first integral, the interval of the lower limit is all below epsilon_upper if and only if
+      // (j - 2i + 2) * DELTA_E <= SF_EMIN + ionpot_ev. For the second integral, this is true if and only if
+      // (j - 2i - 2) * DELTA_E >= SF_EMIN + ionpot_ev. The columns between these limits have epsilon_upper inside the
+      // interval.
+      const int crossover_j_minus_2i_ceil = static_cast<int>(std::ceil((SF_EMIN + ionpot_ev) / DELTA_E));
+      const int crossover_j_minus_2i_floor = static_cast<int>(std::floor((SF_EMIN + ionpot_ev) / DELTA_E));
 
       for (int i = 0; i < SFPTS; i++) {
         // i is the matrix row index. The row energy is E = engrid(i).
@@ -2040,50 +1986,138 @@ void sfmatrix_add_ionisation(std::span<double> sfmatrixuppertri, const int Z, co
         const int rowoffset = uppertriangular(i, 0);
 
         // The lower limit of the second integral of Kozma & Fransson (1992) is epsilon = E + I, the smallest energy
-        // transfer that leaves the ejected secondary above the row energy (E_secondary = epsilon - I > E), so its
-        // antiderivative atan((epsilon_lower - I) / J) reduces to atan(en / J)
-        const double int_eps_lower2 = std::atan(en / J);
+        // transfer that leaves the ejected secondary above the row energy (E_secondary = epsilon - I > E)
+        const double atan_integral_row = atan_integral(en + ionpot_ev);
+        const double atan_mean_row = (atan_integral(en + ionpot_ev + DELTA_E) - atan_integral_row) / DELTA_E;
 
-        const int jstart = std::max(i, xsstartindex);
-        const int jcross = std::clamp((2 * i) + kcross, jstart, SFPTS);
+        const int column_start_at_or_above_ionpot = std::max(i, xsstartindex);
+        const int column_crossover =
+            std::clamp((2 * i) + crossover_j_minus_2i_ceil, column_start_at_or_above_ionpot, SFPTS);
+        const int column_start_first_integral_across_upper =
+            std::clamp((2 * i) + crossover_j_minus_2i_floor - 1, column_start_at_or_above_ionpot, column_crossover);
+        const int column_end_second_integral_across_upper =
+            std::clamp((2 * i) + crossover_j_minus_2i_ceil + 2, column_crossover, SFPTS);
 
         // j is the matrix column index which corresponds to the piece of the integral at y(E') where
         // E' >= E and E' = engrid(j)
-        for (int j = jstart; j < jcross; j++) {
-          sfmatrixuppertri[rowoffset + j] += prefactors[j] * (int_eps_upper[j] - int_eps_lower_tab[j - i]);
+        for (int j = column_start_at_or_above_ionpot; j < column_start_first_integral_across_upper; j++) {
+          sfmatrixuppertri[rowoffset + j] += prefactors[j] * (int_eps_upper[j] - atan_mean_offset[j - i]);
         }
-        for (int j = jcross; j < SFPTS; j++) {
-          sfmatrixuppertri[rowoffset + j] += prefactors[j] * (int_eps_lower2 - int_eps_upper[j]);
+        for (int j = column_start_first_integral_across_upper; j < column_crossover; j++) {
+          const double atan_mean = atan_mean_across_upper(j, (j - i) * DELTA_E, atan_integral_offset[j - i]);
+          sfmatrixuppertri[rowoffset + j] += prefactors[j] * (int_eps_upper[j] - atan_mean);
+        }
+        for (int j = column_crossover; j < column_end_second_integral_across_upper; j++) {
+          const double atan_mean = atan_mean_across_upper(j, en + ionpot_ev, atan_integral_row);
+          sfmatrixuppertri[rowoffset + j] += prefactors[j] * (atan_mean - int_eps_upper[j]);
+        }
+        for (int j = column_end_second_integral_across_upper; j < SFPTS; j++) {
+          sfmatrixuppertri[rowoffset + j] += prefactors[j] * (atan_mean_row - int_eps_upper[j]);
         }
       }
 
+      // The energy below SF_EMIN of the two electrons of an ionisation in column j, from the matrix terms above.
+      // These are the primary term and the secondary term of N(E) in the third term of the heating fraction (see the
+      // derivation at calculate_frac_heating()).
+      // The rows hold the energy of the secondary above SF_EMIN, and the boundary term of calculate_frac_heating()
+      // adds SF_EMIN times the row weight of the secondary in row 0. The rest of the energy of the secondary is
+      // min(E_secondary, SF_EMIN) less SF_EMIN times that row weight.
+      //
+      // The primary has the row weight 1 in each row from 0 to j before the ionisation (see E_init_ev). In each row,
+      // the ionisation takes the row weight of the loss from it. For a primary that ends at E_f below SF_EMIN, the
+      // rows and the boundary term keep (1 - w) * (DELTA_E + SF_EMIN). Here w is the row weight of the loss in row 0.
+      // The rest of E_f + DELTA_E is also energy below SF_EMIN. Only a primary with E' below I + 2 * SF_EMIN can end
+      // below SF_EMIN, so the terms of the primary are zero for most columns.
+      const double epsilon_secondary_at_emin = SF_EMIN + ionpot_ev;
+      const double atan_integral_secondary_at_emin = atan_integral(epsilon_secondary_at_emin);
+      const double atan_integral_secondary_at_emin_plus_delta_e = atan_integral(epsilon_secondary_at_emin + DELTA_E);
+      for (int j = xsstartindex; j < SFPTS; j++) {
+        const double atan_norm = int_eps_upper[j];
+        if (prefactors[j] <= 0. || atan_norm <= 0.) {
+          continue;
+        }
+        // The integral of the antiderivative up to epsilon for column j. Above the upper limit of epsilon, the
+        // antiderivative keeps its value at the limit. atan_integral_epsilon is atan_integral(epsilon).
+        const auto cap_atan_integral = [&](const double epsilon, const double atan_integral_epsilon) {
+          return (epsilon <= epsilon_upper[j])
+                     ? atan_integral_epsilon
+                     : atan_integral_upper[j] + (int_eps_upper[j] * (epsilon - epsilon_upper[j]));
+        };
+        const double atan_integral_capped_secondary_at_emin =
+            cap_atan_integral(epsilon_secondary_at_emin, atan_integral_secondary_at_emin);
+        const double en_secondary_below_emin = SF_EMIN - (atan_integral_capped_secondary_at_emin / atan_norm);
+        const double secondary_weight_row0 =
+            1. -
+            ((cap_atan_integral(epsilon_secondary_at_emin + DELTA_E, atan_integral_secondary_at_emin_plus_delta_e) -
+              atan_integral_capped_secondary_at_emin) /
+             (DELTA_E * atan_norm));
+
+        const double epsilon_primary_at_emin = j * DELTA_E;
+        const bool primary_can_end_below_emin = epsilon_primary_at_emin < epsilon_upper[j];
+        const double primary_loss_weight_row0 =
+            primary_can_end_below_emin
+                ? 1. - ((cap_atan_integral(epsilon_primary_at_emin + DELTA_E, atan_integral_offset[j + 1]) -
+                         atan_integral_offset[j]) /
+                        (DELTA_E * atan_norm))
+                : 0.;
+        // the mean of SF_EMIN - E_f over the primaries that end below SF_EMIN
+        const double en_primary_depth_below_emin =
+            primary_can_end_below_emin ? (epsilon_upper[j] - epsilon_primary_at_emin) -
+                                             ((atan_integral_upper[j] - atan_integral_offset[j]) / atan_norm)
+                                       : 0.;
+
+        const double en_below_emin_ev = en_secondary_below_emin - (SF_EMIN * secondary_weight_row0) +
+                                        ((DELTA_E + SF_EMIN) * primary_loss_weight_row0) - en_primary_depth_below_emin;
+        en_below_emin_ev_per_y[j] += prefactors[j] * atan_norm * en_below_emin_ev;
+      }
+
       // the Auger-electron source term of equation 8 of Shingles et al. (2020), which injects the shell's
-      // mean Auger electron energy as a delta function (or spread below it, see below).
+      // mean Auger electron energy as a delta function (or spread below it, see below). The last row below the
+      // energy of the electron has a partial row weight (see get_auger_source_row_weight()). The source rows thus
+      // hold the part above SF_EMIN of the energy that calculate_ionisation_channels_of_ion() subtracts from the
+      // ionisation fraction.
       // shells with no Auger data have en_auger_ev == 0 (and prob_num_auger[0] == 1, which would make the
       // energy boost factor below infinite) and inject no Auger electrons
       const int augerstopindex = get_auger_rowstopindex(collionrow);
-      if (augerstopindex > 0) {
-        for (int i = 0; i < augerstopindex; i++) {
-          const int rowoffset = uppertriangular(i, 0);
-          const double en = engrid(i);
-          const int jstart = std::max(i, xsstartindex);
-          for (int j = jstart; j < SFPTS; j++) {
-            // the Auger electron source is an integral of the ionisation rate over E', so each column
-            // carries a DELTA_E integration weight like the other ionisation integrals above
-            const double xs = vec_xs_ionisation[j];
-            if constexpr (SF_AUGER_CONTRIBUTION_DISTRIBUTE_EN) {
-              const double en_boost = 1 / (1. - collionrow.prob_num_auger[0]);
-              for (int a = 1; a <= NT_MAX_AUGER_ELECTRONS; a++) {
-                if (en < (en_auger_ev * en_boost / a)) {
-                  sfmatrixuppertri[rowoffset + j] -= nnion * xs * collionrow.prob_num_auger[a] * a * DELTA_E;
-                }
-              }
-            } else {
-              // inject a single electron per ionisation carrying the mean total Auger energy
-              assert_always(en < en_auger_ev);
-              sfmatrixuppertri[rowoffset + j] -= nnion * xs * DELTA_E;
+      for (int i = 0; i < augerstopindex; i++) {
+        const int rowoffset = uppertriangular(i, 0);
+        const int column_start_at_or_above_ionpot = std::max(i, xsstartindex);
+        for (int j = column_start_at_or_above_ionpot; j < SFPTS; j++) {
+          // the Auger electron source is an integral of the ionisation rate over E', so each column
+          // carries a DELTA_E integration weight like the other ionisation integrals above
+          const double xs = vec_xs_ionisation[j];
+          if constexpr (SF_AUGER_CONTRIBUTION_DISTRIBUTE_EN) {
+            const double en_boost = 1 / (1. - collionrow.prob_num_auger[0]);
+            for (int a = 1; a <= NT_MAX_AUGER_ELECTRONS; a++) {
+              sfmatrixuppertri[rowoffset + j] -= nnion * xs * collionrow.prob_num_auger[a] * a * DELTA_E *
+                                                 get_auger_source_row_weight(en_auger_ev * en_boost / a, i);
             }
+          } else {
+            // inject a single electron per ionisation carrying the mean total Auger energy. The row weight is zero
+            // for a row at or above that energy, so a row limit that rounding puts one row too high adds nothing.
+            sfmatrixuppertri[rowoffset + j] -= nnion * xs * DELTA_E * get_auger_source_row_weight(en_auger_ev, i);
           }
+        }
+      }
+
+      // The source rows of an Auger electron hold its energy above SF_EMIN, and the boundary term of
+      // calculate_frac_heating() adds SF_EMIN times its row weight in row 0. The rest of its energy is below SF_EMIN.
+      if (augerstopindex > 0) {
+        const auto get_en_below_emin_ev = [](const double en_inject_ev) {
+          return std::min(en_inject_ev, SF_EMIN) - (SF_EMIN * get_auger_source_row_weight(en_inject_ev, 0));
+        };
+        double en_auger_below_emin_ev = 0.;
+        if constexpr (SF_AUGER_CONTRIBUTION_DISTRIBUTE_EN) {
+          const double en_boost = 1 / (1. - collionrow.prob_num_auger[0]);
+          for (int a = 1; a <= NT_MAX_AUGER_ELECTRONS; a++) {
+            en_auger_below_emin_ev +=
+                collionrow.prob_num_auger[a] * a * get_en_below_emin_ev(en_auger_ev * en_boost / a);
+          }
+        } else {
+          en_auger_below_emin_ev = get_en_below_emin_ev(en_auger_ev);
+        }
+        for (int j = xsstartindex; j < SFPTS; j++) {
+          en_below_emin_ev_per_y[j] += nnion * vec_xs_ionisation[j] * DELTA_E * en_auger_below_emin_ev;
         }
       }
     }
@@ -2338,38 +2372,14 @@ auto get_nt_frac_heating(const int nonemptymgi) -> float {
 }
 
 DEVICE_FUNC auto nt_ionisation_upperion_probability(const int nonemptymgi, const int element, const int lowerion,
-                                                    const int upperion, const bool energyweighted) -> double {
+                                                    const int upperion) -> double {
   assert_always(upperion > lowerion);
   assert_always(upperion < get_nions(element));
   assert_always(upperion <= nt_ionisation_maxupperion(element, lowerion));
   if (NT_SCHEME == NonThermalScheme::NT_SPENCERFANO && NT_MAX_AUGER_ELECTRONS > 0) {
-    const int numaugerelec = upperion - lowerion - 1;  // number of Auger electrons to go from lowerin to upper ion
+    const int numaugerelec = upperion - lowerion - 1;
     const int uniqueionindex = get_uniqueionindex(element, lowerion);
-    const auto& cell_ion_data = get_cell_allions_data(nonemptymgi)[uniqueionindex];
-    if (numaugerelec < NT_MAX_AUGER_ELECTRONS) {
-      if (energyweighted) {
-        return cell_ion_data.ionenfrac_num_auger[numaugerelec];
-      }
-      return cell_ion_data.prob_num_auger[numaugerelec];
-    }
-    if (numaugerelec == NT_MAX_AUGER_ELECTRONS) {
-      double prob_remaining = 1.;
-      for (int a = 0; a < NT_MAX_AUGER_ELECTRONS; a++) {
-        if (energyweighted) {
-          prob_remaining -= cell_ion_data.ionenfrac_num_auger[a];
-        } else {
-          prob_remaining -= cell_ion_data.prob_num_auger[a];
-        }
-      }
-      if (energyweighted) {
-        assert_always(fabs(prob_remaining - cell_ion_data.ionenfrac_num_auger[numaugerelec]) < 0.001);
-      } else {
-        assert_always(fabs(prob_remaining - cell_ion_data.prob_num_auger[numaugerelec]) < 0.001);
-      }
-      return prob_remaining;
-    }
-
-    return 0.;
+    return get_cell_allions_data(nonemptymgi)[uniqueionindex].prob_num_auger[numaugerelec];
   }
   return (upperion == lowerion + 1) ? 1.0 : 0.;
 }
@@ -2389,28 +2399,40 @@ DEVICE_FUNC auto nt_ionisation_maxupperion(const int element, const int lowerion
 }
 
 DEVICE_FUNC auto nt_random_upperion(const int nonemptymgi, const int element, const int lowerion,
-                                    const bool energyweighted, rngstate_type& rngstate) -> int {
+                                    const bool weight_by_ionisation_energy, rngstate_type& rngstate) -> int {
   assert_testmodeonly(lowerion < get_nions(element) - 1);
   if (NT_SCHEME == NonThermalScheme::NT_SPENCERFANO && NT_MAX_AUGER_ELECTRONS > 0) {
-    const double zrand = rng_uniform(rngstate);
-
-    double prob_sum = 0.;
-    for (int upperion = lowerion + 1; upperion <= nt_ionisation_maxupperion(element, lowerion); upperion++) {
-      prob_sum += nt_ionisation_upperion_probability(nonemptymgi, element, lowerion, upperion, energyweighted);
-
-      // Strict comparison ensures that zrand == 0 skips leading zero-probability outcomes.
-      if (zrand < prob_sum) {
-        return upperion;
-      }
+    // With weight_by_ionisation_energy, the weight of an upper ion is the fraction of the deposition energy that
+    // ionises lowerion to upperion in the Spencer-Fano solution, as in select_nt_ionisation(). Without it, the weight
+    // is the ionisation probability alone. A cell without a Spencer-Fano solution has no such energies, and its
+    // ionisation probabilities give only single ionisations, as in select_nt_ionisation().
+    const auto& frac_deposition_ionisation_by_numaugerelec =
+        get_cell_allions_data(nonemptymgi)[get_uniqueionindex(element, lowerion)]
+            .frac_deposition_ionisation_by_numaugerelec;
+    const int nupperions = nt_ionisation_maxupperion(element, lowerion) - lowerion;
+    double frac_deposition_ionisation_of_lowerion = 0.;
+    for (const auto frac_deposition_ionisation : frac_deposition_ionisation_by_numaugerelec) {
+      frac_deposition_ionisation_of_lowerion += frac_deposition_ionisation;
     }
+    const bool use_spencerfano_ionisation_energies =
+        weight_by_ionisation_energy && frac_deposition_ionisation_of_lowerion > 0.;
+    std::array<double, NT_MAX_AUGER_ELECTRONS + 1> cumulative_weight_by_numaugerelec{};
+    double weight_sum = 0.;
+    for (int numaugerelec = 0; numaugerelec < nupperions; numaugerelec++) {
+      weight_sum +=
+          use_spencerfano_ionisation_energies
+              ? frac_deposition_ionisation_by_numaugerelec[numaugerelec]
+              : nt_ionisation_upperion_probability(nonemptymgi, element, lowerion, lowerion + 1 + numaugerelec);
+      cumulative_weight_by_numaugerelec[numaugerelec] = weight_sum;
+    }
+    assert_always(weight_sum > 0.);
 
-    // the channel probabilities are stored as floats and the tabulated Auger yields are only
-    // normalised to about one part in a thousand, so a draw very close to one can fall past the end
-    // of the cumulative sum. Absorb that small deficit into the highest reachable ion rather than
-    // failing the whole run, but still reject a distribution that is badly wrong rather than
-    // silently returning the top ion for every draw.
-    assert_always(prob_sum > 0.99);
-    return nt_ionisation_maxupperion(element, lowerion);
+    // the first upper ion whose cumulative weight is above the draw, so a draw of zero skips the zero weights
+    const double zrand_weight = rng_uniform(rngstate) * weight_sum;
+    const int numaugerelec =
+        std::min(int_index_upperbound(std::span{cumulative_weight_by_numaugerelec}.first(nupperions), zrand_weight),
+                 nupperions - 1);
+    return lowerion + 1 + numaugerelec;
   }
   return lowerion + 1;
 }
@@ -2483,10 +2505,8 @@ DEVICE_FUNC void do_ntlepton_deposit(Packet& pkt) {
     // until we end and select transition_ij when zrand < dep_frac_transition_ij
 
     // Gate on the stored fraction so the channel split below matches the partition the T_e solver assumes (see
-    // the k-packet probability note further down). Do not substitute the live get_ntion_energyrate() over the
-    // deposition rate, tempting though it is given that select_nt_ionisation() just below picks the ion from
-    // those same live rates: it is a different estimator and does not sum with frac_excitation to give
-    // frac_heating. The ion choice is a separate, internally renormalised draw, so it need not agree here.
+    // the k-packet probability note further down). select_nt_ionisation() and nt_random_upperion() then divide
+    // this fraction between the ionisation channels of the Spencer-Fano solution.
     const double frac_ionisation = get_nt_frac_ionisation(nonemptymgi);
 
     if (zrand < frac_ionisation) {
@@ -2499,6 +2519,7 @@ DEVICE_FUNC void do_ntlepton_deposit(Packet& pkt) {
         stats::increment(stats::Counter::INTERACTIONS);
         pkt.trueemissiontype = EMTYPE_NOTSET;
         pkt.trueem_pos = {NAN, NAN, NAN};
+        pkt.trueem_time = -1.;
 
         stats::increment(stats::Counter::NT_STAT_TO_IONISATION);
 
@@ -2506,7 +2527,8 @@ DEVICE_FUNC void do_ntlepton_deposit(Packet& pkt) {
         return;
       }
 
-      // No ion could be selected because the deposition rate density is zero. Deposit the packet as heat
+      // No ion could be selected because every weight is zero, e.g. because the deposition rate density was zero
+      // at the last grid update. Deposit the packet as heat
       // rather than falling through to the excitation block below, where the outer zrand (< frac_ionisation)
       // would be an invalid position in the excitation list.
       pkt.type = TYPE_KPKT;
@@ -2514,28 +2536,16 @@ DEVICE_FUNC void do_ntlepton_deposit(Packet& pkt) {
       return;
     }
 
-    // Route the excitation share of the deposition to macroatoms. The remainder becomes a k-packet (heating)
-    // below, so the k-packet probability is 1 - frac_ionisation - frac_excitation. This is the frac_heating
-    // that analyse_sf_solution() stores and the T_e solver applies to the deposition rate.
-    const double frac_excitation = get_nt_frac_excitation(nonemptymgi);
-    // analyse_sf_solution() permits frac_ionisation + frac_excitation > 1 and then sets frac_heating to zero.
-    // zrand < 1 then reaches only the part 1 - frac_ionisation of the excitation share.
-    const double frac_excitation_reachable = std::min(frac_excitation, 1. - frac_ionisation);
-    const auto ntexcitations = get_cell_ntexcitations(nonemptymgi);
-    const double frac_excitation_of_stored_list = nt_solution[nonemptymgi].frac_excitation_of_stored_list;
-    if (zrand < (frac_ionisation + frac_excitation) && frac_excitation_reachable > 0. && !ntexcitations.empty() &&
-        frac_excitation_of_stored_list > 0.) {
-      // The stored list does not cover all of frac_excitation: analyse_sf_solution() truncates it to
-      // MAX_NT_EXCITATIONS_STORED and excludes some transitions (e.g. Fe V, and ions below MIN_ION_OVER_NNTOT).
-      // Map zrand from [frac_ionisation, frac_ionisation + frac_excitation_reachable) to
-      // [0, frac_excitation_of_stored_list), so that the stored transitions get the whole excitation share in
-      // proportion to their frac_deposition.
-      zrand = (zrand - frac_ionisation) / frac_excitation_reachable * frac_excitation_of_stored_list;
-      for (ptrdiff_t excitationindex = 0; excitationindex < std::ssize(ntexcitations); excitationindex++) {
-        const auto& ntexcitation = ntexcitations[excitationindex];
+    // Each transition of the stored excitation list gets its frac_deposition of the packets, and its upper level
+    // activates a macro-atom. The remainder becomes a k-packet (heating) below. It holds the excitation energy of
+    // the transitions outside the list. analyse_sf_solution() calculates the frac_heating that the T_e solver
+    // applies to the deposition rate. The k-packet probability differs from that frac_heating by frac_sum - 1. If
+    // the difference is more than 1e-5, analyse_sf_solution() stores the k-packet probability as frac_heating.
+    zrand -= frac_ionisation;
+    if (zrand < nt_solution[nonemptymgi].frac_excitation_of_stored_list) {
+      for (const auto& ntexcitation : get_cell_ntexcitations(nonemptymgi)) {
         const double frac_deposition_exc = ntexcitation.frac_deposition;
-        // the last transition also takes a zrand that the rounding of the sum puts above the list
-        if (zrand < frac_deposition_exc || excitationindex == std::ssize(ntexcitations) - 1) {
+        if (zrand < frac_deposition_exc) {
           const auto lineindex = globals::alltrans.lineindex[ntexcitation.alltransindex];
           const auto [element, ion, upper] =
               get_levelfromuniquelevelindex(globals::linelist.uniquelevelindex_upper[lineindex]);
@@ -2544,6 +2554,7 @@ DEVICE_FUNC void do_ntlepton_deposit(Packet& pkt) {
           stats::increment(stats::Counter::INTERACTIONS);
           pkt.trueemissiontype = EMTYPE_NOTSET;
           pkt.trueem_pos = {NAN, NAN, NAN};
+          pkt.trueem_time = -1.;
 
           stats::increment(stats::Counter::NT_STAT_TO_EXCITATION);
 
@@ -2553,7 +2564,6 @@ DEVICE_FUNC void do_ntlepton_deposit(Packet& pkt) {
         zrand -= frac_deposition_exc;
       }
     }
-    // With frac_excitation > 0 but an empty stored list, the excitation share also becomes a k-packet.
   }
 
   pkt.type = TYPE_KPKT;
@@ -2563,7 +2573,8 @@ DEVICE_FUNC void do_ntlepton_deposit(Packet& pkt) {
 // The discretised equation is the integral form of the degradation equation (equation 7 of Kozma & Fransson 1992;
 // equation 2 of Li, Hillier & Dessart 2012) extended with the Auger-electron source term: equation 8 of Shingles et al.
 // (2020), section 2.5.
-auto solve_spencerfano(const int nonemptymgi, const int timestep, const int iteration) -> bool {
+auto solve_spencerfano(const int nonemptymgi, const int timestep, const int iteration,
+                       const bool lte_fallback_changed_after_last_solution) -> bool {
   const auto modelgridindex = grid::get_mgi_of_nonemptymgi(nonemptymgi);
   bool skip_solution = false;
   if (timestep < globals::num_lte_timesteps + 1) {
@@ -2594,7 +2605,10 @@ auto solve_spencerfano(const int nonemptymgi, const int timestep, const int iter
       "{:g} fracdiff {:g}",
       timestep, timestep_last_solved, nne_per_ion, nne_per_ion_last, nne_per_ion_fracdiff);
 
-  if (timestep_last_solved == timestep && nne_per_ion_fracdiff < SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF) {
+  // The excitation list holds no transition of an element in the LTE fallback (see
+  // COLLISIONAL_HEATING_FROM_LEVELPOPS), so a change of that state of an element needs a new list.
+  if (timestep_last_solved == timestep && nne_per_ion_fracdiff < SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF &&
+      !(COLLISIONAL_HEATING_FROM_LEVELPOPS && lte_fallback_changed_after_last_solution)) {
     printlnlog("Keeping Spencer-Fano solution of timestep {} because x_e fracdiff {:g} < {:g}", timestep,
                nne_per_ion_fracdiff, SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF);
 
@@ -2612,14 +2626,21 @@ auto solve_spencerfano(const int nonemptymgi, const int timestep, const int iter
   THREADLOCALONHOST std::vector<double> sfmatrixuppertri(SFPTS * (SFPTS + 1) / 2);
   std::ranges::fill(sfmatrixuppertri, 0.);
   // the y(E) L_e(E) term of equation 7 of Kozma & Fransson (1992): Coulomb losses to the thermal electrons are treated
-  // as continuous slowing-down, so the term involves y only at the row energy itself and is diagonal
+  // as continuous slowing-down, so the term involves y only at the row energy itself and is diagonal. The loss function
+  // of row i is at the middle of the grid interval above the row energy, as are the cross sections of column i (see
+  // engrid_mid()).
   for (int i = 0; i < SFPTS; i++) {
-    sfmatrixuppertri[uppertriangular(i, i)] += electron_loss_rate(engrid(i) * EV, nne) / EV;
+    sfmatrixuppertri[uppertriangular(i, i)] += electron_loss_rate(engrid_mid(i) * EV, nne) / EV;
   }
 
   // the excitation terms of all ions are first summed per band width, then applied to the matrix in one
   // banded pass per distinct width (see ExcitationBand)
   std::map<int, ExcitationBand> excitationbands;
+
+  // The energy [eV] that goes to electrons below SF_EMIN for each unit of y at each grid energy, times the rate
+  // factors of the matrix (population, cross section, and DELTA_E). The matrix rows hold only the energy above
+  // SF_EMIN, so calculate_frac_heating() adds the sum of y times this vector to the heating.
+  std::vector<double> en_below_emin_ev_per_y(SFPTS, 0.);
 
   for (int element = 0; element < get_nelements(); element++) {
     const int Z = get_atomicnumber(element);
@@ -2636,16 +2657,17 @@ auto solve_spencerfano(const int nonemptymgi, const int timestep, const int iter
 
       if ((ion < nions - 1)) {
         const int ionstage = get_ionstage(element, ion);
-        sfmatrix_add_ionisation(sfmatrixuppertri, Z, ionstage, nnion);
+        sfmatrix_add_ionisation(sfmatrixuppertri, en_below_emin_ev_per_y, Z, ionstage, nnion);
       }
     }
   }
 
   sfmatrix_apply_excitation(sfmatrixuppertri, excitationbands);
+  add_excitation_energy_below_emin(en_below_emin_ev_per_y, excitationbands);
 
   const auto yfunc = sfmatrix_solve(sfmatrixuppertri);
   constexpr bool verbose = false;
-  analyse_sf_solution(nonemptymgi, timestep, yfunc, verbose);
+  analyse_sf_solution(nonemptymgi, timestep, yfunc, en_below_emin_ev_per_y, verbose);
   return true;
 }
 
@@ -2700,8 +2722,8 @@ void read_restart_data(FILE* gridsave_file) {
     check_auger_probabilities(nonemptymgi);
 
     // gridsave file must not have been written with a larger per-cell excitation list capacity
-    assert_always(nt_solution[nonemptymgi].frac_excitations_list_size >= 0);
-    assert_always(nt_solution[nonemptymgi].frac_excitations_list_size <= nt_excitations_stored);
+    assert_always(nt_solution[nonemptymgi].excitations_list_count >= 0);
+    assert_always(nt_solution[nonemptymgi].excitations_list_count <= nt_excitations_stored);
     read_restart_array(gridsave_file, get_cell_ntexcitations(nonemptymgi));
   }
 }

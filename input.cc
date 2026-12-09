@@ -18,6 +18,7 @@
 #include <istream>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <print>
 #include <ranges>
 #include <span>
@@ -68,7 +69,7 @@ struct TempEnergyLevel {
   double epsilon{-1};  // Excitation energy of this level relative to the neutral ground level.
   int alltrans_startdown{};  // index into globals::alltrans for first down transition from this level
   int ndowntrans{0};  // Number of down transitions from this level
-  int nuptrans{0};  // Number of up transitions to this level
+  int nuptrans{0};  // Number of up transitions from this level
   float stat_weight{0.};  // statistical weight of this level
 
   [[nodiscard]] constexpr auto alltrans_startup() const -> int {
@@ -108,6 +109,16 @@ struct TempLineTransitionInput {
   int ionindex;
   int upperlevelindex;
   int lowerlevelindex;
+};
+
+// one row of autoion.txt for an included ion, with the level numbers of the file
+struct AutoionTransitionInput {
+  int element;
+  int lowerion;
+  int upperion;
+  int lowerlevel_in;
+  int upperlevel_in;
+  double autoion_A;
 };
 
 // mutable views of the per-level photoionisation arrays while read_phixs_data() builds them, before
@@ -156,20 +167,59 @@ static_assert(std::string_view{inputlinecomments[inputline_timestep_range]}.star
 static_assert(std::string_view{inputlinecomments[inputline_continue_from_saved]}.starts_with("16:"));
 static_assert(std::string_view{inputlinecomments[inputline_nprocs_exspec]}.starts_with("21:"));
 
+// Read the next non-comment line of the file into the values. Stop the run if the line is absent or unreadable.
+template <typename... T>
+void read_inputtxt_line(std::istream& file, const std::string_view filename, const int noncomment_linenum,
+                        T&... values) {
+  std::string line;
+  if (!get_noncommentline(file, line)) {
+    fatal_crash("{} ends before line {}", filename, inputlinecomments[noncomment_linenum]);
+  }
+  if constexpr (sizeof...(values) > 0) {
+    // each value before a comment must be a whole token, so that a value such as 1e3 or 0.5 on an integer line
+    // stops the run
+    auto remainder = std::string_view{line}.substr(0, line.find('#'));
+    if (!(parse_next_token(remainder, values) && ...)) {
+      fatal_crash("{} has the unreadable text '{}' at line {}", filename, line, inputlinecomments[noncomment_linenum]);
+    }
+  }
+}
+
+// Stop the run if the timestep range of input.txt is not valid.
+void check_timestep_range(const std::string_view filename, const int ntimesteps, const int timestep_start,
+                          const int timestep_finish) {
+  if (timestep_start < 0 || timestep_start >= ntimesteps || timestep_start > timestep_finish ||
+      timestep_finish > ntimesteps) {
+    fatal_crash(
+        "{} gives timestep_start {} and timestep_finish {}, but they must obey 0 <= timestep_start < "
+        "ntimesteps = {} and timestep_start <= timestep_finish <= ntimesteps",
+        filename, timestep_start, timestep_finish, ntimesteps);
+  }
+}
+
 void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_inputtable, const int element,
                            const int lowerion, const int lowerlevel, const int upperion, int upperlevel_in,
                            std::vector<float>& tmpallphixs, std::vector<PhotoionTarget>& tmpallphixstargets,
-                           size_t* mem_usage_phixs, const int phixs_file_version,
+                           size_t* mem_usage_phixs, const int phixs_file_version, const int phixs_groundstate_index_in,
                            const PhixsLevelBuilders& levelbuilders) {
   std::string phixsline;
   const auto phixstargetstart = static_cast<int>(tmpallphixstargets.size());
   const auto lowerionlower_uniquelevelindex = get_uniquelevelindex(element, lowerion, lowerlevel);
-  assert_always(levelbuilders.phixstargetstart[lowerionlower_uniquelevelindex] == -1 ||
-                levelbuilders.phixstargetstart[lowerionlower_uniquelevelindex] == phixstargetstart);
+  const auto* const phixs_filename = phixsdata_filenames[phixs_file_version];
+  const int atomic_number = get_atomicnumber(element);
+  const int lower_ionstage = get_ionstage(element, lowerion);
+  if (levelbuilders.phixstargetstart[lowerionlower_uniquelevelindex] != -1 &&
+      levelbuilders.phixstargetstart[lowerionlower_uniquelevelindex] != phixstargetstart) {
+    fatal_crash("Z={} ionstage {} level {} has two photoionisation tables in the phixsdata files",
+                get_atomicnumber(element), get_ionstage(element, lowerion), lowerlevel);
+  }
   levelbuilders.phixstargetstart[lowerionlower_uniquelevelindex] = phixstargetstart;
   if (upperlevel_in >= 0) {  // file gives photoionisation to a single target state only
-    int upperlevel = upperlevel_in - groundstate_index_in;
-    assert_always(upperlevel >= 0);
+    int upperlevel = upperlevel_in - phixs_groundstate_index_in;
+    if (upperlevel < 0) {
+      fatal_crash("{}: Z={} ionstage {} level {} has a target level number below the first level number {}",
+                  phixs_filename, atomic_number, lower_ionstage, lowerlevel, phixs_groundstate_index_in);
+    }
     assert_always(levelbuilders.nphixstargets[lowerionlower_uniquelevelindex] == 0 ||
                   levelbuilders.nphixstargets[lowerionlower_uniquelevelindex] == 1);
     levelbuilders.nphixstargets[lowerionlower_uniquelevelindex] = 1;
@@ -178,15 +228,18 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
       // top ion has only one level, so send it to that level
       upperlevel = 0;
     }
-    // a target level above the levels kept from compositiondata.txt would index the level block of the next ion
-    assert_always(upperlevel < get_nlevels(element, upperion));
 
     tmpallphixstargets.push_back({.probability = 1., .levelindex = upperlevel});
   } else {  // upperlevel < 0, indicating that a table of upper levels and their probabilities will follow
     int in_nphixstargets = 0;
-    assert_always(get_noncommentline(phixsfile, phixsline));
-    assert_always(std::stringstream(phixsline) >> in_nphixstargets);
-    assert_always(in_nphixstargets > 0);
+    if (!get_noncommentline(phixsfile, phixsline)) {
+      fatal_crash("{} ends before the target count of Z={} ionstage {} level {}", phixs_filename, atomic_number,
+                  lower_ionstage, lowerlevel);
+    }
+    if (!(std::stringstream(phixsline) >> in_nphixstargets) || in_nphixstargets <= 0) {
+      fatal_crash("{}: Z={} ionstage {} level {} has the line '{}', but the target count must be a positive integer",
+                  phixs_filename, atomic_number, lower_ionstage, lowerlevel, phixsline);
+    }
     // read in a table of target states and probabilities and store them
     if (!SINGLE_LEVEL_TOP_ION || upperion < get_nions(element) - 1)  // in case the top ion has nlevelsmax = 1
     {
@@ -197,11 +250,18 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
       double probability_sum = 0.;
       for (int i = 0; i < in_nphixstargets; i++) {
         double phixstargetprobability{NAN};
-        assert_always(get_noncommentline(phixsfile, phixsline));
-        assert_always(std::stringstream(phixsline) >> upperlevel_in >> phixstargetprobability);
-        const int upperlevel = upperlevel_in - groundstate_index_in;
-        assert_always(upperlevel >= 0 && upperlevel < get_nlevels(element, upperion));
-        assert_always(phixstargetprobability > 0);
+        if (!get_noncommentline(phixsfile, phixsline)) {
+          fatal_crash("{} ends after {} of the {} targets of Z={} ionstage {} level {}", phixs_filename, i,
+                      in_nphixstargets, atomic_number, lower_ionstage, lowerlevel);
+        }
+        if (!(std::stringstream(phixsline) >> upperlevel_in >> phixstargetprobability) ||
+            !(phixstargetprobability > 0)) {
+          fatal_crash(
+              "{}: Z={} ionstage {} level {} has the target line '{}', but it must give a level and a positive "
+              "probability",
+              phixs_filename, atomic_number, lower_ionstage, lowerlevel, phixsline);
+        }
+        const int upperlevel = upperlevel_in - phixs_groundstate_index_in;
         tmpallphixstargets.push_back({.probability = phixstargetprobability, .levelindex = upperlevel});
 
         probability_sum += phixstargetprobability;
@@ -215,11 +275,9 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
               tmpallphixstargets[phixstargetstart + j].levelindex) {
             fatal_crash(
                 "{}: Z={} ionstage {} level {}: the photoionisation table gives the level {} as target {} "
-                "and also as target {}. Each target level must occur only once. The two level numbers use the "
-                "numbering of the file",
+                "and also as target {}. Each target level must occur only once",
                 phixsdata_filenames[phixs_file_version], get_atomicnumber(element), get_ionstage(element, lowerion),
-                lowerlevel + groundstate_index_in,
-                tmpallphixstargets[phixstargetstart + i].levelindex + groundstate_index_in, i, j);
+                lowerlevel, tmpallphixstargets[phixstargetstart + i].levelindex, i, j);
           }
         }
       }
@@ -234,11 +292,25 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
       levelbuilders.nphixstargets[lowerionlower_uniquelevelindex] = 1;
 
       for (int i = 0; i < in_nphixstargets; i++) {
-        assert_always(get_noncommentline(phixsfile, phixsline));
+        if (!get_noncommentline(phixsfile, phixsline)) {
+          fatal_crash("{} ends after {} of the {} targets of Z={} ionstage {} level {}", phixs_filename, i,
+                      in_nphixstargets, atomic_number, lower_ionstage, lowerlevel);
+        }
       }
 
       // send it to the ground state of the top ion
       tmpallphixstargets.push_back({.probability = 1., .levelindex = 0});
+    }
+  }
+
+  // a target level outside the levels kept from compositiondata.txt would index the level block of another ion
+  for (const auto& phixstarget : std::span{tmpallphixstargets}.subspan(phixstargetstart)) {
+    if (phixstarget.levelindex < 0 || phixstarget.levelindex >= get_nlevels(element, upperion)) {
+      fatal_crash(
+          "Z={} ionstage {} level {} photoionises to level {} of ionstage {}, but compositiondata.txt keeps only {} "
+          "levels of that ion",
+          get_atomicnumber(element), get_ionstage(element, lowerion), lowerlevel, phixstarget.levelindex,
+          get_ionstage(element, upperion), get_nlevels(element, upperion));
     }
   }
 
@@ -249,8 +321,13 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
 
   const auto levelphixstable = std::span{tmpallphixs}.subspan(tmpphixsstart, globals::NPHIXSPOINTS);
   if (phixs_file_version == 1) {
-    assert_always(levelbuilders.nphixstargets[lowerionlower_uniquelevelindex] == 1);
-    assert_always(tmpallphixstargets[levelbuilders.phixstargetstart[lowerionlower_uniquelevelindex]].levelindex == 0);
+    if (levelbuilders.nphixstargets[lowerionlower_uniquelevelindex] != 1 ||
+        tmpallphixstargets[levelbuilders.phixstargetstart[lowerionlower_uniquelevelindex]].levelindex != 0) {
+      fatal_crash(
+          "phixsdata.txt: Z={} ionstage {} level {} has a target other than the ground state of the upper ion. This "
+          "file format permits only the ground state as the target",
+          atomic_number, lower_ionstage, lowerlevel);
+    }
 
     const double nu_edge = (epsilon(element, upperion, 0) - epsilon(element, lowerion, lowerlevel)) / H;
 
@@ -260,11 +337,24 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
     for (int i = 0; i < nphixspoints_inputtable; i++) {
       double energy = -1.;
       double phixs = -1.;
-      assert_always(get_noncommentline(phixsfile, phixsline));
-      assert_always(std::stringstream(phixsline) >> energy >> phixs);
-      assert_always(energy >= 0);
-      assert_always(phixs >= 0);
+      if (!get_noncommentline(phixsfile, phixsline)) {
+        fatal_crash("phixsdata.txt ends after {} of the {} points of the table of Z={} ionstage {} level {}", i,
+                    nphixspoints_inputtable, atomic_number, lower_ionstage, lowerlevel);
+      }
+      if (!(std::stringstream(phixsline) >> energy >> phixs) || !(energy >= 0) || !(phixs >= 0)) {
+        fatal_crash(
+            "phixsdata.txt: the table of Z={} ionstage {} level {} has the line '{}', but each line must give an "
+            "energy and a cross-section that are zero or positive",
+            atomic_number, lower_ionstage, lowerlevel, phixsline);
+      }
       nugrid_in[i] = nu_edge + ((energy * 13.6 * EV) / H);
+      // the interpolation below searches the energies, so they must increase
+      if (i > 0 && !(nugrid_in[i] > nugrid_in[i - 1])) {
+        fatal_crash(
+            "phixsdata.txt: the table of Z={} ionstage {} level {} has the line '{}', but its energy must be above "
+            "the energy of the line before it",
+            atomic_number, lower_ionstage, lowerlevel, phixsline);
+      }
       // the photoionisation cross-sections in the database are given in Mbarn=1e6 * 1e-28m^2
       // to convert to cgs units multiply by 1e-18
       phixs_in[i] = phixs * 1e-18;
@@ -279,7 +369,13 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
       if (nu >= nu_max) {
         levelphixstable[i] = static_cast<float>(phixs_in[nphixspoints_inputtable - 1] * pow3(nu_max / nu));
       } else {
-        assert_always(nu >= nugrid_in[0]);
+        if (nu < nugrid_in[0]) {
+          fatal_crash(
+              "phixsdata.txt: the table of Z={} ionstage {} level {} starts {:g} Ry above the ionisation threshold "
+              "{:g} eV of the level. The table must start at the threshold with the energy 0. adata.txt must give "
+              "the level an energy below the ground level of the upper ion",
+              atomic_number, lower_ionstage, lowerlevel, (nugrid_in[0] - nu_edge) * H / (13.6 * EV), nu_edge * H / EV);
+        }
         const auto index_above =
             static_cast<std::ptrdiff_t>(std::ranges::upper_bound(nugrid_in, nu) - nugrid_in.begin());
         assert_always(index_above < nphixspoints_inputtable);
@@ -294,8 +390,12 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
   } else {
     for (int i = 0; i < globals::NPHIXSPOINTS; i++) {
       float phixs{NAN};
-      assert_always(phixsfile >> phixs);
-      assert_always(phixs >= 0);
+      if (!(phixsfile >> phixs) || !(phixs >= 0)) {
+        fatal_crash(
+            "phixsdata_v2.txt: the table of Z={} ionstage {} level {} ends or has an unreadable or negative value at "
+            "point {} of {}",
+            atomic_number, lower_ionstage, lowerlevel, i, globals::NPHIXSPOINTS);
+      }
 
       // the photoionisation cross-sections in the database are given in Mbarn = 1e6 * 1e-28m^2
       // to convert to cgs units multiply by 1e-18
@@ -326,12 +426,13 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
   }
 }
 
-void read_phixs_file(const int phixs_file_version, std::vector<float>& tmpallphixs,
-                     std::vector<PhotoionTarget>& tmpallphixstargets, std::vector<int>& ion_minphixslevel_infile,
-                     const PhixsLevelBuilders& levelbuilders) {
-  printlnlog("reading phixs data from {}", phixsdata_filenames[phixs_file_version]);
+void read_phixs_file(const int phixs_file_version, const int phixs_groundstate_index_in,
+                     std::vector<float>& tmpallphixs, std::vector<PhotoionTarget>& tmpallphixstargets,
+                     std::vector<int>& ion_minphixslevel_infile, const PhixsLevelBuilders& levelbuilders) {
+  const auto* const phixs_filename = phixsdata_filenames[phixs_file_version];
+  printlnlog("reading phixs data from {}", phixs_filename);
 
-  auto phixsfile = istream_required(phixsdata_filenames[phixs_file_version]);
+  auto phixsfile = istream_required(phixs_filename);
   std::string phixsline;
   std::istringstream ssline;
   auto mem_usage_phixs = 0ZU;
@@ -349,10 +450,17 @@ void read_phixs_file(const int phixs_file_version, std::vector<float>& tmpallphi
     printlnlog("using NPHIXSPOINTS = {} and NPHIXSNUINCREMENT = {:g} set in input.cc", globals::NPHIXSPOINTS,
                globals::NPHIXSNUINCREMENT);
   } else {
-    assert_always(phixsfile >> globals::NPHIXSPOINTS);
-    assert_always(globals::NPHIXSPOINTS > 0);
-    assert_always(phixsfile >> globals::NPHIXSNUINCREMENT);
-    assert_always(globals::NPHIXSNUINCREMENT > 0.);
+    if (!(phixsfile >> globals::NPHIXSPOINTS >> globals::NPHIXSNUINCREMENT)) {
+      fatal_crash(
+          "phixsdata_v2.txt must start with the point count NPHIXSPOINTS and the increment NPHIXSNUINCREMENT, with no "
+          "comment line before them, but the program cannot read these two numbers");
+    }
+    if (globals::NPHIXSPOINTS <= 0 || !(globals::NPHIXSNUINCREMENT > 0.)) {
+      fatal_crash(
+          "phixsdata_v2.txt must start with a positive point count NPHIXSPOINTS and a positive increment "
+          "NPHIXSNUINCREMENT, but the values are {} and {:g}",
+          globals::NPHIXSPOINTS, globals::NPHIXSNUINCREMENT);
+    }
     last_phixs_nuovernuedge = (1.0 + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1)));
   }
 
@@ -369,20 +477,22 @@ void read_phixs_file(const int phixs_file_version, std::vector<float>& tmpallphi
     }
     ssline.clear();
     ssline.str(phixsline);
-    if (phixs_file_version == 1) {
-      assert_always(ssline >> Z >> upperionstage >> upperlevel_in >> lowerionstage >> lowerlevel_in >>
-                    nphixspoints_inputtable);
-      assert_always(nphixspoints_inputtable > 0);
-    } else {
-      assert_always(ssline >> Z >> upperionstage >> upperlevel_in >> lowerionstage >> lowerlevel_in >>
-                    phixs_threshold_ev);
+    const bool header_read_ok = (phixs_file_version == 1)
+                                    ? static_cast<bool>(ssline >> Z >> upperionstage >> upperlevel_in >>
+                                                        lowerionstage >> lowerlevel_in >> nphixspoints_inputtable)
+                                    : static_cast<bool>(ssline >> Z >> upperionstage >> upperlevel_in >>
+                                                        lowerionstage >> lowerlevel_in >> phixs_threshold_ev);
+    if (phixs_file_version != 1) {
       nphixspoints_inputtable = globals::NPHIXSPOINTS;
     }
-    assert_always(Z > 0);
-    assert_always(upperionstage >= 2);
-    assert_always(lowerionstage >= 1);
     // the continuum is stored for the lower ion, and its upper ion is always the next ion
-    assert_always(upperionstage == lowerionstage + 1);
+    if (!header_read_ok || nphixspoints_inputtable <= 0 || Z <= 0 || lowerionstage < 1 ||
+        upperionstage != lowerionstage + 1) {
+      fatal_crash(
+          "{} has the table header '{}'. A header needs Z > 0, lowerionstage >= 1, upperionstage = lowerionstage + 1, "
+          "and {} in the sixth column",
+          phixs_filename, phixsline, phixs_file_version == 1 ? "a positive point count" : "the threshold energy in eV");
+    }
 
     const int element = get_elementindex(Z);
 
@@ -393,8 +503,11 @@ void read_phixs_file(const int phixs_file_version, std::vector<float>& tmpallphi
 
       const int upperion = upperionstage - get_ionstage(element, 0);
       const int lowerion = lowerionstage - get_ionstage(element, 0);
-      const int lowerlevel = lowerlevel_in - groundstate_index_in;
-      assert_always(lowerlevel >= 0);
+      const int lowerlevel = lowerlevel_in - phixs_groundstate_index_in;
+      if (lowerlevel < 0) {
+        fatal_crash("{} has the table header '{}', but the level numbers must start at {}", phixs_filename, phixsline,
+                    phixs_groundstate_index_in);
+      }
 
       // record the lowest level the file supplies a table for in each included ion, before any filtering on
       // retained levels, so that mismatched level numbering can be detected even if the misnumbered table would
@@ -409,7 +522,7 @@ void read_phixs_file(const int phixs_file_version, std::vector<float>& tmpallphi
       if (lowerion >= 0 && upperion < get_nions(element) && lowerlevel < get_nlevels_ionising(element, lowerion)) {
         read_phixs_data_table(phixsfile, nphixspoints_inputtable, element, lowerion, lowerlevel, upperion,
                               upperlevel_in, tmpallphixs, tmpallphixstargets, &mem_usage_phixs, phixs_file_version,
-                              levelbuilders);
+                              phixs_groundstate_index_in, levelbuilders);
 
         skip_this_phixs_table = false;
       }
@@ -417,25 +530,30 @@ void read_phixs_file(const int phixs_file_version, std::vector<float>& tmpallphi
 
     if (skip_this_phixs_table) {  // for ions or elements that are not part of the current model atom, proceed through
                                   // the table and throw away the data
+      bool table_read_ok = true;
       if (upperlevel_in < 0) {  // a table of target states and probabilities will follow, so read past those lines
         int nphixstargets = 0;
-        assert_always(get_noncommentline(phixsfile, phixsline));
+        table_read_ok = get_noncommentline(phixsfile, phixsline);
         ssline.clear();
         ssline.str(phixsline);
-        assert_always(ssline >> nphixstargets);
-        for (int i = 0; i < nphixstargets; i++) {
-          assert_always(get_noncommentline(phixsfile, phixsline));
+        table_read_ok = table_read_ok && static_cast<bool>(ssline >> nphixstargets);
+        for (int i = 0; table_read_ok && i < nphixstargets; i++) {
+          table_read_ok = get_noncommentline(phixsfile, phixsline);
         }
       }
       // skip through cross section list
-      for (int i = 0; i < nphixspoints_inputtable; i++) {
+      for (int i = 0; table_read_ok && i < nphixspoints_inputtable; i++) {
         if (phixs_file_version == 1) {
-          assert_always(get_noncommentline(phixsfile, phixsline));
+          table_read_ok = get_noncommentline(phixsfile, phixsline);
         } else {
           // one day we might want to put all of the cross section points onto a single line, so don't use getline here
           float phixs = 0;
-          assert_always(phixsfile >> phixs);
+          table_read_ok = static_cast<bool>(phixsfile >> phixs);
         }
+      }
+      if (!table_read_ok) {
+        fatal_crash("{} ends or has an unreadable value in the table of Z={} ionstage {} level {}", phixs_filename, Z,
+                    lowerionstage, lowerlevel_in - phixs_groundstate_index_in);
       }
     }
   }
@@ -451,25 +569,46 @@ void read_ion_levels(std::istream& adata, const int element, const int ion, cons
   // The count nlevels_ionising covers the first levels of the ion, so it is only correct when the level energies
   // increase with the level index. A level with a lower energy than the previous level gives a warning.
   double prev_levelenergy_ev = -std::numeric_limits<double>::infinity();
+  const int atomic_number = get_atomicnumber(element);
+  const int ionstage = get_ionstage(element, ion);
   for (int level = 0; level < nlevels; level++) {
     int levelindex_in = 0;
     double levelenergy_ev{NAN};
     float statweight{NAN};
     int ntransitions = 0;
-    assert_always(get_noncommentline(adata, line));
+    if (!get_noncommentline(adata, line)) {
+      fatal_crash("adata.txt ends after {} of the {} levels of Z={} ionstage {}", level, nlevels, atomic_number,
+                  ionstage);
+    }
     ssline.clear();
     ssline.str(line);
-    assert_always(ssline >> levelindex_in >> levelenergy_ev >> statweight >> ntransitions);
+    if (!(ssline >> levelindex_in >> levelenergy_ev >> statweight >> ntransitions)) {
+      fatal_crash(
+          "adata.txt: Z={} ionstage {} has the level line '{}', but a level line needs the level number, the energy, "
+          "the statistical weight, and the transition count",
+          atomic_number, ionstage, line);
+    }
     if (groundstate_index_in < 0) {
       // this is the first level line of the whole file, so level == 0 and levelindex_in is the ground state index
-      assert_always(levelindex_in == 0 || levelindex_in == 1);
+      if (levelindex_in != 0 && levelindex_in != 1) {
+        fatal_crash("adata.txt: the first level of Z={} ionstage {} has the number {}, but it must be 0 or 1",
+                    atomic_number, ionstage, levelindex_in);
+      }
       groundstate_index_in = levelindex_in;
       printlnlog("adata.txt: autodetected level numbering starting from {}", groundstate_index_in);
     }
-    assert_always(levelindex_in == level + groundstate_index_in);
+    if (levelindex_in != level + groundstate_index_in) {
+      fatal_crash(
+          "adata.txt: Z={} ionstage {} has the level number {} where the number {} is next. The ion header must give "
+          "the correct level count",
+          atomic_number, ionstage, levelindex_in, level + groundstate_index_in);
+    }
 
     if (level < nlevelsmax) {
-      assert_always(statweight > 0.);
+      if (!(statweight > 0.)) {
+        fatal_crash("adata.txt: Z={} ionstage {} level {} has the statistical weight {:g}, but it must be positive",
+                    atomic_number, ionstage, level, statweight);
+      }
       const double levelepsilon = (energyoffset_ev + levelenergy_ev) * EV;
       assert_always(std::ssize(temp_alllevels) == get_ionuniquelevelindexstart(element, ion) + level);
       temp_alllevels.push_back({
@@ -488,8 +627,9 @@ void read_ion_levels(std::istream& adata, const int element, const int ion, cons
       if (levelenergy_ev < prev_levelenergy_ev) {
         printlnlog(
             "[warning] adata.txt: Z={} ionstage {}: level {} has energy {:g} eV, below the previous level energy {:g} "
-            "eV. The count of ionising levels needs energies that increase with the level index",
-            get_atomicnumber(element), get_ionstage(element, ion), levelindex_in, levelenergy_ev, prev_levelenergy_ev);
+            "eV. The count of ionising levels needs energies that increase with the level index. The code ignores "
+            "each transition whose upper level has an energy equal to or below the energy of its lower level",
+            atomic_number, ionstage, level, levelenergy_ev, prev_levelenergy_ev);
       }
       prev_levelenergy_ev = levelenergy_ev;
     }
@@ -515,7 +655,10 @@ void read_ion_transitions(std::istream& ftransitiondata, const int ion_transitio
     float A = 0;
     float coll_str = -1.;
     int intforbidden = 0;
-    assert_always(getline(ftransitiondata, line));
+    if (!getline(ftransitiondata, line)) {
+      fatal_crash("transitiondata.txt ends after {} of the {} transitions of Z={} ionstage {}", i,
+                  ion_transition_count_in_file, atomicnumber, ionstage);
+    }
     if (i == 0) {
       int column_count = 0;
       auto remainder = std::string_view{line};
@@ -523,29 +666,49 @@ void read_ion_transitions(std::istream& ftransitiondata, const int ion_transitio
       while (parse_next_token(remainder, dummy)) {
         column_count++;
       }
-      assert_always(column_count == 4 || column_count == 5);
+      if (column_count != 4 && column_count != 5) {
+        fatal_crash(
+            "transitiondata.txt: the first transition of Z={} ionstage {} has {} columns in the line '{}', but a "
+            "transition line must have 4 or 5 columns",
+            atomicnumber, ionstage, column_count, line);
+      }
       oldtransitionformat = (column_count == 4);
     }
     auto remainder = std::string_view{line};
+    bool transition_read_ok = false;
     if (!oldtransitionformat) {
-      assert_always(parse_next_token(remainder, lower_in) && parse_next_token(remainder, upper_in) &&
-                    parse_next_token(remainder, A) && parse_next_token(remainder, coll_str) &&
-                    parse_next_token(remainder, intforbidden));
+      transition_read_ok = parse_next_token(remainder, lower_in) && parse_next_token(remainder, upper_in) &&
+                           parse_next_token(remainder, A) && parse_next_token(remainder, coll_str) &&
+                           parse_next_token(remainder, intforbidden);
     } else {
       int transindex = 0;  // not used
-      assert_always(parse_next_token(remainder, transindex) && parse_next_token(remainder, lower_in) &&
-                    parse_next_token(remainder, upper_in) && parse_next_token(remainder, A));
+      transition_read_ok = parse_next_token(remainder, transindex) && parse_next_token(remainder, lower_in) &&
+                           parse_next_token(remainder, upper_in) && parse_next_token(remainder, A);
+    }
+    if (!transition_read_ok) {
+      fatal_crash("transitiondata.txt: Z={} ionstage {} has the unreadable transition line '{}'", atomicnumber,
+                  ionstage, line);
+    }
+    if (!(A >= 0) || (intforbidden != 0 && intforbidden != 1)) {
+      fatal_crash(
+          "transitiondata.txt: Z={} ionstage {} has the transition line '{}'. The A value must be zero or positive, "
+          "and the forbidden flag must be 0 or 1",
+          atomicnumber, ionstage, line);
     }
     const int lower = lower_in - groundstate_index_in;
     const int upper = upper_in - groundstate_index_in;
-    assert_always(lower >= 0);
-    assert_always(lower < upper);
+    if (lower < 0 || lower >= upper) {
+      fatal_crash(
+          "transitiondata.txt: Z={} ionstage {} has the transition line '{}'. The lower level must be at least {} and "
+          "below the upper level",
+          atomicnumber, ionstage, line, groundstate_index_in);
+    }
     found_groundstate_lower = found_groundstate_lower || (lower == 0);
     if (upper >= nlevels_in_file) {
       fatal_crash(
           "transitiondata.txt: Z={} ionstage {}: transition {} -> {} refers to a level beyond the {} levels of "
           "this ion in adata.txt. The level numbering may not match the ground state index {} detected from adata.txt",
-          atomicnumber, ionstage, lower_in, upper_in, nlevels_in_file, groundstate_index_in);
+          atomicnumber, ionstage, lower, upper, nlevels_in_file, groundstate_index_in);
     }
     if (lower >= nlevelskept || upper >= nlevelskept) {
       continue;
@@ -559,8 +722,8 @@ void read_ion_transitions(std::istream& ftransitiondata, const int ion_transitio
   // without aborting
   if (ion_transition_count_in_file > 0 && !found_groundstate_lower) {
     printlnlog(
-        "[warning] transitiondata.txt: Z={} ionstage {}: no transition has the ground state (level index {} in the "
-        "input files) as its lower level. Check that the level numbering matches adata.txt",
+        "[warning] transitiondata.txt: Z={} ionstage {}: no transition has the ground state as its lower level. Check "
+        "that the level numbering matches adata.txt, which starts at {}",
         atomicnumber, ionstage, groundstate_index_in);
   }
 
@@ -628,32 +791,37 @@ void add_transitions_to_unsorted_linelist(const int element, const int ion,
 
     ion_updowntranscount = 0;
     for (const auto& transition : iontransitiontable) {
-      const int level = transition.upper;
+      const int upperlevel = transition.upper;
       const int lowerlevel = transition.lower;
 
-      if ((lowerlevel >= nlevels) || (level >= nlevels)) {
+      if ((lowerlevel >= nlevels) || (upperlevel >= nlevels)) {
         continue;
       }
-      const double nu_trans = (ion_levels[level].epsilon - ion_levels[lowerlevel].epsilon) / H;
+      const double nu_trans = (ion_levels[upperlevel].epsilon - ion_levels[lowerlevel].epsilon) / H;
       if (!(nu_trans > 0)) {
         continue;
       }
 
-      // Make sure that we don't allow duplicate. In that case take only the lines first occurrence
-      const bool is_duplicate = (lowerlevel == prev_lower && level == prev_upper);
+      // a second transition between the same two levels goes into the previous line
+      const bool is_duplicate = (lowerlevel == prev_lower && upperlevel == prev_upper);
 
       // absorption oscillator strength f_lu from A_ul via f_lu = (g_u/g_l) * m_e c^3 / (8 pi^2 e^2 nu^2) * A_ul
-      const auto g_ratio = static_cast<double>(ion_levels[level].stat_weight) / ion_levels[lowerlevel].stat_weight;
+      const auto g_ratio = static_cast<double>(ion_levels[upperlevel].stat_weight) / ion_levels[lowerlevel].stat_weight;
       const auto f_lu = static_cast<float>(g_ratio * ME * pow3(CLIGHT) / (8 * pow2(QE * nu_trans * PI)) * transition.A);
-      assert_always(std::isfinite(f_lu));
+      if (!std::isfinite(f_lu)) {
+        fatal_crash(
+            "transitiondata.txt: Z={} ionstage {} has the transition {} -> {} with A = {:g}, which gives the "
+            "oscillator strength {:g}. The value must be finite",
+            get_atomicnumber(element), get_ionstage(element, ion), lowerlevel, upperlevel, transition.A, f_lu);
+      }
 
       if (!is_duplicate) {
         prev_lower = lowerlevel;
-        prev_upper = level;
+        prev_upper = upperlevel;
         prev_lineindex = globals::nlines++;
 
-        const int nupperdowntrans = ion_levels[level].ndowntrans + 1;
-        ion_levels[level].ndowntrans = nupperdowntrans;
+        const int nupperdowntrans = ion_levels[upperlevel].ndowntrans + 1;
+        ion_levels[upperlevel].ndowntrans = nupperdowntrans;
 
         const int nloweruptrans = ion_levels[lowerlevel].nuptrans + 1;
         ion_levels[lowerlevel].nuptrans = nloweruptrans;
@@ -666,13 +834,13 @@ void add_transitions_to_unsorted_linelist(const int element, const int ion,
               .einstein_A = transition.A,
               .elementindex = element,
               .ionindex = ion,
-              .upperlevelindex = level,
+              .upperlevelindex = upperlevel,
               .lowerlevelindex = lowerlevel,
           });
 
           // (each transition's index into the frequency-sorted linelist is set later by create_shared_alltranslist)
 
-          temp_alltranslist[ion_levels[level].alltrans_startdown + nupperdowntrans - 1] = {
+          temp_alltranslist[ion_levels[upperlevel].alltrans_startdown + nupperdowntrans - 1] = {
               .targetlevelindex = lowerlevel,
               .einstein_A = transition.A,
               .coll_str = transition.coll_str,
@@ -681,7 +849,7 @@ void add_transitions_to_unsorted_linelist(const int element, const int ion,
           };
           const auto lowerstartup = ion_levels[lowerlevel].alltrans_startup();
           temp_alltranslist[lowerstartup + nloweruptrans - 1] = {
-              .targetlevelindex = level,
+              .targetlevelindex = upperlevel,
               .einstein_A = transition.A,
               .coll_str = transition.coll_str,
               .osc_strength = f_lu,
@@ -694,23 +862,8 @@ void add_transitions_to_unsorted_linelist(const int element, const int ion,
         // combine it into the existing line. The duplicate immediately follows the first occurrence
         // (the table is sorted), so the transition entries filled most recently are the ones to update.
 
-        if ((temp_linelist[prev_lineindex].elementindex != element) ||
-            (temp_linelist[prev_lineindex].ionindex != ion) ||
-            (temp_linelist[prev_lineindex].upperlevelindex != level) ||
-            (temp_linelist[prev_lineindex].lowerlevelindex != lowerlevel)) {
-          printlnlog("   element {} ion {} targetlevel {} level {}", element, ion, lowerlevel, level);
-          printlnlog("   duplicate of lineindex {}", prev_lineindex);
-          printlnlog("   A_ul {:g}, coll_str {:g}", transition.A, transition.coll_str);
-          printlnlog(
-              "   globals::linelist[lineindex].elementindex {}, globals::linelist[lineindex].ionindex {}, "
-              "globals::linelist[lineindex].upperlevelindex {}, globals::linelist[lineindex].lowerlevelindex {}",
-              temp_linelist[prev_lineindex].elementindex, temp_linelist[prev_lineindex].ionindex,
-              temp_linelist[prev_lineindex].upperlevelindex, temp_linelist[prev_lineindex].lowerlevelindex);
-          fatal_crash("Failure to identify level pair for duplicate bb-transition");
-        }
-
         auto& downtransition =
-            temp_alltranslist[ion_levels[level].alltrans_startdown + ion_levels[level].ndowntrans - 1];
+            temp_alltranslist[ion_levels[upperlevel].alltrans_startdown + ion_levels[upperlevel].ndowntrans - 1];
 
         assert_always(downtransition.targetlevelindex == lowerlevel);
 
@@ -723,7 +876,7 @@ void add_transitions_to_unsorted_linelist(const int element, const int ion,
         const auto lowerstartup = ion_levels[lowerlevel].alltrans_startup();
         auto& uptransition = temp_alltranslist[lowerstartup + ion_levels[lowerlevel].nuptrans - 1];
 
-        assert_always(uptransition.targetlevelindex == level);
+        assert_always(uptransition.targetlevelindex == upperlevel);
 
         uptransition.einstein_A += transition.A;
         uptransition.osc_strength += f_lu;
@@ -901,7 +1054,6 @@ void setup_phixs_list() {
 
   if (nbfcontinua > 0) {
     // indices above were temporary only. continuum index should be to the sorted list
-    MPI_Barrier_node();
     if (globals::rank_in_node == 0) {
       std::ranges::SORT_OR_STABLE_SORT(allcont, std::ranges::less{}, &TempPhotoionTransitionInput::nu_edge);
     }
@@ -947,10 +1099,10 @@ void setup_phixs_list() {
     std::vector<double> temp_bfestim_nu_edge;
     if (globals::rank_in_node == 0) {
       for (int i = 0; i < nbfcontinua; i++) {
-        if (DETAILED_BF_ESTIMATORS_ON &&
-            LEVEL_HAS_BFEST(get_atomicnumber(globals::allcont.element[i]),
-                            get_ionstage(globals::allcont.element[i], globals::allcont.ion[i]),
-                            globals::allcont.level[i])) {
+        if (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() &&
+            DETAILED_BF_ESTIMATORS_LEVEL_SELECTED(get_atomicnumber(globals::allcont.element[i]),
+                                                  get_ionstage(globals::allcont.element[i], globals::allcont.ion[i]),
+                                                  globals::allcont.level[i])) {
           allcont_bfestimindex[i] = static_cast<int>(temp_bfestim_nu_edge.size());
           temp_bfestim_nu_edge.push_back(globals::allcont.nu_edge[i]);
         } else {
@@ -999,33 +1151,41 @@ void read_autoion_data() {
     printlnlog("Reading autoion.txt for autoionisation data.");
     auto autoionfile = istream_required("autoion.txt");
     std::string autoionline;
-    int Z = -1;
-    int upperionstage = -1;
-    int upperlevel_in = -1;
-    int lowerionstage = -1;
-    int lowerlevel_in = -1;
-    double autoion_A = -1;
-    bool allautoion_levels_are_not_nlte = true;
-    bool allautoion_levels_are_nlte = true;
     int autoion_transitions_read = 0;
 
-    // highest autoionising level index of each included ion as numbered in the file, before conversion
+    // the transitions of the included ions, with the level numbers of the file
+    std::vector<AutoionTransitionInput> autoion_transitions_in;
+
+    // highest autoionising level of each included ion, with the level numbering of the file
     auto ion_max_autoionlevel_in = std::vector<int>(get_includedions(), -1);
 
+    // a level number 0 in any row shows that the file numbers the levels from 0
+    bool has_level_number_zero = false;
+
     while (get_noncommentline(autoionfile, autoionline)) {
-      assert_always(std::istringstream(autoionline) >> Z >> upperionstage >> upperlevel_in >> lowerionstage >>
-                    lowerlevel_in >> autoion_A);
+      int Z = -1;
+      int upperionstage = -1;
+      int upperlevel_in = -1;
+      int lowerionstage = -1;
+      int lowerlevel_in = -1;
+      double autoion_A = -1;
+      if (!(std::istringstream(autoionline) >> Z >> upperionstage >> upperlevel_in >> lowerionstage >> lowerlevel_in >>
+            autoion_A) ||
+          Z <= 0 || lowerionstage < 1 || upperionstage <= lowerionstage || lowerlevel_in < 0 || upperlevel_in < 0 ||
+          !(autoion_A >= 0)) {
+        fatal_crash(
+            "autoion.txt has the line '{}'. A line needs Z > 0, an upper ionstage above the lower ionstage >= 1, "
+            "level numbers that are zero or positive, and a rate that is zero or positive",
+            autoionline);
+      }
       autoion_transitions_read++;
 
-      assert_always(Z > 0);
-      assert_always(upperionstage >= 2);
-      assert_always(lowerionstage >= 1);
+      has_level_number_zero = has_level_number_zero || lowerlevel_in == 0 || upperlevel_in == 0;
 
       const int element = get_elementindex(Z);
 
       if (element >= 0 && get_nions(element) > 0) {
         // translate read-in ionstages to ion indices
-
         const int upperion = upperionstage - get_ionstage(element, 0);
         const int lowerion = lowerionstage - get_ionstage(element, 0);
         // store only for ions that are part of the current model atom
@@ -1033,69 +1193,84 @@ void read_autoion_data() {
           const auto lower_uniqueionindex = get_uniqueionindex(element, lowerion);
           ion_max_autoionlevel_in[lower_uniqueionindex] =
               std::max(ion_max_autoionlevel_in[lower_uniqueionindex], lowerlevel_in);
-
-          const int lowerlevel = lowerlevel_in - groundstate_index_in;
-          const int upperlevel = upperlevel_in - groundstate_index_in;
-
-          assert_always(upperion >= 0 && upperion < get_nions(element));
-          assert_always(lowerion >= 0 && lowerion < get_nions(element));
-          if (lowerlevel < 0 || lowerlevel >= get_nlevels(element, lowerion) || upperlevel < 0 ||
-              upperlevel >= get_nlevels(element, upperion)) {
-            fatal_crash(
-                "autoion.txt: Z={} ionstage {} level {} to ionstage {} level {} is outside the model atom, which "
-                "has {} and {} levels in these ions",
-                Z, lowerionstage, lowerlevel_in, upperionstage, upperlevel_in, get_nlevels(element, lowerion),
-                get_nlevels(element, upperion));
-          }
-          assert_always(upperion > lowerion);
-          const bool level_is_nlte = is_nlte(element, lowerion, lowerlevel);
-          allautoion_levels_are_not_nlte = allautoion_levels_are_not_nlte && !level_is_nlte;
-          allautoion_levels_are_nlte = allautoion_levels_are_nlte && level_is_nlte;
-
-          const auto lower_uniquelevelindex = get_uniquelevelindex(element, lowerion, lowerlevel);
-
-          if (temp_allautoion_start[lower_uniquelevelindex] < 0) {
-            //  this is the first autoionizing transition for this level, so set the start index
-            temp_allautoion_start[lower_uniquelevelindex] = static_cast<int>(temp_allautoion.size());
-          } else if (temp_allautoion_start[lower_uniquelevelindex] + temp_nautoiondowntrans[lower_uniquelevelindex] !=
-                     std::ssize(temp_allautoion)) {
-            // the readers of allautoion take the transitions of a level as one block from its start index
-            fatal_crash(
-                "autoion.txt: Z={} ionstage {} level {} has a transition after the transitions of a different "
-                "level. Put the transitions of each level on consecutive lines",
-                Z, lowerionstage, lowerlevel_in);
-          }
-
-          temp_nautoiondowntrans[lower_uniquelevelindex] += 1;
-
-          temp_allautoion.push_back({
-              .autoion_A = static_cast<float>(autoion_A),
-              .upperionindex = upperion,
-              .upperlevelindex = upperlevel,
+          autoion_transitions_in.push_back({
+              .element = element,
+              .lowerion = lowerion,
+              .upperion = upperion,
+              .lowerlevel_in = lowerlevel_in,
+              .upperlevel_in = upperlevel_in,
+              .autoion_A = autoion_A,
           });
         }
       }
     }
 
-    assert_always(allautoion_levels_are_not_nlte || allautoion_levels_are_nlte);
+    const int autoion_groundstate_index_in = has_level_number_zero ? 0 : 1;
+    printlnlog("autoion.txt: autodetected level numbering starting from {}", autoion_groundstate_index_in);
 
-    // the autoionising levels of an ion must be a contiguous block ending at its highest level (asserted below), so
-    // for each ion with autoionisation data the highest autoionising level in the file must be the ion's top level.
-    // Checking the raw file indices detects an autoion.txt whose level numbering disagrees with adata.txt
-    for (int element = 0; element < get_nelements(); element++) {
-      const int nions = get_nions(element);
-      for (int ion = 0; ion < nions; ion++) {
-        const auto max_autoionlevel_in = ion_max_autoionlevel_in[get_uniqueionindex(element, ion)];
-        const auto toplevel_in = get_nlevels(element, ion) - 1 + groundstate_index_in;
-        if (max_autoionlevel_in >= 0 && max_autoionlevel_in != toplevel_in) {
-          fatal_crash(
-              "autoion.txt: Z={} ionstage {}: the highest autoionising level index {} is not the ion's highest "
-              "level index {}. The autoion.txt level numbering may not match the ground state index {} detected from "
-              "adata.txt",
-              get_atomicnumber(element), get_ionstage(element, ion), max_autoionlevel_in, toplevel_in,
-              groundstate_index_in);
-        }
+    // The autoionising levels of an ion are a contiguous block that ends at the highest level of the ion (asserted
+    // below). This check also stops a file whose numbering does not agree with the detected numbering.
+    for (int uniqueionindex = 0; uniqueionindex < get_includedions(); uniqueionindex++) {
+      const auto max_autoionlevel_in = ion_max_autoionlevel_in[uniqueionindex];
+      const auto [element, ion] = get_ionfromuniqueionindex(uniqueionindex);
+      if (max_autoionlevel_in >= 0 &&
+          max_autoionlevel_in - autoion_groundstate_index_in != get_nlevels(element, ion) - 1) {
+        fatal_crash(
+            "autoion.txt: Z={} ionstage {}: the highest autoionising level {} is not the highest level {} of the ion. "
+            "The level numbering of autoion.txt starts at {}, because the file has {} level number 0",
+            get_atomicnumber(element), get_ionstage(element, ion), max_autoionlevel_in - autoion_groundstate_index_in,
+            get_nlevels(element, ion) - 1, autoion_groundstate_index_in, has_level_number_zero ? "a" : "no");
       }
+    }
+
+    bool allautoion_levels_are_not_nlte = true;
+    bool allautoion_levels_are_nlte = true;
+    for (const auto& transition_in : autoion_transitions_in) {
+      const int element = transition_in.element;
+      const int lowerion = transition_in.lowerion;
+      const int upperion = transition_in.upperion;
+      const int lowerlevel = transition_in.lowerlevel_in - autoion_groundstate_index_in;
+      const int upperlevel = transition_in.upperlevel_in - autoion_groundstate_index_in;
+
+      if (lowerlevel < 0 || lowerlevel >= get_nlevels(element, lowerion) || upperlevel < 0 ||
+          upperlevel >= get_nlevels(element, upperion)) {
+        fatal_crash(
+            "autoion.txt: Z={} ionstage {} level {} to ionstage {} level {} is outside the model atom, which "
+            "has {} and {} levels in these ions",
+            get_atomicnumber(element), get_ionstage(element, lowerion), lowerlevel, get_ionstage(element, upperion),
+            upperlevel, get_nlevels(element, lowerion), get_nlevels(element, upperion));
+      }
+      const bool level_is_nlte = is_nlte(element, lowerion, lowerlevel);
+      allautoion_levels_are_not_nlte = allautoion_levels_are_not_nlte && !level_is_nlte;
+      allautoion_levels_are_nlte = allautoion_levels_are_nlte && level_is_nlte;
+
+      const auto lower_uniquelevelindex = get_uniquelevelindex(element, lowerion, lowerlevel);
+
+      if (temp_allautoion_start[lower_uniquelevelindex] < 0) {
+        //  this is the first autoionizing transition for this level, so set the start index
+        temp_allautoion_start[lower_uniquelevelindex] = static_cast<int>(temp_allautoion.size());
+      } else if (temp_allautoion_start[lower_uniquelevelindex] + temp_nautoiondowntrans[lower_uniquelevelindex] !=
+                 std::ssize(temp_allautoion)) {
+        // the readers of allautoion take the transitions of a level as one block from its start index
+        fatal_crash(
+            "autoion.txt: Z={} ionstage {} level {} has a transition after the transitions of a different "
+            "level. Put the transitions of each level on consecutive lines",
+            get_atomicnumber(element), get_ionstage(element, lowerion), lowerlevel);
+      }
+
+      temp_nautoiondowntrans[lower_uniquelevelindex] += 1;
+
+      temp_allautoion.push_back({
+          .autoion_A = static_cast<float>(transition_in.autoion_A),
+          .upperionindex = upperion,
+          .upperlevelindex = upperlevel,
+      });
+    }
+
+    if (!allautoion_levels_are_not_nlte && !allautoion_levels_are_nlte) {
+      fatal_crash(
+          "autoion.txt: some autoionising levels are NLTE levels and others are LTE levels, but they must be all NLTE "
+          "or all LTE. The NLTE options of artisoptions.h, e.g. ION_NLEVELS_EXCITED_NLTE, select the NLTE levels");
     }
 
     printlnlog("autoion.txt: read {} autoionisation transitions, stored {} for the included ions",
@@ -1127,19 +1302,19 @@ void read_autoion_data() {
       for (int ion = 0; ion < nions; ion++) {
         const int nlevels = get_nlevels(element, ion);
         int nlevels_autoion = 0;
-        bool found_autoion_level = false;
         for (int level = 0; level < nlevels; level++) {
           const auto level_is_autoionizing = get_nautoiondowntrans(element, ion, level) > 0;
 
           nautoiondowntrans_sum += get_nautoiondowntrans(element, ion, level);
+          // once we have found one autoionizing level, all higher levels should also be autoionizing
+          if (!level_is_autoionizing && nlevels_autoion > 0) {
+            fatal_crash(
+                "autoion.txt: Z={} ionstage {} level {} has no autoionisation transition, but a lower level has one. "
+                "The autoionising levels of an ion must be its highest levels",
+                get_atomicnumber(element), get_ionstage(element, ion), level);
+          }
           if (level_is_autoionizing) {
             nlevels_autoion++;
-            found_autoion_level = true;
-          }
-
-          // once we have found one autoionizing level, all higher levels should also be autoionizing
-          if (found_autoion_level) {
-            assert_always(level_is_autoionizing);
           }
         }
         globals::elements[element].ions[ion].nlevels_autoion = nlevels_autoion;
@@ -1175,7 +1350,10 @@ void read_phixs_data() {
 
   // just in case the file system was faulty and the ranks disagree on the existence of the files
   MPI_Allreduce_safe(phixs_file_version_exists, MPI_LOR, MPI_COMM_WORLD);
-  assert_always(phixs_file_version_exists[1] || phixs_file_version_exists[2]);  // at least one must exist
+  if (!phixs_file_version_exists[1] && !phixs_file_version_exists[2]) {
+    fatal_crash("the photoionisation data needs {} or {}. Put one of these files in the model folder.",
+                phixsdata_filenames[1], phixsdata_filenames[2]);
+  }
   if (phixs_file_version_exists[1] && phixs_file_version_exists[2]) {
     printlnlog(
         "Reading two phixs files: Reading phixsdata_v2.txt first so we use NPHIXSPOINTS and NPHIXSNUINCREMENT from "
@@ -1189,15 +1367,20 @@ void read_phixs_data() {
     ion_minphixslevel_infile[v].assign(get_includedions(), std::numeric_limits<int>::max());
   }
 
+  // phixsdata.txt always numbers the levels from 1. phixsdata_v2.txt uses the numbering of adata.txt
+  const auto phixs_groundstate_index_in = std::array{-1, 1, groundstate_index_in};
+
   // only the node leaders parse the phixs files: the level lists they populate are in node-shared memory, and the
   // rank-local totals parsed from the files are broadcast within the node below
   if (globals::rank_in_node == 0) {
     if (phixs_file_version_exists[2]) {
-      read_phixs_file(2, tmpallphixs, tmpallphixstargets, ion_minphixslevel_infile[2], levelbuilders);
+      read_phixs_file(2, phixs_groundstate_index_in[2], tmpallphixs, tmpallphixstargets, ion_minphixslevel_infile[2],
+                      levelbuilders);
     }
 
     if (phixs_file_version_exists[1]) {
-      read_phixs_file(1, tmpallphixs, tmpallphixstargets, ion_minphixslevel_infile[1], levelbuilders);
+      read_phixs_file(1, phixs_groundstate_index_in[1], tmpallphixs, tmpallphixstargets, ion_minphixslevel_infile[1],
+                      levelbuilders);
     }
 
     // every ion with any photoionisation data must include a cross-section from the ground state, so an excited
@@ -1218,15 +1401,15 @@ void read_phixs_data() {
           if (ion_minphixslevel_infile[othv][uniqueionindex] == 0) {
             printlnlog(
                 "[warning] {}: Z={} ionstage {}: the file includes a cross-section for an excited level of this ion "
-                "but the ground state table comes from {}. Check that the two files use the same level numbering",
+                "but the ground state table comes from {}. Check the level numbering of both files",
                 phixsdata_filenames[v], get_atomicnumber(element), get_ionstage(element, ion),
                 phixsdata_filenames[othv]);
           } else {
             fatal_crash(
                 "{}: Z={} ionstage {}: the file includes a cross-section for an excited level of this ion but "
-                "none for the ground state. The phixs level numbering may not match the ground state index {} "
-                "detected from adata.txt",
-                phixsdata_filenames[v], get_atomicnumber(element), get_ionstage(element, ion), groundstate_index_in);
+                "none for the ground state. The level numbering of the file must start at {}",
+                phixsdata_filenames[v], get_atomicnumber(element), get_ionstage(element, ion),
+                phixs_groundstate_index_in[v]);
           }
         }
       }
@@ -1326,17 +1509,27 @@ auto read_compositiondata() -> std::vector<int> {
   }
 
   int nelements_in = 0;
-  assert_always(compositiondata >> nelements_in);
+  if (!(compositiondata >> nelements_in)) {
+    fatal_crash("compositiondata.txt must start with the number of elements");
+  }
+  if (nelements_in <= 0) {
+    fatal_crash("compositiondata.txt gives {} elements, but the count must be positive", nelements_in);
+  }
   globals::elements.resize(nelements_in);
 
   // Unused fields that the compositiondata.txt format still carries: ion stages come from the per-element
   // ranges below, and abundances from the model file.
   int T_preset = 0;
-  assert_always(compositiondata >> T_preset);
-  assert_always(T_preset == 0);
   int homogeneous_abundances = 0;
-  assert_always(compositiondata >> homogeneous_abundances);
-  assert_always(homogeneous_abundances == 0);
+  if (!(compositiondata >> T_preset >> homogeneous_abundances)) {
+    fatal_crash("compositiondata.txt has no readable T_preset and homogeneous_abundances after the number of elements");
+  }
+  if (T_preset != 0 || homogeneous_abundances != 0) {
+    fatal_crash(
+        "compositiondata.txt gives T_preset {} and homogeneous_abundances {} after the number of elements, but both "
+        "must be 0",
+        T_preset, homogeneous_abundances);
+  }
 
   auto nlevelsmax_readin = std::vector<int>(get_nelements());
   auto nions_readin = std::vector<int>(get_nelements());
@@ -1349,16 +1542,28 @@ auto read_compositiondata() -> std::vector<int> {
     // unused column; abundances come from the model file (still range-checked below)
     double uniformabundance{NAN};
     double mass_amu{NAN};
-    assert_always(compositiondata >> atomicnumber >> nions_readin[element] >> lowermost_ionstage >>
-                  uppermost_ionstage >> nlevelsmax_readin[element] >> uniformabundance >> mass_amu);
+    if (!(compositiondata >> atomicnumber >> nions_readin[element] >> lowermost_ionstage >> uppermost_ionstage >>
+          nlevelsmax_readin[element] >> uniformabundance >> mass_amu)) {
+      fatal_crash("compositiondata.txt has {} elements, but the row of element {} is absent or unreadable",
+                  nelements_in, element);
+    }
     printlnlog("compositiondata.txt: Z {} nions {} lowermost {} uppermost {} nlevelsmax {}", atomicnumber,
                nions_readin[element], lowermost_ionstage, uppermost_ionstage, nlevelsmax_readin[element]);
-    assert_always(atomicnumber > 0);
-    assert_always(nions_readin[element] >= 0);
-    assert_always(nions_readin[element] == 0 ||
-                  (nions_readin[element] == (uppermost_ionstage - lowermost_ionstage + 1)));
-    assert_always(uniformabundance >= 0);
-    assert_always(mass_amu > 0);
+    if (atomicnumber <= 0 || !(mass_amu > 0)) {
+      fatal_crash("compositiondata.txt element {} has Z {} and mass {:g}, but both must be positive", element,
+                  atomicnumber, mass_amu);
+    }
+    if (nions_readin[element] < 0 ||
+        (nions_readin[element] > 0 && nions_readin[element] != (uppermost_ionstage - lowermost_ionstage + 1))) {
+      fatal_crash(
+          "compositiondata.txt element {} has nions {}, but it must be 0 or uppermost ionstage {} - lowermost ionstage "
+          "{} + 1",
+          element, nions_readin[element], uppermost_ionstage, lowermost_ionstage);
+    }
+    if (!(uniformabundance >= 0)) {
+      fatal_crash("compositiondata.txt element {} has the abundance {:g}, but it must be 0 or more", element,
+                  uniformabundance);
+    }
 
     globals::elements[element] = {
         .ions = {},  // this will be set later after the total number of ions is known for the block allocation
@@ -1402,7 +1607,10 @@ void read_levels_and_transitions(std::vector<TempEnergyLevel>& temp_alllevels,
     for (int ion = 0; ion < nions; ion++) {
       const int ionstage = globals::elements[element].lowest_ionstage + ion;
       // calculate the current levels ground level energy
-      assert_always(ionpot_ev >= 0);
+      if (ionpot_ev < 0) {
+        fatal_crash("adata.txt gives the negative ionisation potential {:g} eV for Z={} ionstage {}", ionpot_ev,
+                    atomicnumber, ionstage - 1);
+      }
       energyoffset_ev += ionpot_ev;
 
       // read information for the elements next ionstage
@@ -1417,13 +1625,24 @@ void read_levels_and_transitions(std::vector<TempEnergyLevel>& temp_alllevels,
           energyoffset_ev += ionpot_ev;
         }
         for (int i = 0; i < nlevels_in_file; i++) {
-          std::getline(adata, line);
+          if (!get_noncommentline(adata, line)) {
+            fatal_crash("adata.txt ends after {} of the {} levels of Z={} ionstage {}", i, nlevels_in_file, adata_Z_in,
+                        adata_ionstage_in);
+          }
         }
 
-        assert_always(get_noncommentline(adata, line));
+        if (!get_noncommentline(adata, line)) {
+          fatal_crash(
+              "adata.txt ends before the ion Z={} ionstage {} of compositiondata.txt. The file must give the ions in "
+              "the "
+              "order of compositiondata.txt.",
+              atomicnumber, ionstage);
+        }
         ssline.clear();
         ssline.str(line);
-        assert_always(ssline >> adata_Z_in >> adata_ionstage_in >> nlevels_in_file >> ionpot_ev);
+        if (!(ssline >> adata_Z_in >> adata_ionstage_in >> nlevels_in_file >> ionpot_ev)) {
+          fatal_crash("adata.txt has an unreadable ion header line '{}'", line);
+        }
       }
 
       printlnlog("adata.txt: Z {} ionstage {} nlevels_in_file {}", adata_Z_in, adata_ionstage_in, nlevels_in_file);
@@ -1436,7 +1655,12 @@ void read_levels_and_transitions(std::vector<TempEnergyLevel>& temp_alllevels,
         printlnlog("[info] read_levels_and_transitions: reduce number of levels from {} to {} for Z {:2} ionstage {}",
                    nlevels_in_file, nlevelskept, adata_Z_in, adata_ionstage_in);
       }
-      assert_always(nlevelskept > 0);
+      if (nlevelskept <= 0) {
+        fatal_crash(
+            "Z={} ionstage {} has {} levels in adata.txt and keeps {} levels, but an ion needs at least one level. "
+            "compositiondata.txt gives the maximum count of levels of each element",
+            atomicnumber, ionstage, nlevels_in_file, nlevelskept);
+      }
 
       // read the data for the levels and set up the list of possible transitions for each level
       // store the ion data and then read its levels
@@ -1464,32 +1688,47 @@ void read_levels_and_transitions(std::vector<TempEnergyLevel>& temp_alllevels,
       while (transdata_Z_in != atomicnumber || transdata_ionstage_in != ionstage) {
         // skip over table
         for (int i = 0; i < ion_transition_count_in_file; i++) {
-          assert_always(getline(ftransitiondata, line));
+          if (!getline(ftransitiondata, line)) {
+            fatal_crash("transitiondata.txt ends after {} of the {} transitions of Z={} ionstage {}", i,
+                        ion_transition_count_in_file, transdata_Z_in, transdata_ionstage_in);
+          }
         }
-        assert_always(get_noncommentline(ftransitiondata, line));  // get_noncommentline to skip over blank lines
+        // get_noncommentline to skip over blank lines
+        if (!get_noncommentline(ftransitiondata, line)) {
+          fatal_crash(
+              "transitiondata.txt ends before the ion Z={} ionstage {} of compositiondata.txt. The file must give the "
+              "ions "
+              "in the order of compositiondata.txt.",
+              atomicnumber, ionstage);
+        }
         ssline.clear();
         ssline.str(line);
-        assert_always(ssline >> transdata_Z_in >> transdata_ionstage_in >> ion_transition_count_in_file);
+        if (!(ssline >> transdata_Z_in >> transdata_ionstage_in >> ion_transition_count_in_file)) {
+          fatal_crash("transitiondata.txt has an unreadable ion header line '{}'", line);
+        }
       }
-
-      assert_always(transdata_Z_in == atomicnumber);
-      assert_always(transdata_ionstage_in == ionstage);
 
       printlnlog("transitiondata.txt: Z {} ionstage {} tottransitions {}", transdata_Z_in, transdata_ionstage_in,
                  ion_transition_count_in_file);
-      assert_always(ion_transition_count_in_file >= 0);
+      if (ion_transition_count_in_file < 0) {
+        fatal_crash("transitiondata.txt gives the negative transition count {} for Z={} ionstage {}",
+                    ion_transition_count_in_file, atomicnumber, ionstage);
+      }
 
       // load transition table for the current ion to temporary memory
       if (nlevelskept <= 1) {
         // we will not read in any transitions, just skip past these lines in the file
         for (int i = 0; i < ion_transition_count_in_file; i++) {
-          assert_always(getline(ftransitiondata, line));
+          if (!getline(ftransitiondata, line)) {
+            fatal_crash("transitiondata.txt ends after {} of the {} transitions of Z={} ionstage {}", i,
+                        ion_transition_count_in_file, atomicnumber, ionstage);
+          }
         }
       } else {
         // first nlevels_requiretransitions levels will be fully connected with higher levels
         // by addition of forbidden collisional transitions for any missing transitions
         const int nlevels_requiretransitions =
-            std::min(nlevelskept, NLEVELS_REQUIRETRANSITIONS(atomicnumber, adata_ionstage_in));
+            std::min(nlevelskept, NLEVELS_ADD_MISSING_COLLISIONAL_TRANSITIONS(atomicnumber, adata_ionstage_in));
 
         read_ion_transitions(ftransitiondata, ion_transition_count_in_file, iontransitiontable,
                              nlevels_requiretransitions, nlevelskept, atomicnumber, ionstage, nlevels_in_file);
@@ -1500,7 +1739,7 @@ void read_levels_and_transitions(std::vector<TempEnergyLevel>& temp_alllevels,
   }
 }
 
-// sort the temporary linelist by descending frequency and warn about any duplicate transitions
+// sort the temporary linelist by descending frequency
 void sort_temp_linelist(std::vector<TempLineTransitionInput>& temp_linelist) {
   if (globals::rank_in_node == 0) {
     assert_always(globals::nlines == std::ssize(temp_linelist));
@@ -1711,9 +1950,9 @@ void create_shared_linelist(std::vector<TempLineTransitionInput>& temp_linelist)
   printlnlog("[info] mem_usage: linelist occupies {:.3f} MB (node shared memory)", linelist_mem_MB);
 }
 
-// read the full atomic dataset: the composition (compositiondata.txt), then the levels and
-// transitions (adata.txt, transitiondata.txt) and photoionisation cross-sections
-// (phixsdata_v2.txt) for every included ion, building the global element/ion/level/line lists
+// read the atomic data of each included ion: the composition (compositiondata.txt), the levels and the transitions
+// (adata.txt, transitiondata.txt), the autoionisation data (autoion.txt), and the photoionisation cross-sections
+// (phixsdata.txt, phixsdata_v2.txt, or both). The function also makes the global lists of the levels and the lines.
 void read_atomicdata_files() {
   const auto nlevelsmax_readin = read_compositiondata();
 
@@ -1784,11 +2023,10 @@ void write_bflist_file() {
           // get_bflistindex_from_emtype_continuum() decodes an emission type back into a bflist index
           const int et_oflevel = get_emtype_continuum(element, ion, level, phixstargetindex);
           if (et != et_oflevel) {
-            printlnlog(
-                "[error] write_bflist_file: Z={} ionstage {} level {} target {} has the emission type {}, but "
-                "position {} in bflist gives the emission type {}",
+            fatal_crash(
+                "write_bflist_file: Z={} ionstage {} level {} target {} has the emission type {}, but position {} in "
+                "bflist gives the emission type {}",
                 get_atomicnumber(element), get_ionstage(element, ion), level, phixstargetindex, et_oflevel, i, et);
-            assert_always(false);
           }
 
           // check the we don't overload the same packet emission type numbers
@@ -1813,6 +2051,8 @@ void write_bflist_file() {
       const int upperionlevel = get_phixsupperlevel(element, ion, level, phixstargetindex);
       std::println(bflist_file, "{} {} {} {} {}", i, element, ion, level, upperionlevel);
     }
+    bflist_file.close();
+    assert_always(!bflist_file.fail());  // e.g. a full disk
   }
 }
 
@@ -1871,6 +2111,17 @@ void setup_nlte_levels() {
   printlnlog("[info] Total NLTE levels: {}, of which {} are superlevels", globals::total_nlte_levels, n_super_levels);
 }
 
+// The name of the file with the input parameters. This is input-newrun.txt if the model folder has that file and
+// istream_required() cannot find input.txt, e.g. after a cleanup of the model folder. inputfile_exists() searches the
+// same folders and the same plain and compressed forms as istream_required(), e.g. data/input.txt.zst. Otherwise an
+// input.txt that only the reader finds starts a new simulation, which removes the files of the previous simulation.
+auto get_parameterfile_name() -> std::string_view {
+  const std::filesystem::path modelfolder{globals::path_to_modelfolder};
+  const bool use_newrun_copy =
+      !inputfile_exists("input.txt") && std::filesystem::exists(modelfolder / "input-newrun.txt");
+  return use_newrun_copy ? "input-newrun.txt" : "input.txt";
+}
+
 }  // anonymous namespace
 
 // Get the start timestep of this job and the continue flag before the log files open, because the start timestep
@@ -1881,22 +2132,22 @@ auto read_start_timestep_and_continue_flag() -> std::pair<int, bool> {
   if (globals::my_rank == 0) {
     int ntimesteps = 0;
     int timestep_finish = 0;
-    // read_parameterfile() restores input.txt from input-newrun.txt under the same condition
-    const bool use_newrun_copy = !std::filesystem::exists("input.txt") && std::filesystem::exists("input-newrun.txt");
-    auto file = istream_required(use_newrun_copy ? "input-newrun.txt" : "input.txt");
-    std::string line;
+    const auto filename = get_parameterfile_name();
+    auto file = istream_required(filename);
     for (int noncomment_linenum = 0; noncomment_linenum <= inputline_continue_from_saved; noncomment_linenum++) {
-      assert_always(get_noncommentline(file, line));
       if (noncomment_linenum == inputline_ntimesteps) {
-        assert_always(std::istringstream{line} >> ntimesteps);
+        read_inputtxt_line(file, filename, noncomment_linenum, ntimesteps);
       } else if (noncomment_linenum == inputline_timestep_range) {
+        read_inputtxt_line(file, filename, noncomment_linenum, timestep_initial, timestep_finish);
         // an invalid range must stop the run before a new simulation removes files
-        assert_always(std::istringstream{line} >> timestep_initial >> timestep_finish);
-        assert_always(timestep_initial >= 0 && timestep_initial < ntimesteps);
-        assert_always(timestep_initial <= timestep_finish && timestep_finish <= ntimesteps);
+        check_timestep_range(filename, ntimesteps, timestep_initial, timestep_finish);
       } else if (noncomment_linenum == inputline_continue_from_saved) {
-        assert_always(std::istringstream{line} >> continue_flag);
-        assert_always(continue_flag == 0 || continue_flag == 1);
+        read_inputtxt_line(file, filename, noncomment_linenum, continue_flag);
+        if (continue_flag != 0 && continue_flag != 1) {
+          fatal_crash("{} gives simulation_continued_from_saved {}, but it must be 0 or 1", filename, continue_flag);
+        }
+      } else {
+        read_inputtxt_line(file, filename, noncomment_linenum);
       }
     }
   }
@@ -1909,7 +2160,8 @@ auto read_start_timestep_and_continue_flag() -> std::pair<int, bool> {
 void read_parameterfile(std::span<Packet> packets) {
   // A new run writes a commented copy of input.txt to input-newrun.txt. If input.txt is missing, for example after
   // a cleanup of the model folder, restore it from that copy so that the run can start again without manual steps.
-  if (globals::my_rank == 0 && !std::filesystem::exists("input.txt") && std::filesystem::exists("input-newrun.txt")) {
+  // An input check changes no file of the model folder, so it reads input-newrun.txt.
+  if (globals::my_rank == 0 && globals::path_to_modelfolder.empty() && get_parameterfile_name() != "input.txt") {
     printlog("input.txt is missing. Restoring input.txt from input-newrun.txt...");
     std::error_code ec;
     std::filesystem::copy_file("input-newrun.txt", "input.txt", ec);
@@ -1921,13 +2173,12 @@ void read_parameterfile(std::span<Packet> packets) {
   // rank 0 creates input.txt before the other ranks open it
   MPI_Barrier_allranks();
 
-  auto file = istream_required("input.txt");
-
-  std::string line;
-  assert_always(get_noncommentline(file, line));
+  const auto filename = get_parameterfile_name();
+  auto file = istream_required(filename);
+  int noncomment_linenum = 0;
 
   std::int64_t pre_zseed = -1;
-  assert_always(std::istringstream{line} >> pre_zseed);
+  read_inputtxt_line(file, filename, noncomment_linenum++, pre_zseed);
 
   if (pre_zseed > 0) {
     printlnlog("input.txt specified random number seed is {}", pre_zseed);
@@ -1938,7 +2189,8 @@ void read_parameterfile(std::span<Packet> packets) {
         "(found {})",
         pre_zseed);
 #endif
-    pre_zseed = get_rng_random_seed();
+    // half of the range keeps the sum with the rank offset below inside the 32-bit range of the seed
+    pre_zseed = get_rng_random_seed() / 2;
     // broadcast randomly-generated seed from rank 0 to all ranks
     MPI_Bcast_safe(pre_zseed, 0, MPI_COMM_WORLD);
     printlnlog("randomly-generated random number seed is {}", pre_zseed);
@@ -1953,7 +2205,7 @@ void read_parameterfile(std::span<Packet> packets) {
     // follow identical histories because the grid state that they see is rank-invariant.
     const auto [firstpktindex_thisrank, npkts_thisrank] =
         get_range_chunk(NUM_PACKETS, globals::nprocs, globals::my_rank);
-    assert_always(std::ssize(packets) == npkts_thisrank);
+    assert_always(std::ssize(packets) <= npkts_thisrank);
     const auto rank_seed_base = static_cast<std::uint64_t>(pre_zseed + firstpktindex_thisrank);
     for (auto packetnumber = 0ZU; packetnumber < std::size(packets); packetnumber++) {
       get_rngstate(packets[packetnumber]).seed64(rank_seed_base + packetnumber);
@@ -1964,9 +2216,25 @@ void read_parameterfile(std::span<Packet> packets) {
     // This runs on the main thread only; OpenMP/stdpar worker threads get their own randomly-seeded
     // thread_local generators on first use (see get_rngstate()), so multi-threaded runs are not
     // reproducible (they also accumulate to shared memory in a non-deterministic order)
-    const auto rngseed = pre_zseed + static_cast<std::int64_t>(13 * globals::my_rank * get_max_threads());
+    const auto rank_seed_step = std::int64_t{13} * get_max_threads();
+    const auto seed_with_distinct_rank_rngstates =
+        get_seed_with_distinct_rank_rngstates(pre_zseed, rank_seed_step, globals::nprocs);
+    if (!seed_with_distinct_rank_rngstates.has_value()) {
+      printlnlog(
+          "[warning] the search found no seed that gives each rank a different generator state. sn3d keeps the seed {}",
+          pre_zseed);
+    } else if (*seed_with_distinct_rank_rngstates != pre_zseed) {
+      printlnlog("the seed {} gives two ranks the same generator state, so sn3d uses the seed {}", pre_zseed,
+                 *seed_with_distinct_rank_rngstates);
+    }
+    const auto rngseed = seed_with_distinct_rank_rngstates.value_or(pre_zseed) + (rank_seed_step * globals::my_rank);
     // the generator takes a 32-bit seed, so a larger seed stops the run instead of a silent truncation
-    assert_always(std::in_range<std::uint32_t>(rngseed));
+    if (!std::in_range<std::uint32_t>(rngseed)) {
+      fatal_crash(
+          "the seed {} of input.txt gives rank {} the seed {}, which is outside the 32-bit range of the generator. "
+          "Give a smaller seed",
+          pre_zseed, globals::my_rank, rngseed);
+    }
     get_rngstate().seed(static_cast<std::uint32_t>(rngseed));
     for (int n = 0; n < 100; n++) {
       rng_uniform(get_rngstate());
@@ -1975,13 +2243,10 @@ void read_parameterfile(std::span<Packet> packets) {
 #endif
   }
 
-  assert_always(get_noncommentline(file, line));
-  assert_always(std::istringstream{line} >> globals::ntimesteps);  // number of timesteps
-  assert_always(globals::ntimesteps > 0);
+  read_inputtxt_line(file, filename, noncomment_linenum++, globals::ntimesteps);
 
-  assert_always(get_noncommentline(file, line));
-  assert_always(std::istringstream{line} >> globals::timestep_initial >> globals::timestep_finish);
-  assert_always(globals::timestep_initial >= 0);
+  read_inputtxt_line(file, filename, noncomment_linenum++, globals::timestep_initial, globals::timestep_finish);
+  check_timestep_range(filename, globals::ntimesteps, globals::timestep_initial, globals::timestep_finish);
   printlnlog("input: timestep_start {} timestep_finish {}", globals::timestep_initial, globals::timestep_finish);
   if (globals::timestep_finish < globals::ntimesteps) {
     printlnlog(
@@ -1989,48 +2254,25 @@ void read_parameterfile(std::span<Packet> packets) {
         "the start timestep but never timestep_finish, so continuing past it will require editing input.txt",
         globals::timestep_finish - 1, globals::ntimesteps - 1);
   }
-  assert_always(globals::timestep_initial < globals::ntimesteps);
-  assert_always(globals::timestep_initial <= globals::timestep_finish);
-  assert_always(globals::timestep_finish <= globals::ntimesteps);
 
   double tmin_days = 0.;
   double tmax_days = 0.;
-  assert_always(get_noncommentline(file, line));
-  std::istringstream{line} >> tmin_days >> tmax_days;  // start and end times
-  assert_always(tmin_days > 0);
-  assert_always(tmax_days > 0);
-  assert_always(tmin_days < tmax_days);
+  read_inputtxt_line(file, filename, noncomment_linenum++, tmin_days, tmax_days);
+  if (tmin_days <= 0 || tmin_days >= tmax_days) {
+    fatal_crash("input.txt gives tmin_days {:g} and tmax_days {:g}, but they must obey 0 < tmin_days < tmax_days",
+                tmin_days, tmax_days);
+  }
   globals::tmin = tmin_days * DAY;
   globals::tmax = tmax_days * DAY;
 
-  assert_always(get_noncommentline(file, line));  // UNUSED nusyn_min_mev nusyn_max_mev
-
-  assert_always(get_noncommentline(file, line));  // UNUSED number of times for synthesis
-
-  assert_always(get_noncommentline(file, line));  // UNUSED start and end times for synthesis
-
-  assert_always(get_noncommentline(file, line));  // UNUSED model dimensions (now autodetected)
-
-  assert_always(get_noncommentline(file, line));  // UNUSED compute the r-light curve?
-
-  assert_always(get_noncommentline(file, line));  // UNUSED number of iterations
-
-  assert_always(get_noncommentline(file, line));  // UNUSED change speed of light
-
-  assert_always(get_noncommentline(file, line));  // UNUSED gamma_kappagrey
-
-  assert_always(get_noncommentline(file, line));  // UNUSED components of syn_dir
-
-  assert_always(get_noncommentline(file, line));  // UNUSED opacity choice
-
-  assert_always(get_noncommentline(file, line));  // UNUSED free parameter for calculation of rho_crit
-
-  assert_always(get_noncommentline(file, line));  // UNUSED activate debug output for packet
+  // lines 4 to 15 are UNUSED
+  while (noncomment_linenum < inputline_continue_from_saved) {
+    read_inputtxt_line(file, filename, noncomment_linenum++);
+  }
 
   // Do we start a new simulation or, continue another one?
   int continue_flag = 0;
-  assert_always(get_noncommentline(file, line));
-  std::istringstream{line} >> continue_flag;
+  read_inputtxt_line(file, filename, noncomment_linenum++, continue_flag);
   // a run from timestep zero cannot resume from a saved point (the same rule as read_start_timestep_and_continue_flag)
   globals::simulation_continued_from_saved = (continue_flag == 1 && globals::timestep_initial > 0);
   if (globals::simulation_continued_from_saved) {
@@ -2040,14 +2282,28 @@ void read_parameterfile(std::span<Packet> packets) {
   }
 
   // UNUSED rfcut parameter (kept for backward-compatible input parsing)
-  assert_always(get_noncommentline(file, line));
+  read_inputtxt_line(file, filename, noncomment_linenum++);
 
   // Sets the number of initial LTE timesteps for NLTE runs
-  assert_always(get_noncommentline(file, line));
-  assert_always(std::istringstream{line} >> globals::num_lte_timesteps);
-  if constexpr (MULTIBIN_RADFIELD_MODEL_ON) {
+  read_inputtxt_line(file, filename, noncomment_linenum++, globals::num_lte_timesteps);
+  if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
     // the bins are fitted only after the LTE timesteps, and radfield() reads them from this timestep
-    assert_always(globals::num_lte_timesteps <= FIRST_NLTE_RADFIELD_TIMESTEP);
+    if (globals::num_lte_timesteps > *MULTIBIN_RADFIELD_FIRST_TIMESTEP) {
+      fatal_crash(
+          "input.txt gives num_lte_timesteps {}, but the multibin radiation field needs num_lte_timesteps <= "
+          "MULTIBIN_RADFIELD_FIRST_TIMESTEP = {}",
+          globals::num_lte_timesteps, *MULTIBIN_RADFIELD_FIRST_TIMESTEP);
+    }
+  }
+  if constexpr (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value_or(0.F) > 0.F) {
+    // the thermal balance of a later timestep has no term for the line thermalisation of this option.
+    // exspec gives no packets and solves no thermal balance
+    if (!packets.empty() && globals::num_lte_timesteps < globals::ntimesteps) {
+      fatal_crash(
+          "input.txt gives num_lte_timesteps {} and ntimesteps {}, but a nonzero "
+          "RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY needs num_lte_timesteps >= ntimesteps",
+          globals::num_lte_timesteps, globals::ntimesteps);
+    }
   }
   printlnlog("input: doing the first {} timesteps in LTE", globals::num_lte_timesteps);
 
@@ -2067,31 +2323,41 @@ void read_parameterfile(std::span<Packet> packets) {
         "Corrphotoioncoeff is calculated from the radiation field at each timestep in each modelgrid cell (no LUT).");
   }
 
-  if constexpr (USE_ION_BFHEATING_ESTIMATORS) {
+  if constexpr (BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR) {
+    if constexpr (USE_ION_BFHEATING_ESTIMATORS) {
+      printlnlog(
+          "bfheating coefficients are calculated from the radiation field with the stimulated recombination factor "
+          "of the cell departure ratio and T_e, and renormalised with bfheatingestimator.");
+    } else {
+      printlnlog(
+          "bfheating coefficients are calculated from the radiation field with the stimulated recombination factor "
+          "of the cell departure ratio and T_e, without bfheatingestimator.");
+    }
+  } else if constexpr (USE_ION_BFHEATING_ESTIMATORS) {
     printlnlog("bfheating coefficients are calculated from LTE values and bfheatingestimator.");
   } else {
     printlnlog("bfheating coefficients are calculated directly from the radiation field without bfheatingestimator.");
   }
 
   // Set up initial grey approximation?
-  assert_always(get_noncommentline(file, line));
-  assert_always(std::istringstream{line} >> globals::optical_depth_is_thick >> globals::num_grey_timesteps);
+  read_inputtxt_line(file, filename, noncomment_linenum++, globals::optical_depth_is_thick,
+                     globals::num_grey_timesteps);
   printlnlog(
       "input: cells with a radial grey optical depth to the outer boundary >= {:g} are treated in grey "
       "approximation for the first {} timesteps",
       globals::optical_depth_is_thick, globals::num_grey_timesteps);
 
-  assert_always(get_noncommentline(file, line));  // UNUSED max_bf_continua (all bf continua are always included)
+  read_inputtxt_line(file, filename,
+                     noncomment_linenum++);  // UNUSED max_bf_continua (all bf continua are always included)
 
   // for exspec: read number of MPI tasks
-  assert_always(get_noncommentline(file, line));
-  assert_always(std::istringstream{line} >> globals::nprocs_exspec);
+  read_inputtxt_line(file, filename, noncomment_linenum++, globals::nprocs_exspec);
 
   // UNUSED: Extract line-of-sight dependent information of last emission for spectrum_res
-  assert_always(get_noncommentline(file, line));
+  read_inputtxt_line(file, filename, noncomment_linenum++);
 
   // UNUSED: kpkt diffusion parameters: now set in kpkt.cc
-  assert_always(get_noncommentline(file, line));
+  read_inputtxt_line(file, filename, noncomment_linenum++);
 }
 
 // Write input.txt again with the standard comments and the number of packet files. For nts >= 0, input.txt makes the
@@ -2104,7 +2370,7 @@ void update_parameterfile(const int nts) {
     printlog("Write input.txt again with comments, and copy it to input-newrun.txt...");
   }
 
-  auto file = istream_required("input.txt");
+  auto file = istream_required(get_parameterfile_name());
 
   auto fileout = open_uncompressed_output_file("input.txt.tmp");
 
@@ -2249,19 +2515,23 @@ void read_atomicdata() {
   }
 }
 
-// the pure timestep schemes ignore these two values, and the presets ship them as -1.
+// the hybrid timestep schemes need both values, and the other schemes need no value
 static_assert(TIMESTEP_SIZE_METHOD == TimeStepSizeMethod::LOGARITHMIC ||
                   TIMESTEP_SIZE_METHOD == TimeStepSizeMethod::CONSTANT ||
-                  (FIXED_TIMESTEP_WIDTH > 0. && TIMESTEP_TRANSITION_TIME > 0.),
-              "The hybrid TIMESTEP_SIZE_METHOD options require FIXED_TIMESTEP_WIDTH and TIMESTEP_TRANSITION_TIME "
-              "(both in days) to be set to positive values");
+                  (TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS.value_or(0.) > 0. &&
+                   TIMESTEP_SIZE_TRANSITION_TIME_DAYS.value_or(0.) > 0.),
+              "The hybrid timestep schemes need positive values of TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS "
+              "and TIMESTEP_SIZE_TRANSITION_TIME_DAYS");
+static_assert(TIMESTEP_SIZE_METHOD == TimeStepSizeMethod::LOGARITHMIC_THEN_CONSTANT ||
+                  TIMESTEP_SIZE_METHOD == TimeStepSizeMethod::CONSTANT_THEN_LOGARITHMIC ||
+                  (!TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS.has_value() &&
+                   !TIMESTEP_SIZE_TRANSITION_TIME_DAYS.has_value()),
+              "TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS and TIMESTEP_SIZE_TRANSITION_TIME_DAYS need a hybrid timestep "
+              "scheme");
 
-// calculate the timestep grid: ntimesteps entries with start, mid, and width set, plus a zero-width
-// entry holding the end time. tmin and tmax are in seconds; the fixed width and transition time of the
-// hybrid methods are in days
 auto calculate_timesteps(const TimeStepSizeMethod method, const double tmin, const double tmax, const int ntimesteps,
-                         const double fixed_timestep_width_days, const double timestep_transition_time_days)
-    -> std::vector<globals::TimeStep> {
+                         const std::optional<double> constant_max_width_days,
+                         const std::optional<double> transition_time_days) -> std::vector<globals::TimeStep> {
   auto timesteps = std::vector<globals::TimeStep>(ntimesteps + 1);
 
   // fill nts_count timesteps from index nts_first with logarithmic spacing from t_start to t_end
@@ -2299,30 +2569,48 @@ auto calculate_timesteps(const TimeStepSizeMethod method, const double tmin, con
     }
 
     case TimeStepSizeMethod::LOGARITHMIC_THEN_CONSTANT: {
-      const double t_transition = timestep_transition_time_days * DAY;
-      assert_always(t_transition > tmin);
-      assert_always(t_transition < tmax);
-      const int nts_fixed = ceil((tmax - t_transition) / (fixed_timestep_width_days * DAY));
-      assert_always(nts_fixed > 0);
-      assert_always(nts_fixed < ntimesteps);
-      const int nts_log = ntimesteps - nts_fixed;
+      assert_always(transition_time_days.has_value() && constant_max_width_days.has_value());
+      const double t_transition = *transition_time_days * DAY;
+      if (t_transition <= tmin || t_transition >= tmax) {
+        fatal_crash(
+            "TIMESTEP_SIZE_TRANSITION_TIME_DAYS is {:g} days, but it must be between tmin {:g} and tmax {:g} days",
+            *transition_time_days, tmin / DAY, tmax / DAY);
+      }
+      const int nts_constant = ceil((tmax - t_transition) / (*constant_max_width_days * DAY));
+      if (nts_constant <= 0 || nts_constant >= ntimesteps) {
+        fatal_crash(
+            "the constant timesteps from TIMESTEP_SIZE_TRANSITION_TIME_DAYS = {:g} to tmax {:g} days need {} of the {} "
+            "timesteps, but the count must be above 0 and below the total. Increase ntimesteps in input.txt or "
+            "TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS",
+            *transition_time_days, tmax / DAY, nts_constant, ntimesteps);
+      }
+      const int nts_log = ntimesteps - nts_constant;
       // NOLINTBEGIN(readability-suspicious-call-argument)
       fill_logarithmic(0, nts_log, tmin, t_transition);
-      fill_constant(nts_log, nts_fixed, t_transition, (tmax - t_transition) / nts_fixed);
+      fill_constant(nts_log, nts_constant, t_transition, (tmax - t_transition) / nts_constant);
       // NOLINTEND(readability-suspicious-call-argument)
       break;
     }
 
     case TimeStepSizeMethod::CONSTANT_THEN_LOGARITHMIC: {
-      const double t_transition = timestep_transition_time_days * DAY;
-      assert_always(t_transition > tmin);
-      assert_always(t_transition < tmax);
-      const int nts_fixed = ceil((t_transition - tmin) / (fixed_timestep_width_days * DAY));
-      assert_always(nts_fixed > 0);
-      assert_always(nts_fixed < ntimesteps);
+      assert_always(transition_time_days.has_value() && constant_max_width_days.has_value());
+      const double t_transition = *transition_time_days * DAY;
+      if (t_transition <= tmin || t_transition >= tmax) {
+        fatal_crash(
+            "TIMESTEP_SIZE_TRANSITION_TIME_DAYS is {:g} days, but it must be between tmin {:g} and tmax {:g} days",
+            *transition_time_days, tmin / DAY, tmax / DAY);
+      }
+      const int nts_constant = ceil((t_transition - tmin) / (*constant_max_width_days * DAY));
+      if (nts_constant <= 0 || nts_constant >= ntimesteps) {
+        fatal_crash(
+            "the constant timesteps from tmin {:g} days to TIMESTEP_SIZE_TRANSITION_TIME_DAYS = {:g} need {} of the {} "
+            "timesteps, but the count must be above 0 and below the total. Increase ntimesteps in input.txt or "
+            "TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS",
+            tmin / DAY, *transition_time_days, nts_constant, ntimesteps);
+      }
       // NOLINTBEGIN(readability-suspicious-call-argument)
-      fill_constant(0, nts_fixed, tmin, (t_transition - tmin) / nts_fixed);
-      fill_logarithmic(nts_fixed, ntimesteps - nts_fixed, t_transition, tmax);
+      fill_constant(0, nts_constant, tmin, (t_transition - tmin) / nts_constant);
+      fill_logarithmic(nts_constant, ntimesteps - nts_constant, t_transition, tmax);
       // NOLINTEND(readability-suspicious-call-argument)
       break;
     }
@@ -2354,7 +2642,7 @@ void setup_timesteps() {
   // globals::ntimesteps is the number of timesteps
 
   globals::timesteps = calculate_timesteps(TIMESTEP_SIZE_METHOD, globals::tmin, globals::tmax, globals::ntimesteps,
-                                           FIXED_TIMESTEP_WIDTH, TIMESTEP_TRANSITION_TIME);
+                                           TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS, TIMESTEP_SIZE_TRANSITION_TIME_DAYS);
 
   if constexpr (NLTE_TIME_DEPENDENT_FIRST_TIMESTEP.has_value()) {
     // the backward Euler error of the time-dependent equations is first order in width/mid
