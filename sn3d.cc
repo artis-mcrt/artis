@@ -757,6 +757,7 @@ void zero_estimators() {
   }
 }
 
+GO THORUGH AND UPDATE THE UPDATE_GRID BIT TO USE CLUMPING ON THE LAST TIMESTEP
 auto do_timestep(const int nts, std::vector<Packet>& packets, const int walltime_limit_seconds) -> bool {
   bool enough_walltime_for_timestep = true;
   const int nts_prev = (nts == 0) ? nts : nts - 1;
