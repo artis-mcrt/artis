@@ -1,9 +1,11 @@
 // Unit tests for the numeric helpers and for some physics functions. main() lists the tests. Build and run with:
 //   make unittests && ./unittests
-// The tests only cover functions with header-visible definitions or external linkage; they use no
-// MPI communication, and a non-zero exit code means at least one check failed. The zstd tests write
-// their own files and remove them.
+// The tests only cover functions with header-visible definitions or external linkage, and a non-zero exit code
+// means at least one check failed. The zstd tests and the gas state tests write their files in a temporary folder
+// and remove it. The gas state tests are last, because they start MPI and fill the global arrays of sn3d.
 // (Compile-time checks of the constexpr helpers live in static_asserts next to their definitions.)
+
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -32,9 +34,11 @@
 #include <utility>
 #include <vector>
 
-#ifdef USE_ZSTD
-#include <unistd.h>
+#pragma clang unsafe_buffer_usage begin
+#include <mpi.h>
+#pragma clang unsafe_buffer_usage end
 
+#ifdef USE_ZSTD
 #pragma clang unsafe_buffer_usage begin
 #include <zstd.h>
 #pragma clang unsafe_buffer_usage end
@@ -52,6 +56,7 @@
 #include "input.h"
 #include "inputfilestream.h"
 #include "integrator.h"
+#include "kpkt.h"
 #include "ltepop.h"
 #include "macroatom.h"
 #include "mpi_logging.h"
@@ -65,6 +70,7 @@
 #include "rpkt.h"
 #include "sn3d.h"
 #include "spectrum_lightcurve.h"
+#include "thermalbalance.h"
 #include "toms748.h"
 #include "vectors.h"
 
@@ -2425,6 +2431,32 @@ void test_chargetransfer_helpers() {
   check(chargetransfer::sigma_lz_channel(2, 15. * EV, ip_donor, 1e7) < sigma_mid,
         "sigma_lz_channel is smaller for a large energy defect");
 
+  // in the weak coupling limit, the cross section of a channel is 4 pi w rx^2 / v, and the channels add
+  const auto sigma_weak_coupling_charge2 = [ip_donor](const double deltae_erg, const double v_cms) {
+    const double rx_au = E_HARTREE / deltae_erg;
+    const double du_au = rx_au * rx_au * std::exp(-std::sqrt(2. * ip_donor / E_HARTREE) * rx_au);
+    const double w_au = PI / 2. * du_au * du_au * rx_au * rx_au;
+    return 4. * PI * w_au * rx_au * rx_au * A_BOHR_CM * A_BOHR_CM * V_ATOMIC_CMS / v_cms;
+  };
+  check_close(chargetransfer::sigma_lz_channel(2, deltae, ip_donor, 1e9), sigma_weak_coupling_charge2(deltae, 1e9),
+              2e-3, "sigma_lz_channel gives the weak coupling limit of one channel");
+  const auto deltae_weak = std::array{2. * EV, 2.1 * EV, 2.2 * EV};
+  check_close(chargetransfer::sigma_lz_channels(2, deltae_weak, ip_donor, 1e9),
+              sigma_weak_coupling_charge2(deltae_weak[0], 1e9) + sigma_weak_coupling_charge2(deltae_weak[1], 1e9) +
+                  sigma_weak_coupling_charge2(deltae_weak[2], 1e9),
+              2e-3, "sigma_lz_channels gives the sum of the weak coupling limits of the channels");
+  const auto deltae_equal = std::array{deltae, deltae};
+  check_close(chargetransfer::sigma_lz_channels(2, deltae_equal, ip_donor, 1e9),
+              2. * sigma_weak_coupling_charge2(deltae, 1e9), 2e-3,
+              "sigma_lz_channels gives the sum of the weak coupling limits of two channels with equal energies");
+
+  // the converged values of the impact parameter integral, from Gauss-Legendre quadrature over the incidence angle on
+  // each segment, with no early stop of the inbound walk
+  check_close(chargetransfer::sigma_lz_channel(2, deltae, ip_donor, 1e7), 3.959259e-17, 1e-2,
+              "sigma_lz_channel agrees with the converged integral of one channel");
+  check_close(chargetransfer::sigma_lz_channel(2, deltae, 6. * EV, 1.5e6), 3.041778e-24, 1e-2,
+              "sigma_lz_channel agrees with the converged integral of one adiabatic channel");
+
   // many capture channels: the sequential crossings keep the total transfer probability below one,
   // so the cross section stays below the geometric limit of the outermost crossing, and the set
   // transfers at least as much as its outermost channel alone
@@ -2441,6 +2473,8 @@ void test_chargetransfer_helpers() {
         "sigma_lz_channels stays below the geometric limit of the outermost crossing");
   check(sigma_many >= 0.99 * chargetransfer::sigma_lz_channel(2, 1. * EV, ip_donor_heavy, 3e5),
         "sigma_lz_channels transfers at least as much as the outermost channel alone");
+  check_close(sigma_many, 4.375692e-14, 1e-2,
+              "sigma_lz_channels agrees with the converged integral of a dense set of channels");
 
   // the flat estimate for a singly charged ion: the tabulated median up to 4 eV, then the floor
   check(chargetransfer::singly_charged_ratecoeff(2. * EV) == 1e-12,
@@ -2482,12 +2516,11 @@ void test_toms748_and_gauss_kronrod() {
 #endif
 }
 
-#ifdef USE_ZSTD
 // a new folder below the temporary folder, which is the working folder while the object exists
-class ZstdTestFolder {
+class TemporaryWorkingFolder {
  public:
-  ZstdTestFolder()
-      : folder(std::filesystem::temp_directory_path() / std::format("artis_unittests_zstd_{}", getpid())),
+  explicit TemporaryWorkingFolder(const std::string_view test_name)
+      : folder(std::filesystem::temp_directory_path() / std::format("artis_unittests_{}_{}", test_name, getpid())),
         previous_working_folder(std::filesystem::current_path()) {
     if (!std::filesystem::create_directory(folder)) {
       fatal_crash("The folder '{}' exists already. Remove it if no other run of the unit tests uses it.",
@@ -2496,12 +2529,12 @@ class ZstdTestFolder {
     std::filesystem::current_path(folder);
   }
 
-  ZstdTestFolder(const ZstdTestFolder&) = delete;
-  auto operator=(const ZstdTestFolder&) -> ZstdTestFolder& = delete;
-  ZstdTestFolder(ZstdTestFolder&&) = delete;
-  auto operator=(ZstdTestFolder&&) -> ZstdTestFolder& = delete;
+  TemporaryWorkingFolder(const TemporaryWorkingFolder&) = delete;
+  auto operator=(const TemporaryWorkingFolder&) -> TemporaryWorkingFolder& = delete;
+  TemporaryWorkingFolder(TemporaryWorkingFolder&&) = delete;
+  auto operator=(TemporaryWorkingFolder&&) -> TemporaryWorkingFolder& = delete;
 
-  ~ZstdTestFolder() {
+  ~TemporaryWorkingFolder() {
     std::error_code ec;
     std::filesystem::current_path(previous_working_folder, ec);
     check(!ec, "the unit tests go back to the working folder");
@@ -2513,6 +2546,8 @@ class ZstdTestFolder {
   std::filesystem::path folder;
   std::filesystem::path previous_working_folder;
 };
+
+#ifdef USE_ZSTD
 
 // istream_required() opens the compressed file when the plain file is absent. The test writes the
 // file in two zstd frames, so the stream must continue over a frame boundary. The text is larger
@@ -2639,9 +2674,335 @@ void test_zstd_frame_sequence() {
 }
 #endif
 
+// The tests of the gas state run the initialisation of sn3d on a model with one cell, in a folder with a model
+// atom of three oxygen ions. Each ion below the top ion has one line of each type of collisional rate: an
+// effective collision strength, a forbidden line without a collision strength, and a permitted line. The
+// ionisation potentials and the density give ion fractions from 0.03 to 0.7 at 8000 K.
+void write_gas_state_input_files(const std::filesystem::path& repository_data_folder) {
+  constexpr int nphixspoints = 100;
+  constexpr double nphixsnuincrement = 0.1;
+  // sigma_bf = 1 Mb * (nu_edge / nu)^3
+  std::string crosssection_table_mb;
+  for (int point = 0; point < nphixspoints; point++) {
+    crosssection_table_mb += std::format("{:.7e}\n", std::pow(1. + (point * nphixsnuincrement), -3.));
+  }
+  // after a header with the target level -1, the table lists the target levels and their probabilities
+  std::string phixsdata = std::format("{}\n{}\n", nphixspoints, nphixsnuincrement);
+  for (const auto* const table_header : {
+           "8 2 -1 1 1 15.0\n2\n1 0.6\n2 0.4",
+           "8 2 1 1 2 14.5",
+           "8 2 1 1 3 12.5",
+           "8 3 -1 2 1 17.0\n2\n1 0.7\n2 0.3",
+           "8 3 1 2 2 16.0",
+           "8 3 1 2 3 14.0",
+       }) {
+    phixsdata += std::format("{}\n{}", table_header, crosssection_table_mb);
+  }
+  const std::vector<std::pair<std::string_view, std::string>> input_files{
+      {"compositiondata.txt", "1\n0\n0\n8 3 1 3 3 0.0 15.999\n"},
+      {
+          "adata.txt",
+          "8 1 3 15.0\n1 0.0 5.0 0\n2 0.5 3.0 0\n3 2.5 1.0 0\n"
+          "8 2 3 17.0\n1 0.0 4.0 0\n2 1.0 6.0 0\n3 3.0 2.0 0\n"
+          "8 3 2 50.0\n1 0.0 1.0 0\n2 1.5 5.0 0\n",
+      },
+      {
+          "transitiondata.txt",
+          "8 1 3\n1 2 1.0e-2 1.5 1\n1 3 1.0e8 -1.0 0\n2 3 1.0 -2.0 1\n"
+          "8 2 3\n1 2 1.0e-2 2.0 1\n1 3 1.0e8 -1.0 0\n2 3 1.0 -2.0 1\n"
+          "8 3 1\n1 2 1.0e-2 1.0 1\n",
+      },
+      {"phixsdata_v2.txt", phixsdata},
+      {
+          "model.txt",
+          "format_version 2\ncoordinates spherical1d\ncells_per_axis 1\nt_model_init_days 10.0\n"
+          "vel_r_edges_kmps 0.0 5000.0\ncell_line_count 1\ncolumns inputcellid rho X_O_otherstable\n0 1e-12 1.0\n",
+      },
+  };
+  for (const auto& [filename, text] : input_files) {
+    std::ofstream{std::string{filename}} << text;
+  }
+  // the data folder holds the decay data and the data of the non-thermal solver
+  std::filesystem::create_directory_symlink(repository_data_folder, "data");
+}
+
+// The same sequence of calls as read_input_and_initialise_simulation() in sn3d.cc, without the packets
+void initialise_one_cell_simulation() {
+  globals::ntimesteps = 2;
+  globals::timestep_initial = 0;
+  globals::timestep_finish = 2;
+  globals::tmin = 10. * DAY;
+  globals::tmax = 11. * DAY;
+  globals::num_lte_timesteps = 0;
+  globals::num_grey_timesteps = 0;
+  globals::simulation_continued_from_saved = false;
+  globals::nprocs_exspec = 1;
+
+  read_atomicdata();
+  chargetransfer::init();
+  grid::read_ejecta_model();
+  ratecoefficients_init();
+  setup_timesteps();
+  grid::init_grid();
+
+  globals::timestep = 0;
+  globals::lte_iteration = false;
+}
+
+// Give the cell T_e = T_R = T_J and W = 1, and the Saha-Boltzmann populations, as update_grid_cell() does for a
+// thick cell. The cell is then thin, so the rates that follow are those of the NLTE solver and the thermal balance.
+void set_cell_to_thermodynamic_equilibrium(const int nonemptymgi, const float T_e) {
+  // the abundances and the density at the midpoint of the timestep, as update_grid() gives them
+  const double t_mid = globals::timesteps[globals::timestep].mid;
+  const auto nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(t_mid);
+  decay::update_abundances(nonemptymgi, 1, nuc_massfrac_coeffs);
+  grid::set_rho(nonemptymgi, static_cast<float>(grid::get_rho_tmin(grid::get_mgi_of_nonemptymgi(nonemptymgi)) /
+                                                pow3(t_mid / globals::tmin)));
+  grid::set_nnetot(nonemptymgi);
+
+  grid::Te_allcells[nonemptymgi] = T_e;
+  grid::TR_allcells[nonemptymgi] = T_e;
+  grid::TJ_allcells[nonemptymgi] = T_e;
+  grid::W_allcells[nonemptymgi] = 1.F;
+  grid::thick_allcells[nonemptymgi] = grid::CellThickness::THICK;
+  nltepop_reset_cell(nonemptymgi);
+  for (int element = 0; element < get_nelements(); element++) {
+    calculate_cellpartfuncts(nonemptymgi, element);
+  }
+  calculate_ion_balance_nne(nonemptymgi);
+  grid::thick_allcells[nonemptymgi] = grid::CellThickness::THIN;
+
+  HeatingCoolingRates heatingcoolingrates{};
+  nonthermal::calculate_deposition_rate_density(nonemptymgi, heatingcoolingrates,
+                                                decay::calc_ana_emission_power_per_mass(nuc_massfrac_coeffs));
+}
+
+// n_lower / (n_upper * nne) in LTE, with the factor 2 of the spin states of the free electron
+auto get_saha_lower_over_upper_per_nne(const double statweight_lower, const double statweight_upper,
+                                       const double epsilon_trans, const float T_e) -> double {
+  return statweight_lower / (2. * statweight_upper) * std::pow(H * H / (2 * PI * ME * KB * T_e), 1.5) *
+         std::exp(epsilon_trans / (KB * T_e));
+}
+
+// The rates of the analytic formulae have no rounding other than double precision. The code stores the
+// populations and nne as float. SAHACONST of constants.h is 1.6e-6 below the value that H, ME, and KB give.
+constexpr double reltol_analytic = 1e-9;
+constexpr double reltol_float_storage = 1e-6;
+constexpr double reltol_saha_constant = 1e-5;
+// RATECOEFF_INTEGRAL_ACCURACY of ratecoeff.cc and the integrals of thermalbalance.cc have a relative accuracy of
+// 1e-3, so a ratio of two integrals has a relative accuracy of 2e-3
+constexpr double reltol_ratio_of_integrals = 2e-3;
+
+void test_saha_boltzmann_populations(const int nonemptymgi, const float T_e) {
+  std::println("Saha-Boltzmann populations of ltepop.cc at T_e = {:g} K...", T_e);
+  const double nne = grid::get_nne(nonemptymgi);
+  for (int element = 0; element < get_nelements(); element++) {
+    double nnelement = 0.;
+    double nne_from_ions = 0.;
+    for (int ion = 0; ion < get_nions(element); ion++) {
+      const double nnion = get_nnion(nonemptymgi, element, ion);
+      nnelement += nnion;
+      nne_from_ions += (get_ionstage(element, ion) - 1) * nnion;
+      check(nnion > 1e-6 * grid::get_elem_numberdens(nonemptymgi, element),
+            "each ion has a significant population, so that the NLTE solver keeps it");
+      const double groundpop = calculate_levelpop(nonemptymgi, element, ion, 0);
+      for (int level = 1; level < get_nlevels(element, ion); level++) {
+        check_close(calculate_levelpop(nonemptymgi, element, ion, level) / groundpop,
+                    stat_weight(element, ion, level) / stat_weight(element, ion, 0) *
+                        std::exp(-(epsilon(element, ion, level) - epsilon(element, ion, 0)) / (KB * T_e)),
+                    reltol_float_storage, "the excited levels have the Boltzmann populations");
+      }
+      if (ion < get_nions(element) - 1) {
+        check_close(groundpop / (calculate_levelpop(nonemptymgi, element, ion + 1, 0) * nne),
+                    get_saha_lower_over_upper_per_nne(stat_weight(element, ion, 0), stat_weight(element, ion + 1, 0),
+                                                      epsilon(element, ion + 1, 0) - epsilon(element, ion, 0), T_e),
+                    reltol_saha_constant, "the ground levels of two ions have the Saha ratio");
+      }
+    }
+    check_close(nnelement, grid::get_elem_numberdens(nonemptymgi, element), reltol_float_storage,
+                "the ion populations sum to the element population");
+    // find_converged_nne() has a fractional accuracy of 1e-3, and the charge sum changes less than nne
+    check_close(nne_from_ions, nne, 2e-3, "the free electron density is the charge of the ions");
+  }
+}
+
+// In LTE, the population flow of each process is equal to the flow of its inverse process
+void test_detailed_balance_of_rates(const int nonemptymgi, const float T_e) {
+  std::println("detailed balance of the rates of macroatom.cc and ratecoeff.cc in a Planck field...");
+  const float nne = grid::get_nne(nonemptymgi);
+  const double t_mid = globals::timesteps[globals::timestep].mid;
+  for (int element = 0; element < get_nelements(); element++) {
+    for (int ion = 0; ion < get_nions(element); ion++) {
+      for (int lower = 0; lower < get_nlevels(element, ion); lower++) {
+        const double nnlower = calculate_levelpop(nonemptymgi, element, ion, lower);
+        const double statweight_lower = stat_weight(element, ion, lower);
+        const auto alltrans_startup = get_alltrans_startup(element, ion, lower);
+        for (int alltransindex = alltrans_startup; alltransindex < alltrans_startup + get_nuptrans(element, ion, lower);
+             alltransindex++) {
+          const int upper = globals::alltrans.targetlevelindex[alltransindex];
+          const double statweight_upper = stat_weight(element, ion, upper);
+          const double epsilon_trans = epsilon(element, ion, upper) - epsilon(element, ion, lower);
+          const double nnupper_boltzmann =
+              nnlower * statweight_upper / statweight_lower * std::exp(-epsilon_trans / (KB * T_e));
+          const float einstein_A = globals::alltrans.einstein_A[alltransindex];
+
+          check_close(nnlower * col_excitation_ratecoeff(T_e, nne, epsilon_trans, statweight_upper, statweight_lower,
+                                                         alltransindex),
+                      nnupper_boltzmann * col_deexcitation_ratecoeff(T_e, nne, epsilon_trans, statweight_upper,
+                                                                     statweight_lower, alltransindex),
+                      reltol_analytic, "collisional excitation balances collisional de-excitation");
+
+          check_close(
+              nnlower * rad_excitation_ratecoeff(nonemptymgi, statweight_upper, einstein_A, epsilon_trans, nnlower,
+                                                 nnupper_boltzmann, statweight_lower, alltransindex, t_mid),
+              nnupper_boltzmann * rad_deexcitation_ratecoeff(epsilon_trans, einstein_A, statweight_upper,
+                                                             statweight_lower, nnupper_boltzmann, nnlower, t_mid),
+              reltol_analytic, "radiative excitation balances radiative de-excitation");
+        }
+
+        for (int phixstargetindex = 0; phixstargetindex < get_nphixstargets(element, ion, lower); phixstargetindex++) {
+          const int upper = get_phixsupperlevel(element, ion, lower, phixstargetindex);
+          const double epsilon_trans = get_phixs_threshold(element, ion, lower, phixstargetindex);
+          const double saha_lower_over_upper_per_nne = get_saha_lower_over_upper_per_nne(
+              statweight_lower, stat_weight(element, ion + 1, upper), epsilon_trans, T_e);
+
+          check_close(saha_lower_over_upper_per_nne * nne *
+                          col_ionisation_ratecoeff(T_e, nne, element, ion, lower, phixstargetindex, epsilon_trans),
+                      col_recombination_ratecoeff(T_e, nne, element, ion + 1, lower, phixstargetindex, epsilon_trans),
+                      reltol_saha_constant, "collisional ionisation balances three-body recombination");
+
+          check_close(saha_lower_over_upper_per_nne * nne *
+                          get_corrphotoioncoeff(element, ion, lower, phixstargetindex, nonemptymgi, false),
+                      rad_recombination_ratecoeff(T_e, nne, element, ion + 1, lower, phixstargetindex),
+                      reltol_ratio_of_integrals,
+                      "photoionisation with stimulated recombination balances spontaneous recombination");
+        }
+      }
+    }
+  }
+
+  if constexpr (NT_SCHEME != NonThermalScheme::NT_OFF) {
+    for (int element = 0; element < get_nelements(); element++) {
+      for (int ion = 0; ion < get_nions(element) - 1; ion++) {
+        check(nonthermal::nt_ionisation_ratecoeff(nonemptymgi, element, ion) == 0.,
+              "a cell without deposition has no non-thermal ionisation");
+      }
+    }
+  }
+}
+
+void test_heating_and_cooling_rates(const int nonemptymgi) {
+  std::println("heating rates of thermalbalance.cc and cooling rates of kpkt.cc...");
+  if constexpr (!BFCOOLING_USELEVELPOPNOTIONPOP || USE_ION_BFHEATING_ESTIMATORS) {
+    std::println("  no test of the bound-free heating, because the options do not give the LTE value");
+  }
+  HeatingCoolingRates heatingcoolingrates{};
+  kpkt::calculate_cooling_rates(nonemptymgi, &heatingcoolingrates);
+  const auto ion_cooling_contribs = kpkt::get_cell_ion_cooling_contribs(nonemptymgi);
+  check_close(ion_cooling_contribs.back(),
+              heatingcoolingrates.cooling_ff + heatingcoolingrates.cooling_fb + heatingcoolingrates.cooling_collisional,
+              1e-12, "the cumulative cooling of the ions is the sum of the cooling processes");
+
+  auto bfheatingcoeffs = std::vector<double>(get_includedlevels());
+  calculate_bfheatingcoeffs(nonemptymgi, bfheatingcoeffs);
+  double cumulative_cooling = 0.;
+  for (int uniqueionindex = 0; uniqueionindex < get_includedions(); uniqueionindex++) {
+    const auto [element, ion] = get_ionfromuniqueionindex(uniqueionindex);
+    const auto ion_cooling = kpkt::calculate_ion_cooling_rates(nonemptymgi, element, ion);
+    cumulative_cooling += ion_cooling.ff + ion_cooling.fb + ion_cooling.collisional;
+    check_close(ion_cooling_contribs[uniqueionindex], cumulative_cooling, 1e-12,
+                "the cumulative cooling of each ion is the sum of its cooling processes");
+
+    // With the whole upper ion population in place of the target level populations, the free-bound cooling
+    // is above the LTE value. The bound-free heating estimators are zero before the first timestep.
+    if constexpr (BFCOOLING_USELEVELPOPNOTIONPOP && !USE_ION_BFHEATING_ESTIMATORS) {
+      if (ion < get_nions(element) - 1) {
+        double heating_bf_ion = 0.;
+        for (int level = 0; level < get_nlevels_ionising(element, ion); level++) {
+          heating_bf_ion += calculate_levelpop(nonemptymgi, element, ion, level) *
+                            bfheatingcoeffs[get_uniquelevelindex(element, ion, level)];
+        }
+        check_close(heating_bf_ion, ion_cooling.fb, reltol_ratio_of_integrals,
+                    "the bound-free heating of each ion is equal to its free-bound cooling");
+      }
+    }
+  }
+}
+
+void test_nlte_solution_is_saha_boltzmann(const int nonemptymgi) {
+  if (globals::total_nlte_levels == 0) {
+    std::println("NLTE solution: no test, because the options give no NLTE levels");
+    return;
+  }
+  std::println("NLTE solution of nltepop.cc in a Planck field...");
+  std::vector<double> saha_boltzmann_levelpops;
+  for (int element = 0; element < get_nelements(); element++) {
+    for (int ion = 0; ion < get_nions(element); ion++) {
+      for (int level = 0; level < get_nlevels(element, ion); level++) {
+        saha_boltzmann_levelpops.push_back(calculate_levelpop(nonemptymgi, element, ion, level));
+      }
+    }
+  }
+
+  for (int element = 0; element < get_nelements(); element++) {
+    solve_nlte_pops_element(element, nonemptymgi, globals::timestep, 0);
+    check(elem_has_nlte_solution(nonemptymgi, element) && !elem_nlte_solve_fell_back_to_lte(nonemptymgi, element),
+          "the NLTE solver gives a matrix solution");
+    check(get_nlte_solution_range(nonemptymgi, element) == std::pair{0, get_nions(element) - 1},
+          "the NLTE solution has all ions of the element");
+  }
+
+  // the photoionisation and the recombination rates are integrals, and the ion fractions depend on two of them
+  for (int element = 0; element < get_nelements(); element++) {
+    for (int ion = 0; ion < get_nions(element); ion++) {
+      for (int level = 0; level < get_nlevels(element, ion); level++) {
+        check_close(calculate_levelpop(nonemptymgi, element, ion, level),
+                    saha_boltzmann_levelpops[get_uniquelevelindex(element, ion, level)], 2 * reltol_ratio_of_integrals,
+                    "the NLTE level populations are the Saha-Boltzmann populations");
+      }
+    }
+  }
+}
+
+// The NLTE solver, the thermal balance, and the cooling list must give the known solution of thermodynamic
+// equilibrium. The test starts MPI, because the initialisation of the shared arrays uses MPI barriers.
+// The tests leave out these terms:
+// - the free-free heating, because it is a Monte Carlo estimator, which is zero before the first propagation;
+// - the collisional heating of the thermal balance, because only call_T_e_finder() calculates it, and that
+//   function changes T_e. The detailed balance test covers the collisional rates;
+// - phi_rate_balance() of ltepop.cc, because it has no collisional recombination
+//   (include_collisional_recombination = false), so its ion balance is not the Saha balance;
+// - the cooling terms of each process in the cell cache, because only setup_cellcache() of sn3d.cc makes it.
+void test_gas_state_in_thermodynamic_equilibrium(int& argc, char**& argv) {
+  initialise_mpi(argc, argv);
+  globals::setup_mpi_vars();
+  {
+    const auto repository_data_folder = std::filesystem::absolute("data");
+    // unittests must start in the repository root, which holds the data folder
+    assert_always(std::filesystem::is_directory(repository_data_folder));
+    const TemporaryWorkingFolder gas_state_test_folder{"gasstate"};
+    write_gas_state_input_files(repository_data_folder);
+    set_log_file("output_0-0.txt");
+    initialise_one_cell_simulation();
+
+    // a point of the temperature grid of the rate coefficient tables near 8000 K
+    const double T_step_log = (std::log(MAXTEMP) - std::log(MINTEMP)) / (RATECOEFF_TABLESIZE - 1.);
+    const auto T_e =
+        static_cast<float>(MINTEMP * std::exp(std::round(std::log(8000. / MINTEMP) / T_step_log) * T_step_log));
+
+    constexpr int nonemptymgi = 0;
+    set_cell_to_thermodynamic_equilibrium(nonemptymgi, T_e);
+    test_saha_boltzmann_populations(nonemptymgi, T_e);
+    test_detailed_balance_of_rates(nonemptymgi, T_e);
+    test_heating_and_cooling_rates(nonemptymgi);
+    test_nlte_solution_is_saha_boltzmann(nonemptymgi);
+  }
+  MPI_Finalize();
+}
+
 }  // anonymous namespace
 
-auto main() -> int {
+auto main(int argc, char* argv[]) -> int {
   test_binindex_helpers();
   test_range_chunks();
   test_vector_geometry();
@@ -2690,13 +3051,14 @@ auto main() -> int {
   test_toms748_and_gauss_kronrod();
 #ifdef USE_ZSTD
   {
-    const ZstdTestFolder zstd_test_folder;
+    const TemporaryWorkingFolder zstd_test_folder{"zstd"};
     test_zstd_input_stream();
     test_zstd_output_stream();
     test_zstd_output_empty_first_flush();
     test_zstd_frame_sequence();
   }
 #endif
+  test_gas_state_in_thermodynamic_equilibrium(argc, argv);
 
   std::println("unit tests: {} of {} checks passed", checks_total - checks_failed, checks_total);
 
