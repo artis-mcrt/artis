@@ -89,8 +89,8 @@ timesteps (see [Input files](inputfiles.md)).
 ## Build in a login shell on Virgo
 
 `scripts/artis-virgo-slurmjob.sh` builds `sn3d` and `exspec` at the start of each job. The first job also installs
-pixi and gcc 16.2 into `/lustre/theory/$USER/.pixi`. The install script of pixi then adds a `PATH` line at the end of
-`~/.bashrc`. Do the steps of this section to build in a login shell, e.g. for a compile test or for `tests/runtest.sh`.
+pixi and gcc 16.2 into `/lustre/theory/$USER/.pixi`. Do the steps of this section to build in a login shell, e.g. for a
+compile test or for `tests/runtest.sh`.
 
 The build takes g++ from a global environment of pixi and Open MPI from spack. The job scripts use the same folders,
 so the jobs and your login shell use one installation of pixi.
@@ -110,8 +110,9 @@ so the jobs and your login shell use one installation of pixi.
    compilers of Virgo. For a parallel build, also add the `MAKEFLAGS` line of
    [Parallel builds](installation.md#parallel-builds).
 
-   If a job installed pixi first, remove the `PATH` line of the install script from the end of `~/.bashrc`. That line
-   puts the `g++` of pixi before the `g++` of Virgo.
+   Older copies of the job scripts add a `PATH` line for pixi at the end of `~/.bashrc`. That line puts the `g++` of
+   pixi before the `g++` of Virgo. If the end of `~/.bashrc` has an `export PATH` line with `.pixi/bin`, remove that
+   line.
 
    If your Lustre folder is different, also change `LUSTRE_HOME` in `artis/scripts/artis-virgo-slurmjob.sh` and
    `artis/scripts/exspec-zip-virgo-slurmjob.sh` of each model folder. By default, `scripts/new-model-folder.sh` gives
@@ -141,7 +142,7 @@ so the jobs and your login shell use one installation of pixi.
    ```
 
    Without `PIXI_NO_PATH_UPDATE=1`, the install script adds a `PATH` line at the end of `~/.bashrc`. Step 1 already
-   adds the folder of `pixi`. The job scripts install the same version of gcc.
+   adds the folder of `pixi`. The job scripts also set `PIXI_NO_PATH_UPDATE=1` and install the same version of gcc.
 
 4. Add these lines to the end of the login file:
 
