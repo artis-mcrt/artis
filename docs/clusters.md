@@ -60,7 +60,8 @@ cd artis
 
 An HPC cluster gives the compiler and the MPI library through a module or a spack command. For the systems that we use,
 the top of the Slurm script in `scripts/artis-*.sh` names the module specifications that work. For Open MPI, select the
-compiler with `export OMPI_CXX=g++`.
+compiler with `export OMPI_CXX=g++`. On Virgo, [Build in a login shell on Virgo](#build-in-a-login-shell-on-virgo)
+gives the lines for your shell files.
 
 Next, symlink an options {term}`preset` to `artisoptions.h`:
 
@@ -83,6 +84,85 @@ Then make sure that the model folder holds a full set of input files: `model.txt
 `model.txt` of format version 1), an atomic database (see [Atomic and model data](data.md)), and `input.txt`. The `input.txt` of the template holds the values of
 a test model. Set the lines with the labels 1 to 3, 18, and 19 for your model: the {term}`timesteps <timestep>`, the times, and the {term}`LTE` and grey
 timesteps (see [Input files](inputfiles.md)).
+
+## Build in a login shell on Virgo
+
+`scripts/artis-virgo-slurmjob.sh` builds `sn3d` and `exspec` at the start of each job. The first job also installs
+pixi and gcc 16.2 into `/lustre/theory/$USER/.pixi`. If you only submit jobs, your shell files need no change. Do the
+steps of this section to build in a login shell, e.g. for a compile test or for `tests/runtest.sh`.
+
+The build takes g++ from a global environment of pixi and Open MPI from spack. The job scripts use the same folders,
+so the jobs and your login shell use one installation of pixi.
+
+1. Add these lines near the top of `~/.bashrc`. Put them above the test for an interactive shell (`case $- in`), if
+   the file has one.
+
+   ```sh
+   export LUSTRE_HOME=/lustre/theory/$USER
+   export PIXI_HOME="$LUSTRE_HOME/.pixi"
+   export PIXI_CACHE_DIR="$LUSTRE_HOME/.cache/rattler"
+   export PATH="$PIXI_HOME/bin:$PATH"
+   ```
+
+   The install script of pixi and each `pixi global` command read `PIXI_HOME`. Without it, pixi uses `$HOME/.pixi` on
+   the home file system. If your Lustre folder is different, also change `LUSTRE_HOME` in
+   `scripts/artis-virgo-slurmjob.sh` and `scripts/exspec-zip-virgo-slurmjob.sh`.
+
+2. Log in again. Then install pixi and gcc 16.2:
+
+   ```sh
+   curl -fsSL https://pixi.sh/install.sh | PIXI_NO_PATH_UPDATE=1 bash
+   pixi global install "gxx==16.2"
+   ```
+
+   `PIXI_NO_PATH_UPDATE=1` stops the script from adding a `PATH` line at the end of `~/.bashrc`. Step 1 already adds
+   that folder. The job scripts install the same version of gcc.
+
+3. Add these lines to `~/.bash_profile`. Create the file if it does not exist.
+
+   ```sh
+   if [ -f ~/.bashrc ]; then
+       source ~/.bashrc
+   fi
+
+   eval "$(spack load --first --sh openmpi%gcc)"
+   export OMPI_CXX="$PIXI_HOME/envs/gxx/bin/g++"
+   mpi_rpath=$(readelf -d "$(mpicxx --showme:libdirs)/libmpi.so" | awk -F'[][]' '/RPATH|RUNPATH/{print $2}')
+   export LDFLAGS="-Wl,-rpath-link,$mpi_rpath -Wl,-rpath,$PIXI_HOME/envs/gxx/lib"
+   ```
+
+   Bash reads `~/.profile` only if `~/.bash_profile` does not exist. If you use `~/.profile`, add the lines from
+   `eval` to the end of it. Make sure that `~/.profile` sources `~/.bashrc` before these lines.
+
+   The lines do these tasks:
+
+   - `spack load` puts the `mpicxx` of Open MPI on the `PATH`. Virgo gives Open MPI through spack, not through a
+     module. A oneAPI build of Open MPI also exists, so `%gcc` selects the gcc build.
+   - `OMPI_CXX` tells `mpicxx` to call the g++ of pixi.
+   - `-rpath-link` gives the linker the folders of the libraries that `libmpi.so` needs. The linker of pixi is a cross
+     linker, so it does not read the DT_RPATH of `libmpi.so`. Without this option, the link stops with undefined
+     references from `libmpi.so`.
+   - `-rpath` writes the library folder of the pixi environment into each program. `sn3d` then loads the `libstdc++`
+     of gcc 16.2, which is newer than the copy of the system. The compute nodes must therefore mount that folder, and
+     they mount Lustre.
+
+   Keep these lines out of `~/.bashrc`. The `spack load` takes some seconds, and each shell that reads `~/.bashrc`
+   then waits for it. The line of `mpi_rpath` also needs the `mpicxx` of the `spack load`.
+
+   Export `LDFLAGS` in the environment. The Makefile appends to a value from the environment. A value on the command
+   line of `make` replaces the flags that the Makefile adds, e.g. the zstd library and the `-ltbb` of `STDPAR=ON`.
+
+4. Log in again, and check the result:
+
+   ```sh
+   mpicxx --version
+   echo "$LDFLAGS"
+   ```
+
+   The first line of the version names conda-forge gcc 16.2.0. In `LDFLAGS`, a folder in `/cvmfs` must follow
+   `-rpath-link,`. An empty folder there shows that `mpicxx` was not on the `PATH` when the line ran. Then build as in
+   [Make the model folder](#make-the-model-folder). `ldd sn3d` then shows the `libstdc++.so.6` of
+   `$PIXI_HOME/envs/gxx/lib`.
 
 ## Submit the job
 
