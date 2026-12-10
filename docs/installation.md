@@ -49,7 +49,7 @@ The homebrew LLVM gives clang, clang-format, clang-tidy, and the clangd language
 
 - The MPI library must come from the system, e.g. from a module on a cluster.
 - To use the gcc of pixi for the commands below, start `pixi shell` first.
-- If the link stops with undefined references from the MPI library, export `LDFLAGS` with `-Wl,-rpath-link` and the library folder of the MPI library. The job scripts for Leonardo and Virgo show examples.
+- If the link stops with undefined references from the MPI library, export `LDFLAGS` with `-Wl,-rpath-link`. Give it the folders of the libraries that the MPI library needs. The job scripts for Leonardo and Virgo show examples.
   [Build in a login shell on Virgo](clusters.md#build-in-a-login-shell-on-virgo) explains the lines for Virgo.
 
 ## Parallel builds
