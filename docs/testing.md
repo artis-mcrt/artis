@@ -166,6 +166,10 @@ The plot steps of `ci.yml` also select a time from the start of the test name, e
 stops with an error if this time is outside the valid time range of the test. Make sure that the time of each plot
 step is in the valid time range of the new test.
 
+Each step of the test jobs in `ci.yml` has a condition on `TEXT_ONLY_CHANGE`, so a branch that changes only text files
+runs no simulation. Give each new step of these jobs, e.g. a cache step or a plot step, the condition
+`env.TEXT_ONLY_CHANGE != 'true'`.
+
 `tests/runtest.sh` finds the test from its setup script. Commit the test with no reference checksums. A checksum step
 without a reference file compares nothing and gives a warning. After the first complete CI run, the "Update checksums"
 workflow writes the reference checksums.

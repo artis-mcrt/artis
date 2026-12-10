@@ -2,7 +2,7 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""Tell if a list of changed files holds only text that no build and no simulation reads.
+"""Tell if a list of changed files holds only text that no build and no end-to-end test reads.
 
 The script reads the paths from the standard input. Separate the paths with NUL characters, as
 `git diff --name-only -z` does, or with newlines. The script prints "true" for a text-only change, and "false"
@@ -23,7 +23,7 @@ import sys
 if sys.version_info < (3, 11):  # ruff: ignore[outdated-version-block]
     sys.exit(f"text_only_change.py needs python3 3.11 or later. This python3 is {sys.version.split()[0]}.")
 
-# these files of the repository root go into no build and into no simulation
+# these files of the repository root go into no build and into no end-to-end test
 TEXT_FILES_IN_REPO_ROOT = frozenset({
     "AGENTS.md",
     "CITATION.cff",
@@ -40,7 +40,7 @@ TEXT_FOLDER_PREFIXES = ("docs/",)
 
 
 def is_text_file(path: str) -> bool:
-    """Tell if no build and no simulation reads the file at this path of the repository."""
+    """Tell if no build and no end-to-end test reads the file at this path of the repository."""
     return path in TEXT_FILES_IN_REPO_ROOT or path.startswith(TEXT_FOLDER_PREFIXES)
 
 
