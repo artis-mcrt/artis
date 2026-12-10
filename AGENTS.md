@@ -87,7 +87,9 @@ compatible with C++23. The Makefile builds three programs from the same sources:
 - `exspec`: it combines the packet files into spectra and light curves.
 - `unittests`: the unit tests. They cover the numeric and the parsing helpers,
   and also some physics functions, e.g. the Compton cross-section and the
-  triangular solve of the Spencer-Fano matrix.
+  triangular solve of the Spencer-Fano matrix. The last tests compare the gas
+  state of a model with one cell in thermodynamic equilibrium with the known
+  solution.
 
 ## Repository layout
 
