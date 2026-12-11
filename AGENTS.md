@@ -372,7 +372,7 @@ a matrix job pending, and the pull request then cannot merge. The `OPENMP=ON`
 and `STDPAR=ON` jobs are not required checks, so they skip at the job level. A
 skipped run uploads no `checksums` artifact, so `updatechecksums.yml` takes the
 artifact of an older commit. Add a path to the allowlist only if no build and
-no simulation reads the file.
+no end-to-end test reads the file.
 
 CI also installs the artistools Python package, and it reads output files of
 each test with it (see "Input and output files"). `tests/artistools_requirement.txt`
