@@ -99,6 +99,9 @@ Clang, nvc++, and hipcc, including the GPU code paths. CI installs artistools. I
 `deposition.out` of each test, and the NLTE and radiation field files of the tests that write them. It also plots the
 light curves, and the spectra of most tests. A change of the format of these files fails CI there.
 
+CI installs the artistools requirement of `tests/artistools_requirement.txt`. A pull request can set it to a branch of
+artistools, but the merge queue accepts only a release.
+
 Once each week, a separate workflow builds the site with the `linkcheck` builder of Sphinx and tests every link.
 
 A change that must not alter the numerical results has to give identical checksums. For such a change, a mismatch is an

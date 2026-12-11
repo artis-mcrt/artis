@@ -42,6 +42,7 @@ jobs:
     # The results of two pull requests that change the results do not add, so the combined code needs new checksums.
     # This job fails in seconds for such a merge group. The other jobs do not wait for it.
     # The merge queue removes the pull request only if this job is a required check.
+    # The job also stops a merge group whose tests/artistools_requirement.txt names no release of artistools.
     queue_checksums_base:
         if: github.event_name == 'merge_group'
         runs-on: ubuntu-26.04-arm
@@ -78,6 +79,15 @@ jobs:
                   cat tests_with_untested_checksums.txt
                   echo "::error::Pull request ${pr_number} has checksums from an older main branch. Merge main into the branch. Let CI complete. Then run updatechecksums.yml."
                   exit 1
+
+            - name: Accept only a release of artistools in the merge group
+              run: |
+                  artistools_requirement=$(grep -v -e '^#' -e '^$' tests/artistools_requirement.txt)
+                  if [[ ! "$artistools_requirement" =~ ^artistools(@latest|@[0-9][0-9A-Za-z.]*|==[0-9][0-9A-Za-z.]*)?$ ]]; then
+                      echo "::error::tests/artistools_requirement.txt names '${artistools_requirement}', which is not a release of artistools. Release artistools. Then change the file to artistools@latest."
+                      exit 1
+                  fi
+                  echo "The merge group installs the artistools release '${artistools_requirement}'."
 
     testmodels:
         strategy:
@@ -353,7 +363,8 @@ jobs:
             - name: Install artistools
               if: always() && inputs.testmode != 'ON'
               run: |
-                  uv tool install artistools@latest
+                  artistools_requirement=$(grep -v -e '^#' -e '^$' tests/artistools_requirement.txt)
+                  uv tool install "$artistools_requirement"
 
             - name: Read the estimator, NLTE, radiation field, and deposition files
               if: always() && inputs.testmode != 'ON'
