@@ -243,7 +243,8 @@ of the workflow adds only the marker files for `updatechecksums.yml`, the
 comparison with a simulation in one job, and the steps that show, check, or
 upload the results. The steps with artistools stay in `ci.yml`, so
 `tests/runtest.sh` does not need artistools. The `OPENMP=ON` and `STDPAR=ON`
-jobs have their own steps.
+jobs have their own steps. Give each new step of the test job the condition on
+`TEXT_ONLY_CHANGE` (see "Continuous integration").
 
 CI builds with libzstd, so the output files are `.zst`. The checksum steps of
 `tests/runtest.sh` pipe each output file through `zstdcat` and `md5sum` and
@@ -299,8 +300,9 @@ correct only if the later commits do not change the results.
 Say in the commit message and in the pull request that you expect the results to
 change. Name the tests that change.
 
-A new end-to-end test must run in CI in about ten minutes or less. Every push
-runs the full matrix.
+A new end-to-end test must run in CI in about ten minutes or less. Each push
+runs the full matrix, except for a branch that changes only text files (see
+"Continuous integration").
 
 ## Continuous integration
 
@@ -350,6 +352,27 @@ The first three run on each push, except on a `classic*` branch. Your code
 must therefore compile with each of these compilers, and also on the paths for
 `GPU=ON`. A new compile-time option must go into every `artisoptions_*.h`
 preset, because CI finds the presets with a glob.
+
+For a push of a branch that changes only text files, `ci.yml` runs no
+simulation. Its first job compares the branch head with its merge base on
+`main`, so a text-only commit after a code commit runs the simulations.
+`scripts/text_only_change.py` reads the list of changed files and holds the
+allowlist of text files, e.g. the pages of `docs/` and `artisoptions_doc.md`.
+Each other path runs the simulations. `ci-checks.yml` runs in full for each
+push. These events always run the simulations:
+
+- the merge queue;
+- a push to `main` or to `release`;
+- a schedule;
+- a manual start.
+
+The condition is on each step of the test job, so its required checks pass in
+seconds. A `paths` filter or a job-level condition leaves the required check of
+a matrix job pending, and the pull request then cannot merge. The `OPENMP=ON`
+and `STDPAR=ON` jobs are not required checks, so they skip at the job level. A
+skipped run uploads no `checksums` artifact, so `updatechecksums.yml` takes the
+artifact of an older commit. Add a path to the allowlist only if no build and
+no end-to-end test reads the file.
 
 CI also installs the artistools Python package, and it reads output files of
 each test with it (see "Input and output files"). `tests/artistools_requirement.txt`
