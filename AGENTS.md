@@ -348,7 +348,9 @@ The workflows in `.github/workflows/`:
   `linkcheck_ignore` of `docs/conf.py` holds the pages that give the status 405
   to an automated request.
 
-The first three run on each push, except on a `classic*` branch. Your code
+The first three run on each push, except on a `classic*` branch and on a
+branch of the merge queue. The merge queue runs `ci.yml` and `ci-checks.yml`
+on the `merge_group` event. Your code
 must therefore compile with each of these compilers, and also on the paths for
 `GPU=ON`. A new compile-time option must go into every `artisoptions_*.h`
 preset, because CI finds the presets with a glob.
