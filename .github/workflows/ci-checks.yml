@@ -67,6 +67,12 @@ jobs:
     cppcheck:
         name: Lint with cppcheck
         runs-on: ubuntu-26.04-arm
+        env:
+            # the code has conditions on compile-time options, so knownConditionTrueFalse gives only false messages
+            CPPCHECK_OPTIONS: >-
+                --error-exitcode=1 --language=c++ -i third_party --enable=all --inconclusive --inline-suppr
+                --check-level=exhaustive -U__NVCOMPILER
+                --suppress=knownConditionTrueFalse --suppress=missingIncludeSystem --suppress=useStlAlgorithm
         steps:
             - uses: actions/checkout@v7
 
@@ -78,10 +84,20 @@ jobs:
                   echo "$(brew --prefix cppcheck)/bin" >> $GITHUB_PATH
                   ln -sf artisoptions_nltenebular.h artisoptions.h
 
-            - name: Run cppcheck
+            - name: Run cppcheck on all configurations
               run: |
                   cppcheck --version
-                  cppcheck -j$(nproc) --force --error-exitcode=1 --language=c++ -i third_party --enable=all --inconclusive --inline-suppr --suppress=knownConditionTrueFalse --suppress=missingIncludeSystem --suppress=unusedFunction --suppress=useStlAlgorithm --check-level=exhaustive  -U__NVCOMPILER .
+                  # the check for unused functions needs the build folder when -j is more than 1
+                  mkdir -p build/cppcheck
+                  cppcheck -j$(nproc) --cppcheck-build-dir=build/cppcheck --force $CPPCHECK_OPTIONS .
+
+            # --force gives no value to a macro, so it does not check the code of "#if defined TESTMODE && TESTMODE", e.g.
+            # each assert_testmodeonly(). With -D and without --force, cppcheck checks only this one configuration.
+            # Some functions have a use only in a GPU configuration, so this step does not look for unused functions.
+            - name: Run cppcheck with TESTMODE and REPRODUCIBLE
+              if: always()
+              run: |
+                  cppcheck -j$(nproc) -DTESTMODE=true -DREPRODUCIBLE=true -DUSE_ZSTD --suppress=unusedFunction $CPPCHECK_OPTIONS .
 
     compile:
         strategy:

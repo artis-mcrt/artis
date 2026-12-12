@@ -60,9 +60,10 @@ tool makes the CI job of that tool fail:
   `mpicxx` calls clang++ 23, and clang-tidy 23 checks the sources with the `nltenebular` preset and the libc++ headers
   of LLVM 23. `make check` runs clang-tidy over all sources with the tools, the libraries, and the preset of your
   computer. Its diagnostics can therefore be different from the diagnostics of CI.
-- cppcheck checks all sources except `third_party/`. `.github/workflows/ci-checks.yml` holds its command and the
-  message types that it ignores. To ignore one message, put the comment `// cppcheck-suppress <id>` on the line above
-  the code. This works because the command has the option `--inline-suppr`.
+- cppcheck checks all sources except `third_party/`. `.github/workflows/ci-checks.yml` holds its two commands and the
+  message types that they ignore. The second command checks the code of `TESTMODE=ON` and `REPRODUCIBLE=ON`. To ignore
+  one message, put the comment `// cppcheck-suppress <id>` on the line above the code. This works because the commands
+  have the option `--inline-suppr`. A comment that matches no message is an error.
 
 Make the compilation database with a build or with `make TESTMODE=ON compile_commands.json`. Do not use `compiledb`.
 That tool removes `mpicxx` from each command, so each diagnostic of clang-tidy is then false.

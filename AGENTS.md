@@ -404,11 +404,14 @@ merge group until the file names a release again.
   over all three programs and takes many minutes. Never make the database with
   `compiledb`, because it drops `mpicxx` from each command and every diagnostic
   is then false.
-- cppcheck runs in CI and stops the job on an error. Read the command in
-  `ci-checks.yml`: it excludes `third_party`, and it suppresses some message
-  types that the code does not correct. Write a suppression as an inline
-  `// cppcheck-suppress <id>` comment. That comment works because the command
-  has `--inline-suppr`.
+- cppcheck runs in CI and stops the job on an error. Read the two commands in
+  `ci-checks.yml`: they exclude `third_party`, and they suppress some message
+  types that the code does not correct. The first command checks all
+  configurations and finds unused functions. The second command sets `TESTMODE`
+  and `REPRODUCIBLE`, because the first command does not check their code.
+  Write a suppression as an inline `// cppcheck-suppress <id>` comment. That
+  comment works because the commands have `--inline-suppr`. A suppression that
+  matches no message is an error.
 - The pre-commit hooks (`.pre-commit-config.yaml`, run with `prek`) apply
   clang-format, more than a dozen whitespace and file checks, the two
   documentation scripts, and a `make OPTIMIZE=OFF` compile. `prek run --all-files` runs all of them. CI runs
