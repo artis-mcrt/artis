@@ -87,7 +87,9 @@ compatible with C++23. The Makefile builds three programs from the same sources:
 - `exspec`: it combines the packet files into spectra and light curves.
 - `unittests`: the unit tests. They cover the numeric and the parsing helpers,
   and also some physics functions, e.g. the Compton cross-section and the
-  triangular solve of the Spencer-Fano matrix.
+  triangular solve of the Spencer-Fano matrix. The last tests compare the gas
+  state of a model with one cell in thermodynamic equilibrium with the known
+  solution.
 
 ## Repository layout
 
@@ -238,8 +240,11 @@ its failure. These points are important for an agent:
 
 Change a step of a test in `tests/runtest.sh`, not in `ci.yml`. The test job
 of the workflow adds only the marker files for `updatechecksums.yml`, the
-comparison with a simulation in one job, and the steps that show or upload the
-results. The `OPENMP=ON` and `STDPAR=ON` jobs have their own steps.
+comparison with a simulation in one job, and the steps that show, check, or
+upload the results. The steps with artistools stay in `ci.yml`, so
+`tests/runtest.sh` does not need artistools. The `OPENMP=ON` and `STDPAR=ON`
+jobs have their own steps. Give each new step of the test job the condition on
+`TEXT_ONLY_CHANGE` (see "Continuous integration").
 
 CI builds with libzstd, so the output files are `.zst`. The checksum steps of
 `tests/runtest.sh` pipe each output file through `zstdcat` and `md5sum` and
@@ -295,8 +300,9 @@ correct only if the later commits do not change the results.
 Say in the commit message and in the pull request that you expect the results to
 change. Name the tests that change.
 
-A new end-to-end test must run in CI in about ten minutes or less. Every push
-runs the full matrix.
+A new end-to-end test must run in CI in about ten minutes or less. Each push
+runs the full matrix, except for a branch that changes only text files (see
+"Continuous integration").
 
 ## Continuous integration
 
@@ -342,13 +348,39 @@ The workflows in `.github/workflows/`:
   `linkcheck_ignore` of `docs/conf.py` holds the pages that give the status 405
   to an automated request.
 
-The first three run on each push, except on a `classic*` branch. Your code
+The first three run on each push, except on a `classic*` branch and on a
+branch of the merge queue. The merge queue runs `ci.yml` and `ci-checks.yml`
+on the `merge_group` event. Your code
 must therefore compile with each of these compilers, and also on the paths for
 `GPU=ON`. A new compile-time option must go into every `artisoptions_*.h`
 preset, because CI finds the presets with a glob.
 
-CI also installs the artistools Python package and plots the output of each
-test (see "Input and output files").
+For a push of a branch that changes only text files, `ci.yml` runs no
+simulation. Its first job compares the branch head with its merge base on
+`main`, so a text-only commit after a code commit runs the simulations.
+`scripts/text_only_change.py` reads the list of changed files and holds the
+allowlist of text files, e.g. the pages of `docs/` and `artisoptions_doc.md`.
+Each other path runs the simulations. `ci-checks.yml` runs in full for each
+push. These events always run the simulations:
+
+- the merge queue;
+- a push to `main` or to `release`;
+- a schedule;
+- a manual start.
+
+The condition is on each step of the test job, so its required checks pass in
+seconds. A `paths` filter or a job-level condition leaves the required check of
+a matrix job pending, and the pull request then cannot merge. The `OPENMP=ON`
+and `STDPAR=ON` jobs are not required checks, so they skip at the job level. A
+skipped run uploads no `checksums` artifact, so `updatechecksums.yml` takes the
+artifact of an older commit. Add a path to the allowlist only if no build and
+no end-to-end test reads the file.
+
+CI also installs the artistools Python package, and it reads output files of
+each test with it (see "Input and output files"). `tests/artistools_requirement.txt`
+holds the requirement that CI installs, and a pull request can set it to a
+branch of artistools. The job `Checksums agree with the queue base` stops the
+merge group until the file names a release again.
 
 ## Linting and formatting
 
@@ -372,11 +404,14 @@ test (see "Input and output files").
   over all three programs and takes many minutes. Never make the database with
   `compiledb`, because it drops `mpicxx` from each command and every diagnostic
   is then false.
-- cppcheck runs in CI and stops the job on an error. Read the command in
-  `ci-checks.yml`: it excludes `third_party`, and it suppresses some message
-  types that the code does not correct. Write a suppression as an inline
-  `// cppcheck-suppress <id>` comment. That comment works because the command
-  has `--inline-suppr`.
+- cppcheck runs in CI and stops the job on an error. Read the two commands in
+  `ci-checks.yml`: they exclude `third_party`, and they suppress some message
+  types that the code does not correct. The first command checks all
+  configurations and finds unused functions. The second command sets `TESTMODE`
+  and `REPRODUCIBLE`, because the first command does not check their code.
+  Write a suppression as an inline `// cppcheck-suppress <id>` comment. That
+  comment works because the commands have `--inline-suppr`. A suppression that
+  matches no message is an error.
 - The pre-commit hooks (`.pre-commit-config.yaml`, run with `prek`) apply
   clang-format, more than a dozen whitespace and file checks, the two
   documentation scripts, and a `make OPTIMIZE=OFF` compile. `prek run --all-files` runs all of them. CI runs
@@ -581,8 +616,12 @@ The code must compile with nvc++ and with hipcc, also with `STDPAR=ON GPU=ON`.
 
 - The artistools Python package reads the output files. Do not change their
   formats. Do not make them optional. `linelist.out` must stay
-  byte-compatible. CI plots each test with artistools, so a change of a format
-  fails CI there.
+  byte-compatible. CI reads these files with artistools, so a change of their
+  format fails CI there:
+  - the estimator files and `deposition.out` of each test;
+  - the NLTE files and the radiation field files of the tests that write them;
+  - the files that the plot steps of `ci.yml` read, e.g. the packet files and
+    `linelist.out`.
 - The numeric values of some enumerations are also part of that interface, e.g.
   `packet_type`, `absorption_type`, and the `EMTYPE_*` constants in `packet.h`.
   Do not renumber them.
@@ -697,8 +736,10 @@ Do the text edits first. They can make a finished compile out of date.
 1. Add a new compile-time option to every `artisoptions_*.h` preset and to
    `artisoptions_doc.md`. Put it under the same heading and at the same
    position in each file. Then run `scripts/make_options_docs.py`, which writes
-   `docs/options.md` again. The pre-commit hook runs the script and stops when
-   a preset holds an option that `artisoptions_doc.md` does not describe.
+   `docs/options.md` again. The pre-commit hook runs the script. The script
+   stops when a preset declares an option that `artisoptions_doc.md` does not
+   describe. It also stops when the type or the parameter list of an option
+   differs between a preset and `artisoptions_doc.md`.
 2. Search `tests/setup_*.sh`, `.github/workflows/ci.yml`, and `docs/` for the
    name of an option that you renamed or removed, or whose type or form you
    changed. The test files change options with `setoption` from
