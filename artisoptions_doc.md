@@ -29,8 +29,8 @@ constexpr TimeStepSizeMethod TIMESTEP_SIZE_METHOD;
 // error.
 constexpr std::optional<double> TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS;
 
-// The time of the change between the two schemes in days. The hybrid schemes need a value between tmin and tmax
-// of input.txt. With the other schemes, a value gives a compile error.
+// The time of the change between the two schemes in days. The hybrid schemes need a value between time_start_days
+// and time_end_days of input.toml. With the other schemes, a value gives a compile error.
 constexpr std::optional<double> TIMESTEP_SIZE_TRANSITION_TIME_DAYS;
 
 // --- Grid and composition ---
@@ -365,7 +365,7 @@ constexpr bool DETAILED_BF_ESTIMATORS_LEVEL_SELECTED(int element_z, int ionstage
 // Santa Cruz). The ion balance gets the ionisation rates of that approximation, with no excitation rates. The
 // lepton packets deposit all of their energy as heat, and the thermal balance counts all of it as heat.
 // With NT_SPENCERFANO, the first Spencer-Fano solution of a cell comes one timestep after its first NLTE solution.
-// The line num_lte_timesteps of input.txt gives the number of LTE timesteps, and the timestep numbers start at 0:
+// The key num_lte_timesteps of input.toml gives the number of LTE timesteps, and the timestep numbers start at 0:
 // - a timestep before num_lte_timesteps has LTE populations, and the ion balance has no non-thermal ionisation;
 // - the timestep num_lte_timesteps has NLTE populations with the ionisation rates of the work function approximation;
 // - the timestep num_lte_timesteps + 1 and each later timestep have the Spencer-Fano solution.
@@ -500,7 +500,7 @@ constexpr bool FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL;
 // binned opacities also without RPKT_USE_BINNED_OPACITIES. A thick cell samples a plain Planck function.
 //
 // The thermal balance has no term for this line thermalisation, so a nonzero P needs LTE timesteps only: sn3d
-// stops if num_lte_timesteps of input.txt is below the number of timesteps.
+// stops if num_lte_timesteps of input.toml is below the number of timesteps.
 // No value keeps the macroatom.
 constexpr std::optional<float> RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY;
 

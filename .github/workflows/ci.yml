@@ -352,12 +352,15 @@ jobs:
               run: |
                   # A resumed job must give the same results as a simulation in one job. The comparison has no
                   # stored checksums, so it also finds a defect that the stored checksums of the resumed job hold.
-                  # The one job runs to the last timestep of input-resume.txt.
+                  # The one job runs to the last timestep of input-resume.toml.
                   set -eo pipefail
                   # a failed comparison removes the final marker, so updatechecksums.yml does not take this artifact
                   trap 'rm -f ../${{ matrix.testname }}_inputfiles/results_md5_final.txt.complete' EXIT
-                  finish=$(awk 'NR == 3 {print $2}' input-resume.txt)
-                  sed -E "3s/^([0-9]+) +[0-9]+/\1 ${finish}/" input-newrun.txt > input.txt
+                  finish=$(sed -En 's/^timestep_finish *= *([0-9]+).*/\1/p' input-resume.toml)
+                  sed -E "s/^(timestep_finish *= *)[0-9]+/\1${finish}/" input-newrun.toml > input.toml
+                  # a test file with a different form of this line must stop the step here
+                  [ -n "$finish" ]
+                  grep -Eq '^timestep_finish *= *'"$finish"'( |#|$)' input.toml
                   time mpirun -np 4 --oversubscribe --mca osc ^ucx --mca mpi_yield_when_idle 1 ./sn3d
                   rm -f ./*.tmp
                   mpirun -np 2 --oversubscribe --mca osc ^ucx ./exspec
@@ -563,7 +566,7 @@ jobs:
               env:
                   OMP_NUM_THREADS: 2
               run: |
-                  rm -f input.txt
+                  rm -f input.toml
                   time mpirun -np 2 --oversubscribe --mca osc ^ucx --mca mpi_yield_when_idle 1 ./sn3d
 
             - name: cat output log
@@ -620,7 +623,7 @@ jobs:
             - name: Run test job0 with stdpar threads
               working-directory: tests/kilonova_1d_testrun/
               run: |
-                  rm -f input.txt
+                  rm -f input.toml
                   time mpirun -np 2 --oversubscribe --mca osc ^ucx --mca mpi_yield_when_idle 1 ./sn3d
 
             - name: cat output log

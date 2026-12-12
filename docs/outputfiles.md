@@ -14,7 +14,7 @@ A model folder after two jobs has this layout:
 ```text
 mymodel/                              the model folder
 ├── artis/                            the source code and the programs
-├── input.txt, input-newrun.txt       the run parameters
+├── input.toml, input-newrun.toml     the run-time parameters
 ├── model.txt, abundances.txt         the model of the ejecta
 ├── adata.txt, transitiondata.txt, phixsdata_v2.txt, compositiondata.txt
 ├── spec.out.zst, light_curve.out.zst, deposition.out.zst, ...
@@ -29,7 +29,7 @@ mymodel/                              the model folder
 During a run, the model folder also holds the restart files `gridsave_ts*.tmp` and `packets_*_ts*.tmp`.
 
 A build with libzstd writes each `.out` file zstd compressed, e.g. `spec.out.zst`, so that no separate compression
-step is necessary. The logs, `input.txt`, and the restart files stay plain.
+step is necessary. The logs, `input.toml`, and the restart files stay plain.
 [artistools](https://github.com/artis-mcrt/artistools) reads both forms.
 
 The first two sections of this page list the files. [The format of the files](#the-format-of-the-files) gives the
@@ -396,7 +396,7 @@ use all packet files.
 3. Sum `e_rf` over all ranks for each arrival bin. The file `timesteps.out` gives the bin starts and widths in days.
 4. Divide each sum by the number of `sn3d` ranks and by the bin width in seconds.
 
-The result is in erg/s. The value of `nprocs_exspec` in `input.txt` gives the number of `sn3d` ranks.
+The result is in erg/s. The value of `num_packet_files` in `input.toml` gives the number of `sn3d` ranks.
 Column 2 of [the light curve](#the-light-curves) uses solar luminosities. ARTIS uses $L_\odot = 3.826 \times 10^{33}$ erg/s.
 
 ### The virtual packet files
@@ -487,7 +487,7 @@ At the top level of the model folder, a new simulation removes each file and fol
 patterns:
 
 - the restart files `gridsave*.tmp`, `packets*.tmp`, `vspecpol*.tmp`, `vpackets*.tmp`, and `vpkt_grid*.tmp`;
-- `input.txt.tmp` and `input-newrun.txt.tmp`;
+- `input.toml.tmp`, `input-newrun.toml.tmp`, `input.txt.tmp`, and `input-newrun.txt.tmp`;
 - `*.out` and `*.out.*`, except the default Slurm output files `slurm-*.out`;
 - `out.txt` and `out.txt.zst`;
 - `output_n-t.txt` for each rank n and thread t, with the optional suffix `.zst`, `.gz`, or `.xz`;
@@ -501,14 +501,14 @@ patterns:
 A personal file can match one of these patterns, e.g. `analysis.out.zst` or `exspec_notes.txt`. Move such a file out of
 the model folder before you start a new simulation. A submission script such as `submit.slurm` stays.
 
-A simulation is new when `simulation_continued_from_saved` or `timestep_start` is 0 in
-[input.txt](inputfiles.md#inputtxt). `sn3d` removes the files at its start, before it reads the model and the atomic
+A simulation is new when `continue_from_saved` is `false` or `timestep_start` is 0 in
+[input.toml](inputfiles.md#inputtoml). `sn3d` removes the files at its start, before it reads the model and the atomic
 data. A run that stops because of an error in the model or the atomic data also removes them. The log of the
 [input check](running.md#check-the-input-before-a-job) shows if a job starts a new simulation.
 
 The patterns `*.out` and `*.out.*` also match a name that starts with a dot, e.g. `.notes.out`. For a symlink, `sn3d`
 removes the symlink and keeps the files of its target. If `sn3d` cannot remove a file or a folder, the run stops. A new
-simulation also writes `input-newrun.txt` again with the content of `input.txt`.
+simulation also writes `input-newrun.toml` again with the content of `input.toml`.
 
 `scripts/clean.sh` also removes the files that match `slurm-*.out`, `machine.file.*`, and `core.*`. It keeps each file
 and folder whose name starts with a dot.

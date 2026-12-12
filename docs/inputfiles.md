@@ -7,11 +7,11 @@ thus finds the physics data that comes with the source, and you copy nothing (se
 
 A build with libzstd also reads a text input file in zstd compressed form, e.g. `model.txt.zst`,
 `transitiondata.txt.zst`, or `packets/packets00_0000.out.zst` for `exspec`. Within each folder, the plain file has
-priority. Keep the active [run parameters](#inputtxt) in the plain file `input.txt`.
+priority. Keep the active [run-time parameters](#inputtoml) in the plain file `input.toml`.
 
 | File | Necessary | Content |
 | --- | --- | --- |
-| [input.txt](#inputtxt) | yes, or `input-newrun.txt` | the run-time parameters |
+| [input.toml](#inputtoml) | yes, or `input-newrun.toml` | the run-time parameters |
 | [model.txt](#modeltxt) | yes | the grid, the densities, and the nuclide mass fractions |
 | [abundances.txt](#abundancestxt) | required for format version 1 only | the element mass fractions of each cell |
 | [compositiondata.txt](#compositiondatatxt) | yes | the elements, the ion stages, and the level counts of the run |
@@ -29,62 +29,94 @@ priority. Keep the active [run parameters](#inputtxt) in the plain file `input.t
 In the layouts of this page, `<name>` is a value that you supply. Where this page says that a file can have comment
 lines, `sn3d` ignores each blank line and each line whose first character that is not a space is `#`.
 
-## input.txt
+## input.toml
 
-`input.txt` holds the run-time parameters. The format is positional: each line has a fixed meaning, and the unused
-lines must stay. The file can have comment lines. `sn3d` ignores the text after the values of a line, so each line
-can end with a comment. A space, a tab, or `#` must come between the last value and that text.
+`input.toml` holds the run-time parameters. Each line is `key = value`, and the lines can be in any order. A `#`
+starts a comment, and the file can have blank lines. A value is an integer, a number with a decimal point or an
+exponent, or `true` or `false`. These rules are a subset of [TOML](https://toml.io), so a TOML library can read the
+file.
 
-The file has 24 lines that are not comment lines. The line numbers of this table count only these lines, and they
-start at 0:
+`sn3d` and `exspec` stop for each of these conditions:
 
-| Line | Values | Meaning |
+- an unknown key;
+- a second line of a key;
+- an absent key;
+- a value that the key does not accept;
+- a character that is not a printable ASCII character or a tab.
+
+The last condition also applies to a comment, so a comment cannot hold an accented letter or a degree sign. TOML
+forbids some characters, and this rule makes sure that a TOML library can read each file that `sn3d` accepts. A line
+can end with a carriage return before the line feed.
+
+The file must give each key of this table one time:
+
+| Key | Value | Meaning |
 | --- | --- | --- |
-| 0 | `pre_zseed` | The seed of the random number generator. A positive value is the seed. For zero or a negative value, `sn3d` makes a random seed. Reproducible results need a fixed seed, and a build with `REPRODUCIBLE=ON` stops without a positive value. |
-| 1 | `ntimesteps` | The number of timesteps of the model. |
-| 2 | `timestep_start timestep_finish` | The first timestep of this job, and the stop timestep. The job does not run the stop timestep. |
-| 3 | `tmin_days tmax_days` | The start time and the end time of the model in days. |
-| 16 | `simulation_continued_from_saved` | The value must be 0 or 1. 0 starts a new simulation. 1 continues from the restart files of a previous job. With `timestep_start` 0, the run is always a new simulation. |
-| 18 | `num_lte_timesteps` | The number of timesteps at the start of the model that use LTE populations. The value must be 1 or more. |
-| 19 | `optical_depth_is_thick num_grey_timesteps` | The condition for the grey opacity treatment of a cell (see below). |
-| 21 | `nprocs_exspec` | The number of packet files that `exspec` reads, one for each `sn3d` rank. `sn3d` sets this line itself. |
+| `random_seed` | integer | The seed of the random number generator. A positive value is the seed. For zero or a negative value, `sn3d` makes a random seed. Reproducible results need a fixed seed, and a build with `REPRODUCIBLE=ON` stops without a positive value. |
+| `num_timesteps` | integer | The number of timesteps of the model. |
+| `timestep_start` | integer | The first timestep of this job. |
+| `timestep_finish` | integer | The stop timestep. The job does not run the stop timestep. |
+| `time_start_days` | number | The start time of the model in days. |
+| `time_end_days` | number | The end time of the model in days. |
+| `continue_from_saved` | `true` or `false` | `false` starts a new simulation. `true` continues from the restart files of a previous job. With `timestep_start` 0, the run is always a new simulation. |
+| `num_lte_timesteps` | integer | The number of timesteps at the start of the model that use LTE populations. The value must be 1 or more. |
+| `num_grey_timesteps` | integer | The number of timesteps at the start of the model that have thick cells (see below). |
+| `grey_optical_depth_threshold` | number | The grey optical depth that makes a cell a thick cell (see below). |
+| `num_packet_files` | integer | The number of packet files that `exspec` reads, one for each `sn3d` rank. `sn3d` sets this value itself. |
 
-`sn3d` does not use the other 16 lines, but they must stay. Start from `scripts/input-template.txt`, or see
-[tests/classicmode_3d_inputfiles/input-newrun.txt](https://github.com/artis-mcrt/artis/blob/main/tests/classicmode_3d_inputfiles/input-newrun.txt)
-for a complete example with a comment on every line.
+TOML has stricter rules for a number than the other input files. An integer has no leading zero, so write `8` and
+not `008`. A decimal point has a digit on each side, so write `3.0` and not `3.`. `sn3d` also accepts no plus sign in
+front of a number and no underscore between two digits, although TOML permits them. A key of a number also accepts
+an integer, e.g. `time_start_days = 3`.
+
+Start from `scripts/input-template.toml`, or see
+[tests/classicmode_3d_inputfiles/input-newrun.toml](https://github.com/artis-mcrt/artis/blob/main/tests/classicmode_3d_inputfiles/input-newrun.toml)
+for an example.
+
+Versions of ARTIS before December 2026 read `input.txt`, which gives each value by the number of its line. `sn3d`
+stops if the model folder has `input.txt` and no `input.toml`. It also stops if `input-newrun.txt` is the only
+parameter file of the folder. To convert the files, run `artis/scripts/convert_input_txt.py` in the model folder. The
+script writes `input.toml` and `input-newrun.toml` from `input.txt` and `input-newrun.txt`. Then it adds `.converted`
+to the name of each old file, so that no program reads a file that is out of date. If one of the files has an error,
+the script changes no file.
+
+The script needs `python3` and no package. To use the model folder with the older version again, remove the two
+`.toml` files and remove `.converted` from the names of the old files. Do this only before the first job of the
+new version. The old files do not get the later restart points.
 
 The {term}`timesteps <timestep>`:
 
-- `timestep_start` must be 0 or more, and it must be less than `ntimesteps`. `timestep_finish` must not be less than
-  `timestep_start`, and it must not be more than `ntimesteps`.
+- `timestep_start` must be 0 or more, and it must be less than `num_timesteps`. `timestep_finish` must not be less than
+  `timestep_start`, and it must not be more than `num_timesteps`.
 - Give the number of timesteps as the stop value for the whole model. Long simulations run in several jobs, and the
   wall-time mechanism (`sn3d -w`) advances the start timestep at each restart and keeps the stop value.
 - A smaller stop value makes the simulation stop earlier, e.g. to examine the partial results. The simulation
-  continues only after you edit `input.txt`. The last {term}`restart files <restart file>` of such a run hold the start of its last
+  continues only after you edit `input.toml`. The last {term}`restart files <restart file>` of such a run hold the start of its last
   timestep. The continuation job therefore propagates that timestep again and writes its spectra and light curves
   again.
 - `sn3d` writes the restart files at the start of each timestep after the first timestep of the job, so give a job at
   least two timesteps. A job of one timestep writes no restart files.
-- `tmin_days` must be more than 0 and less than `tmax_days`. The snapshot time of `model.txt` must not be after
-  `tmin_days`.
+- `time_start_days` must be more than 0 and less than `time_end_days`. The snapshot time of `model.txt` must not be after
+  `time_start_days`.
 
-The {term}`LTE` timesteps and the grey cells:
+The {term}`LTE` timesteps and the thick cells:
 
 - With a value for `MULTIBIN_RADFIELD_FIRST_TIMESTEP`, `num_lte_timesteps` must not be larger than that value.
-- With a nonzero `RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY`, `num_lte_timesteps` must be `ntimesteps` or larger.
+- With a nonzero `RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY`, `num_lte_timesteps` must be `num_timesteps` or larger.
 - With the Spencer-Fano solver (`NT_SCHEME`), the first solution comes at the timestep `num_lte_timesteps` + 1.
 - `sn3d` estimates the grey optical depth of each cell as its grey opacity, times its density, times the distance from
-  the cell to the outer boundary of the model. A cell with a depth of
-  `optical_depth_is_thick` or more gets the {term}`grey opacity` treatment. This applies to each timestep before the timestep
+  the cell to the outer boundary of the model. A cell with a depth of `grey_optical_depth_threshold` or more is a
+  thick cell and gets the {term}`grey opacity` treatment. This applies to each timestep before the timestep
   `num_grey_timesteps`.
 
-At the start of a new simulation, `sn3d` writes the rank count and the standard comments to `input.txt`.
-It saves a copy in `input-newrun.txt`. At each restart point, it updates only `input.txt`.
+At the start of a new simulation, `sn3d` writes its rank count to `num_packet_files` of `input.toml`.
+It saves a copy in `input-newrun.toml`. At each restart point, it sets only `timestep_start` and
+`continue_from_saved`, and only in `input.toml`. Each other line stays as it is, with its comment.
 
-If the search for `input.txt` and `input.txt.zst` finds neither file, both programs look for a plain
-`input-newrun.txt` in the model folder. If they find it, they restore it to `input.txt`. The search covers the same
-folders as for the other input files, so they also find `data/input.txt.zst`.
-A plain `input.txt` takes priority over `input.txt.zst`.
+If the search for `input.toml` and `input.toml.zst` finds neither file, both programs look for a plain
+`input-newrun.toml` in the model folder. If they find it, they restore it to `input.toml`. The search covers the same
+folders as for the other input files, so they also find `data/input.toml.zst`.
+A plain `input.toml` takes priority over `input.toml.zst`.
 The [input check](running.md#check-the-input-before-a-job) reads the same parameters without restoring the file.
 
 ## model.txt
@@ -331,8 +363,9 @@ both cells, and the output files give the model cells of the file. With
 [GRID_TYPE_OVERRIDE](options.md#grid_type_override), each Cartesian cell with z < 0 takes the model cell of its mirror
 position.
 
-A version of `sn3d` without this key gives a warning for the unknown key and stops at the edge rules above, because
-it needs a z axis from -`vmax` and a polar axis to pi. Format version 1 has no mirror symmetry.
+A version of `sn3d` that does not know the key `mirror_plane` gives a warning for that key. That version then stops at
+the edge rules above, because it needs a z axis from -`vmax` and a polar axis to pi. Format version 1 has no mirror
+symmetry.
 
 ### The element mass fractions
 
@@ -543,7 +576,7 @@ lines.
 | 4 | flag, and optional values | With the flag 1, the number of spectra for each observer follows, and then one opacity value for each spectrum. The number must be 1 or more. With a different flag, each observer gets one spectrum with the full opacity. |
 | 5 | `flag tmin_days tmax_days` | With the flag 1, the virtual packets must arrive between these two times in days. With a different flag, the range is from `VSPEC_TIMEMIN` to `VSPEC_TIMEMAX` of `vpkt.h`, but the two values must stay. |
 | 6 | flag, and optional values | With the flag 1, the number of wavelength ranges follows, and then the lowest and the highest wavelength of each range in Angstroms. The number must be 1 or more. With a different flag, the range is from `VSPEC_NUMIN` to `VSPEC_NUMAX` of `vpkt.h`. |
-| 7 | `flag optical_depth_is_thick_vpkt` | With the flag 1, a cell with a grey optical depth above this value sends no virtual packets. With a different flag, the value of `input.txt` applies, but the value must stay. With the flag 1, the value must be above 0. |
+| 7 | `flag optical_depth_is_thick_vpkt` | With the flag 1, a cell with a grey optical depth above this value sends no virtual packets. With a different flag, the value of `input.toml` applies, but the value must stay. With the flag 1, the value must be above 0. |
 | 8 | `tau_max_vpkt` | The code stops a virtual packet when its optical depth is larger than this value in every spectrum. The value must be above 0. |
 | 9 | flag | A value that is not 0 switches on the velocity grid map. |
 | 10 | `tmin_grid_days tmax_grid_days` | Only with the velocity grid map: the time range of the map in days. |

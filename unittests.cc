@@ -1731,6 +1731,46 @@ void test_input_helpers() {
   }
 }
 
+void test_parse_toml_value() {
+  std::println("parse_toml_value...");
+  bool flag = false;
+  check(parse_toml_value("true", flag) && flag, "true is a bool");
+  check(parse_toml_value("false", flag) && !flag, "false is a bool");
+  check(!parse_toml_value("True", flag) && !parse_toml_value("1", flag), "a bool has only two spellings");
+
+  int count = 0;
+  check(parse_toml_value("30", count) && count == 30, "an integer");
+  check(parse_toml_value("-1", count) && count == -1, "a negative integer");
+  count = 7;
+  check(!parse_toml_value("008", count) && count == 7, "TOML has no integer with a leading zero");
+  check(!parse_toml_value("+1", count) && !parse_toml_value("1_000", count), "no plus sign and no underscore");
+  check(!parse_toml_value("3.0", count) && !parse_toml_value("1e3", count), "a float is not an integer");
+  check(!parse_toml_value("4 5", count) && !parse_toml_value("", count), "a value is one token");
+  check(!parse_toml_value("99999999999", count), "an integer above the range of the type is rejected");
+  std::int64_t seed = 0;
+  check(parse_toml_value("99999999999", seed) && seed == 99999999999, "a 64-bit integer");
+
+  double number = 0.;
+  check(parse_toml_value("170", number) && number == 170., "an integer is a value of a float key");
+  check(parse_toml_value("0.5", number) && number == 0.5, "a float");
+  check(parse_toml_value("1e-6", number) && number == 1e-6, "a float with an exponent");
+  check(parse_toml_value("-2.5E+10", number) && number == -2.5e10, "a float with a sign and an exponent sign");
+  check(!parse_toml_value("3.", number) && !parse_toml_value(".5", number), "a point needs a digit on each side");
+  check(!parse_toml_value("inf", number) && !parse_toml_value("nan", number), "inf and nan are rejected");
+  check(!parse_toml_value("1e400", number), "a float above the range of the type is rejected");
+}
+
+void test_replace_toml_line_value() {
+  std::println("replace_toml_line_value...");
+  check(replace_toml_line_value("key = 0    # c", "12") == "key = 12   # c", "the comment stays in its column");
+  check(replace_toml_line_value("key = false  # c", "true") == "key = true   # c", "a shorter value gets more spaces");
+  check(replace_toml_line_value("key = 0 # c", "1792") == "key = 1792 # c", "a longer value moves the comment");
+  check(replace_toml_line_value("key=0#c", "7") == "key= 7 #c", "a line without spaces gets them around the value");
+  check(replace_toml_line_value("key = 0", "7") == "key = 7", "a line without a comment gets no spaces at its end");
+  check(replace_toml_line_value("\tkey\t=\t0\t# c", "7") == "\tkey\t= 7 # c", "the text before the = sign stays");
+  check(replace_toml_line_value("key = 0 # c\r", "7") == "key = 7 # c\r", "the end of the comment stays");
+}
+
 void test_parse_next_token() {
   std::println("parse_next_token...");
   {
@@ -3034,6 +3074,8 @@ auto main(int argc, char* argv[]) -> int {
   test_closest_transition_randomised();
   test_recombination_rate_rows();
   test_input_helpers();
+  test_parse_toml_value();
+  test_replace_toml_line_value();
   test_parse_next_token();
   test_seed64_distinct_states();
   test_ranks_have_distinct_rngstates();

@@ -110,7 +110,7 @@ compatible with C++23. The Makefile builds three programs from the same sources:
   `docs/presets.md` are generated, so change `artisoptions_doc.md` instead.
   `scripts/make_options_docs.py` writes them, and a pre-commit hook runs that
   script. `scripts/check_docs.py` compares the make options, the quoted log
-  messages, and the `input.txt` table of `docs/` with the source. README.md keeps the overview
+  messages, and the `input.toml` table of `docs/` with the source. README.md keeps the overview
   and links to the site.
 - `tests/`: the end-to-end tests. `runtest.sh` runs one test from its setup
   script (`setup_*.sh`) and its input folder (`*_inputfiles/`).
@@ -434,7 +434,7 @@ check and describe the method of their results. Make each method clear:
 - Give each enumerator of a method option the name of its method, e.g.
   `EXPANSION`, `LINEBINNEDCAPPED`, and `LINEBINNED` of
   `BINNED_OPACITY_LINE_WEIGHT`.
-- Put a choice of method for a user into `artisoptions.h` or `input.txt`. A
+- Put a choice of method for a user into `artisoptions.h` or `input.toml`. A
   local `constexpr bool` switch (see "Logs and assertions") is for a developer
   only.
 - Log each automatic change of method that you add, e.g. a fallback to LTE for
@@ -641,14 +641,30 @@ The code must compile with nvc++ and with hipcc, also with `STDPAR=ON GPU=ON`.
   `artisoptions.h` and the same source version as the run that wrote the
   files. Do not add a format version or a fallback for a restart file of a
   different option set or of an older binary.
-- `input.txt` is positional. Each line has its fixed meaning, and some lines
-  are unused placeholders that must stay. `read_parameterfile()` reads each
-  line with `read_inputtxt_line()`, which stops the run for a missing or an
-  unreadable line. Use that helper for a new line. At the start of a
-  new simulation, `sn3d` writes `input.txt` again with the standard comments
-  and with its rank count in the `nprocs_exspec` line, and it writes the same
-  content to `input-newrun.txt`. If `input.txt` and `input.txt.zst` are both
-  absent at the start of a run, rank 0 restores `input.txt` from that copy. `exspec` does the same and changes no other
+- `input.toml` holds one `key = value` on each line, in a subset of TOML that
+  artistools reads with a TOML library. `read_input_parameters()` of
+  `input.cc` stops the run for each of these conditions:
+  - an unknown key;
+  - a second line of a key;
+  - an absent key;
+  - a value that `parse_toml_value()` does not accept;
+  - a byte that is not printable ASCII or a tab, also in a comment.
+
+  For a new parameter, add a member to `InputParameters` and a row to
+  `input_parameter_keys`. Then add the key to these files:
+  - `scripts/input-template.toml`;
+  - the input files of each test;
+  - the table of `docs/inputfiles.md`.
+
+  `scripts/convert_input_txt.py` gives the value of the template to a key that
+  an `input.txt` does not hold.
+
+  At the start of a new simulation, `sn3d` writes its rank count to
+  `num_packet_files` of `input.toml`, and it writes the same content to
+  `input-newrun.toml`. At each restart point, it sets only `timestep_start`
+  and `continue_from_saved`. Each other line stays as it is. If `input.toml`
+  and `input.toml.zst` are both absent at the start of a run, rank 0 restores
+  `input.toml` from that copy. `exspec` does the same and changes no other
   input file.
 - The model files use a different helper. `model.txt`, `abundances.txt`, and
   `transitiondata.txt` take each number with `parse_next_token()`, which
@@ -665,7 +681,7 @@ The code must compile with nvc++ and with hipcc, also with `STDPAR=ON GPU=ON`.
   `ZSTD_LEVEL_DEFAULT`.
   `open_uncompressed_output_file()` is for the files that stay plain in every
   build:
-  - `input.txt`;
+  - `input.toml`;
   - `artis.pid`;
   - the logs;
   - the restart files.

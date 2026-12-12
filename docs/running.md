@@ -108,8 +108,8 @@ removes the folder of the check before it, so run only one check at a time in a 
 
 A check differs from a run in these points:
 
-- When a run would restore `input.txt` from `input-newrun.txt`, the check reads `input-newrun.txt` directly.
-  See the [order of the parameter files](inputfiles.md#inputtxt).
+- When a run would restore `input.toml` from `input-newrun.toml`, the check reads `input-newrun.toml` directly.
+  See the [order of the parameter files](inputfiles.md#inputtoml).
 - The check of a new simulation needs little memory for the packets, so a low rank count is sufficient, e.g. on a
   login node.
 - The check of a resumed simulation needs the rank count and the memory of the simulation, because each rank reads
@@ -124,14 +124,14 @@ Read the log of rank 0 to decide what to do next.
 
 | Text in the log | Next step |
 | --- | --- |
-| `RESTART_NEEDED` | The job has too little time for the next timestep. The cluster script submits the next job. For a manual run, use the current `input.txt` and the same rank count. |
-| `Completed the requested timestep range` | The job reached `timestep_finish` before the end of the model. To continue, increase only `timestep_finish` in `input.txt`. Then submit the next job. |
+| `RESTART_NEEDED` | The job has too little time for the next timestep. The cluster script submits the next job. For a manual run, use the current `input.toml` and the same rank count. |
+| `Completed the requested timestep range` | The job reached `timestep_finish` before the end of the model. To continue, increase only `timestep_finish` in `input.toml`. Then submit the next job. |
 | `No need for restart` | The job reached the end of the model. The spectra and light curves are ready for [analysis](analysis.md). |
 
-For example, a new job with the range `000 009` propagates timesteps 0 to 8.
+For example, a new job with `timestep_start = 0` and `timestep_finish = 9` propagates timesteps 0 to 8.
 Its last restart files hold the state before packet propagation at timestep 8.
-To continue a 20-timestep model, change `008 009` to `008 020` in the current `input.txt`.
-Keep the continuation flag at 1. The next job propagates timestep 8 again.
+The current `input.toml` then has `timestep_start = 8`. To continue a 20-timestep model, change `timestep_finish` to 20.
+Keep `continue_from_saved = true`. The next job propagates timestep 8 again.
 
 Run `artis/sn3d -h` to list all command-line options. `artis/sn3d --version` gives the git version, the preset, and
 the compiler of the build. An unknown option or argument stops `sn3d` before it reads a file.
