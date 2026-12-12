@@ -5,9 +5,11 @@ on:
     push:
         paths:
             - .github/workflows/copilot-setup-steps.yml
+            - .github/apt_install.sh
     pull_request:
         paths:
             - .github/workflows/copilot-setup-steps.yml
+            - .github/apt_install.sh
 
 jobs:
     copilot-setup-steps:
@@ -27,8 +29,7 @@ jobs:
 
             - name: Install g++-16, Open MPI, TBB, and zstd
               run: |
-                  sudo apt-get update
-                  sudo apt-get install -y --no-install-recommends g++-16 openmpi-bin libopenmpi-dev libtbb-dev libzstd-dev zstd
+                  sudo .github/apt_install.sh g++-16 openmpi-bin libopenmpi-dev libtbb-dev libzstd-dev zstd
 
             - name: Set artisoptions to nltenebular
               run: |
