@@ -5,9 +5,11 @@ on:
     push:
         paths:
             - .github/workflows/copilot-setup-steps.yml
+            - .github/apt_install.sh
     pull_request:
         paths:
             - .github/workflows/copilot-setup-steps.yml
+            - .github/apt_install.sh
 
 jobs:
     copilot-setup-steps:

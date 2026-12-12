@@ -28,10 +28,12 @@ jobs:
             - name: Install dependencies
               if: always()
               run: |
+                  # apt_install.sh removes the Microsoft repository, so it must run before llvm.sh
+                  sudo .github/apt_install.sh openmpi-bin libopenmpi-dev libzstd-dev
                   wget https://apt.llvm.org/llvm.sh
                   chmod +x llvm.sh
                   sudo ./llvm.sh 23
-                  sudo .github/apt_install.sh clang-tidy-23 libc++-23-dev libc++abi-23-dev openmpi-bin libopenmpi-dev libzstd-dev
+                  sudo .github/apt_install.sh clang-tidy-23 libc++-23-dev libc++abi-23-dev
                   echo "/usr/lib/llvm-23/bin" >> $GITHUB_PATH
                   echo "OMPI_CXX=/usr/lib/llvm-23/bin/clang++" >> $GITHUB_ENV
                   echo "LIBCXX=/usr/lib/llvm-23/include/c++/v1" >> $GITHUB_ENV
@@ -118,6 +120,11 @@ jobs:
                   echo "CXX=g++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
                   echo "OMPI_CXX=g++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
 
+            - name: Install Open MPI and libzstd
+              run: |
+                  # apt_install.sh removes the Microsoft repository, so it must run before llvm.sh
+                  sudo .github/apt_install.sh openmpi-bin libopenmpi-dev libzstd-dev
+
             - name: Install clang
               if: matrix.compiler.name == 'clang'
               run: |
@@ -128,10 +135,6 @@ jobs:
                   echo "CXX=clang++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
                   echo "OMPI_CXX=clang++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
                   echo "LDFLAGS=-L/usr/lib/llvm-${{ matrix.compiler.ver }}/lib" >> $GITHUB_ENV
-
-            - name: Install Open MPI and libzstd
-              run: |
-                  sudo .github/apt_install.sh openmpi-bin libopenmpi-dev libzstd-dev
 
             - name: Install TBB
               if: matrix.compiler.name == 'gcc' && matrix.compiler.extrabuilds
