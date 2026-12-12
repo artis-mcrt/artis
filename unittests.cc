@@ -1624,8 +1624,9 @@ void test_phixs_table_lookup() {
     }
     check(tail_reads_in_table, "classic mode reads within the table for every nu below the tabulated range's end");
   } else {
-    // probe just above the threshold rather than exactly at it: the fast-math production builds can
-    // round the interpolation index at exactly nu_edge to either side of zero
+    // a fast-math build can round the table position at exactly nu_edge to either side of zero
+    check(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge) == photoion_xs[0],
+          "cross section at the threshold is the first table point");
     check_close(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge * (1. + 1e-9)), photoion_xs[0],
                 1e-6, "cross section just above the threshold is the first table point");
     check_close(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge * (1. + 0.05)),
