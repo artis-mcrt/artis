@@ -63,17 +63,17 @@ auto integrator(const F& func_integrand, const double a, const double b, [[maybe
 // Integrate a rate coefficient integrand over the frequency range of a photoionisation cross-section table (see
 // RATECOEFF_INTEGRALS_USE_SIMPSON_RULE).
 template <class F>
-auto ratecoeff_integrator(const F& func_integrand, const double a, const double b, [[maybe_unused]] const double epsrel,
-                          double* abserr) -> double {
+auto ratecoeff_integrator(const F& func_integrand, const double a, const double b, [[maybe_unused]] const double epsrel)
+    -> double {
   if constexpr (RATECOEFF_INTEGRALS_USE_SIMPSON_RULE) {
     // a sample at each table point and at the middle of each table interval
     // nearest integer, because nvc++ has no std::lround for a device
     const int table_interval_count =
         static_cast<int>(std::floor(((last_phixs_nuovernuedge - 1.) / globals::NPHIXSNUINCREMENT) + 0.5));
-    *abserr = 0.;
     return simpson_integrator(func_integrand, a, b, std::max(3, (2 * table_interval_count) + 1));
   } else {
-    return integrator(func_integrand, a, b, epsrel, abserr);
+    double abserr{};
+    return integrator(func_integrand, a, b, epsrel, &abserr);
   }
 }
 

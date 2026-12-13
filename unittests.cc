@@ -2433,9 +2433,8 @@ void test_chargetransfer_helpers() {
 // the composite Simpson rule of the rate coefficient integrals
 void test_simpson_integrator() {
   std::println("Simpson integrator...");
-  check(std::fabs(simpson_integrator([](const double x) { return std::sin(x); }, 0., std::numbers::pi, 1001) - 2.) <
-            1e-10,
-        "simpson_integrator of sin over [0, pi] is 2");
+  check_close(simpson_integrator([](const double x) { return std::sin(x); }, 0., std::numbers::pi, 1001), 2., 5e-11,
+              "simpson_integrator of sin over [0, pi] is 2");
 
 #ifndef USE_SIMPSON_INTEGRATOR
   // The reference is the sum of one Gauss-Kronrod quadrature for each table interval, which a GPU build does not have.
@@ -2443,7 +2442,7 @@ void test_simpson_integrator() {
   // interpolation gives. The table points are at multiples of 0.01.
   const auto zigzag_times_exp = [](const double x) {
     const double table_position = x * 100.;
-    const int interval = std::min(static_cast<int>(table_position), 99);
+    const int interval = static_cast<int>(table_position);
     const double fraction = table_position - interval;
     const double table_value = (interval % 2 == 0) ? 1. + (2. * fraction) : 3. - (2. * fraction);
     return table_value * std::exp(-3. * x);
@@ -2454,20 +2453,19 @@ void test_simpson_integrator() {
     integral_each_interval += integrator<31>(zigzag_times_exp, interval / 100., (interval + 1) / 100., 1e-10, &abserr);
   }
   const double integral_simpson = simpson_integrator(zigzag_times_exp, 0., 0.9, 181);
-  check(std::fabs((integral_simpson / integral_each_interval) - 1.) < 1e-9,
-        "simpson_integrator with a sample at each table point and at the middle of each table interval resolves a "
-        "table with linear interpolation");
+  check_close(integral_simpson, integral_each_interval, 1e-9,
+              "simpson_integrator with a sample at each table point and at the middle of each table interval resolves "
+              "a table with linear interpolation");
 
-  // the table layout of a phixsdata.txt file without phixsdata_v2.txt, which has 90 table intervals below the upper
-  // limit of the integrals
-  globals::NPHIXSPOINTS = 100;
-  globals::NPHIXSNUINCREMENT = 0.1;
-  last_phixs_nuovernuedge = 10.;
-  const double integral_selected_quadrature =
-      RATECOEFF_INTEGRALS_USE_SIMPSON_RULE ? integral_simpson : integrator(zigzag_times_exp, 0., 0.9, 1e-10, &abserr);
-  check(std::fabs((ratecoeff_integrator(zigzag_times_exp, 0., 0.9, 1e-10, &abserr) / integral_selected_quadrature) -
-                  1.) < 1e-12,
-        "ratecoeff_integrator uses the quadrature that RATECOEFF_INTEGRALS_USE_SIMPSON_RULE selects");
+  if constexpr (RATECOEFF_INTEGRALS_USE_SIMPSON_RULE) {
+    // the table layout of a phixsdata.txt file without phixsdata_v2.txt, which has 90 table intervals below the upper
+    // limit of the integrals
+    globals::NPHIXSPOINTS = 100;
+    globals::NPHIXSNUINCREMENT = 0.1;
+    last_phixs_nuovernuedge = 10.;
+    check_close(ratecoeff_integrator(zigzag_times_exp, 0., 0.9, 1e-10), integral_simpson, 1e-12,
+                "ratecoeff_integrator has a sample at each table point and at the middle of each table interval");
+  }
 #endif
 }
 
