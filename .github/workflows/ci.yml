@@ -190,8 +190,7 @@ jobs:
               run: |
                   echo "CXX=g++-16" >> $GITHUB_ENV
                   echo "OMPI_CXX=g++-16" >> $GITHUB_ENV
-                  sudo apt-get update
-                  sudo apt-get install -y --no-install-recommends g++-16 openmpi-bin libopenmpi-dev libzstd-dev zstd
+                  sudo .github/apt_install.sh g++-16 openmpi-bin libopenmpi-dev libzstd-dev zstd
 
             - name: Show CPU type and core count
               if: env.TEXT_ONLY_CHANGE != 'true'
@@ -534,8 +533,7 @@ jobs:
               run: |
                   echo "CXX=g++-16" >> $GITHUB_ENV
                   echo "OMPI_CXX=g++-16" >> $GITHUB_ENV
-                  sudo apt-get update
-                  sudo apt-get install -y --no-install-recommends g++-16 openmpi-bin libopenmpi-dev libzstd-dev zstd
+                  sudo .github/apt_install.sh g++-16 openmpi-bin libopenmpi-dev libzstd-dev zstd
 
             - name: Cache test atomic data
               uses: actions/cache@v6
@@ -593,8 +591,7 @@ jobs:
               run: |
                   echo "CXX=g++-16" >> $GITHUB_ENV
                   echo "OMPI_CXX=g++-16" >> $GITHUB_ENV
-                  sudo apt-get update
-                  sudo apt-get install -y --no-install-recommends g++-16 openmpi-bin libopenmpi-dev libtbb-dev libzstd-dev
+                  sudo .github/apt_install.sh g++-16 openmpi-bin libopenmpi-dev libtbb-dev libzstd-dev
 
             - name: Cache test atomic data
               uses: actions/cache@v6

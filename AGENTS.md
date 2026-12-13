@@ -376,6 +376,10 @@ skipped run uploads no `checksums` artifact, so `updatechecksums.yml` takes the
 artifact of an older commit. Add a path to the allowlist only if no build and
 no end-to-end test reads the file.
 
+The jobs install the apt packages with `.github/apt_install.sh`. The script sets a
+time limit for the download and tries again, because a mirror can be very slow.
+Only the LLVM packages of `llvm.sh` do not use it.
+
 CI also installs the artistools Python package, and it reads output files of
 each test with it (see "Input and output files"). `tests/artistools_requirement.txt`
 holds the requirement that CI installs, and a pull request can set it to a
