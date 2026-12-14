@@ -1631,8 +1631,9 @@ void test_phixs_table_lookup() {
     }
     check(tail_reads_in_table, "classic mode reads within the table for every nu below the tabulated range's end");
   } else {
-    // probe just above the threshold rather than exactly at it: the fast-math production builds can
-    // round the interpolation index at exactly nu_edge to either side of zero
+    // a fast-math build can round the table position at exactly nu_edge to either side of zero
+    check(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge) == photoion_xs[0],
+          "cross section at the threshold is the first table point");
     check_close(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge * (1. + 1e-9)), photoion_xs[0],
                 1e-6, "cross section just above the threshold is the first table point");
     check_close(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge * (1. + 0.05)),
@@ -2489,6 +2490,45 @@ void test_chargetransfer_helpers() {
         "singly_charged_ratecoeff gives zero for an endothermic reaction");
 }
 
+// the composite Simpson rule of the rate coefficient integrals
+void test_simpson_integrator() {
+  std::println("Simpson integrator...");
+  check_close(simpson_integrator([](const double x) { return std::sin(x); }, 0., std::numbers::pi, 1001), 2., 5e-11,
+              "simpson_integrator of sin over [0, pi] is 2");
+
+#ifndef USE_SIMPSON_INTEGRATOR
+  // The reference is the sum of one Gauss-Kronrod quadrature for each table interval, which a GPU build does not have.
+  // The function has a change of gradient at each inner table point, as a cross-section table with linear
+  // interpolation gives. The table points are at multiples of 0.01.
+  const auto zigzag_times_exp = [](const double x) {
+    const double table_position = x * 100.;
+    const int interval = static_cast<int>(table_position);
+    const double fraction = table_position - interval;
+    const double table_value = (interval % 2 == 0) ? 1. + (2. * fraction) : 3. - (2. * fraction);
+    return table_value * std::exp(-3. * x);
+  };
+  double abserr{NAN};
+  double integral_each_interval = 0.;
+  for (int interval = 0; interval < 90; interval++) {
+    integral_each_interval += integrator<31>(zigzag_times_exp, interval / 100., (interval + 1) / 100., 1e-10, &abserr);
+  }
+  const double integral_simpson = simpson_integrator(zigzag_times_exp, 0., 0.9, 181);
+  check_close(integral_simpson, integral_each_interval, 1e-9,
+              "simpson_integrator with a sample at each table point and at the middle of each table interval resolves "
+              "a table with linear interpolation");
+
+  if constexpr (RATECOEFF_INTEGRALS_USE_SIMPSON_RULE) {
+    // the table layout of a phixsdata.txt file without phixsdata_v2.txt, which has 90 table intervals below the upper
+    // limit of the integrals
+    globals::NPHIXSPOINTS = 100;
+    globals::NPHIXSNUINCREMENT = 0.1;
+    last_phixs_nuovernuedge = 10.;
+    check_close(ratecoeff_integrator(zigzag_times_exp, 0., 0.9, 1e-10), integral_simpson, 1e-12,
+                "ratecoeff_integrator has a sample at each table point and at the middle of each table interval");
+  }
+#endif
+}
+
 // the TOMS 748 root finder and Gauss-Kronrod quadrature extracted from Boost.Math
 void test_toms748_and_gauss_kronrod() {
   std::println("TOMS 748 root finder and Gauss-Kronrod quadrature...");
@@ -2501,7 +2541,7 @@ void test_toms748_and_gauss_kronrod() {
   check(iterations < 50, "toms748_solve converges in fewer than the maximum iterations");
 
 #ifndef USE_SIMPSON_INTEGRATOR
-  // the Simpson integrator of a GPU build gives no error estimate and uses only three sample points here
+  // in a GPU build, integrator() is the Simpson rule, which gives no error estimate
   double abserr{NAN};
   const double integral_sin =
       integrator([](const double x) { return std::sin(x); }, 0., std::numbers::pi, 1e-10, &abserr);
@@ -3049,6 +3089,7 @@ auto main(int argc, char* argv[]) -> int {
   // the solver/integrator throw std::domain_error only on precondition violations that this test does not trigger
   // cppcheck-suppress throwInEntryPoint
   test_toms748_and_gauss_kronrod();
+  test_simpson_integrator();
 #ifdef USE_ZSTD
   {
     const TemporaryWorkingFolder zstd_test_folder{"zstd"};

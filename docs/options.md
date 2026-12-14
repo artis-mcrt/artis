@@ -44,6 +44,7 @@ description.
 | [SINGLE_LEVEL_TOP_ION](#single_level_top_ion) | Keep only one level, and no transition, for the highest ion stage of each element. | classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false` |
 | [PHIXS_CLASSIC_NO_INTERPOLATION](#phixs_classic_no_interpolation) | Take the photoionisation cross section from the table point at or below the frequency, as classic ARTIS did, instead of a linear interpolation. | classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false` |
 | [RATECOEFF_TABLESIZE](#ratecoeff_tablesize) | The number of temperature points of the rate coefficient tables, spaced in log T between [MINTEMP](#mintemp) and [MAXTEMP](#maxtemp). | classic `100`, kilonova_lte `200`, nltenebular `100`, nltephotospheric `100` |
+| [RATECOEFF_INTEGRALS_USE_SIMPSON_RULE](#ratecoeff_integrals_use_simpson_rule) | Select the quadrature of the rate coefficient integrals over the frequency range of a photoionisation cross-section table. | every preset: `false` |
 | [MINTEMP](#mintemp) | The limits [K] of T_e, T_J, the initial temperature, and the T_R of the whole spectrum. | classic `3500.`, kilonova_lte `500.`, nltenebular `1000.`, nltephotospheric `3500.` |
 | [MAXTEMP](#maxtemp) | The limits [K] of T_e, T_J, the initial temperature, and the T_R of the whole spectrum. | classic `140000.`, kilonova_lte `150000.`, nltenebular `30000.`, nltephotospheric `140000.` |
 | [RECOMBCALIBRATION_T_ELEC](#recombcalibration_t_elec) | The temperature [K] at which the code calibrates the total recombination rate of each ion to recombrates.txt, if that file exists. | every preset: `6000.` |
@@ -315,6 +316,36 @@ Take the photoionisation cross section from the table point at or below the freq
 The number of temperature points of the rate coefficient tables, spaced in log T between [MINTEMP](#mintemp) and [MAXTEMP](#maxtemp).
 
 **Preset values:** classic `100`, kilonova_lte `200`, nltenebular `100`, nltephotospheric `100`
+
+### RATECOEFF_INTEGRALS_USE_SIMPSON_RULE
+
+`bool RATECOEFF_INTEGRALS_USE_SIMPSON_RULE`
+
+Select the quadrature of the rate coefficient integrals over the frequency range of a photoionisation cross-section table. The option applies to the integrals of these coefficients:
+
+- the spontaneous recombination coefficient;
+
+- the bound-free cooling coefficient;
+
+- the photoionisation coefficient;
+
+- the bound-free heating coefficient.
+
+The values of the option select these quadratures:
+
+- false: adaptive 61-point Gauss-Kronrod quadrature over the frequency range of the integral. The quadrature compares its error estimate with a tolerance on the scale of the frequency interval in Hz, so it never divides the interval. A table has NPHIXSPOINTS table points, usually more than 61, so the quadrature does not resolve the structure of the cross section. For the Fe I ground state of a test data set with 500 table points in each table, the spontaneous recombination coefficient is 9% too low at 10000 K.
+
+- true: the composite Simpson rule with a sample at each table point and at the middle of each table interval. The integral over a table interval from nu_a to nu_b is (nu_b - nu_a) / 6 * (f(nu_a) + 4 f(nu_mid) + f(nu_b)). Here f is the integrand, and nu_mid is the middle of the interval. The rule needs about 16 times more evaluations of the integrand for 500 table points.
+
+The frequency range of each integral starts at the threshold frequency nu_edge and ends at the last table point. For a phixsdata.txt file without phixsdata_v2.txt, it ends at 10 times nu_edge.
+
+The Simpson rule is accurate only when the Boltzmann factor of the integrand changes little in one table interval. Let x = h delta_nu / (k T), where delta_nu is the width of a table interval. For the Fe IV ground state of the same data set, x is 1.1 at 6000 K and 3.2 at 2000 K. At 6000 K, the spontaneous recombination coefficient of each continuum is within 0.05% of the sum of one Gauss-Kronrod quadrature for each table interval. At 2000 K, the spontaneous recombination coefficient of Fe IV is 2.7% too high, and its bound-free cooling coefficient is 6.9% too low. The Gauss-Kronrod quadrature of false has errors of 0.15% and 0.8% there.
+
+With [PHIXS_CLASSIC_NO_INTERPOLATION](#phixs_classic_no_interpolation), the cross section is a step function with a step at each table point. The error of the Simpson rule is then up to 33% for the same data set. The rounding of each sample position selects the value at a step, so the result can also change by some percent between compilers and CPUs.
+
+A GPU build uses the Simpson rule for both values. For false, it has 2 * NPHIXSPOINTS + 1 equally spaced samples, and most of them do not lie on a table point. Neither quadrature has a break point at an edge of a radiation field bin, so the integrals with the binned radiation field keep an error from the steps of the field.
+
+**Every preset:** `false`
 
 ### MINTEMP
 
