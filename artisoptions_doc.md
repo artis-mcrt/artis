@@ -112,10 +112,13 @@ constexpr int ION_NLEVELS_EXCITED_NLTE(int element_z, int ionstage);
 constexpr int NLEVELS_ADD_MISSING_COLLISIONAL_TRANSITIONS(int element_z, int ionstage);
 
 // Use the radiation temperature T_J instead of T_e in the Boltzmann factor of the excitation, also for the
-// sublevels of a superlevel. With false, the T_e finder also calculates the ionisation rates of the ground
-// continua of the elements without NLTE levels again at each trial T_e. An element with FORCE_SAHA_ION_BALANCE
-// gets no such rate, because the Saha balance does not use it.
-// COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS needs the value false.
+// sublevels of a superlevel. COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS needs the value false.
+//
+// With false, the T_e finder also calculates the ionisation rates of the ground continua of the elements without
+// NLTE levels again at each trial T_e. These rates depend on nne and on the ion populations, so the T_e finder
+// repeats the rates and the ion balance until no rate changes by more than 0.1%. If the rates do not converge in 10
+// passes, the T_e finder keeps the last rates and writes a warning in the log. An element with
+// FORCE_SAHA_ION_BALANCE gets no such rate, because the Saha balance does not use it.
 constexpr bool LTEPOP_EXCITATION_USE_TJ;
 
 // Force the Saha ionisation balance of an element. The NLTE solver replaces the ground level row of each ion
