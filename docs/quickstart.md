@@ -117,11 +117,11 @@ scripts/new-model-folder.sh --symlink ~/mymodel
 cd ~/mymodel
 tar -xf artis/tests/atomicdata_feconi.tar.xz
 rsync -a --exclude 'results_md5_*' artis/tests/kilonova_1d_inputfiles/ ./
-cp input-newrun.txt input.txt
+cp input-newrun.toml input.toml
 ```
 
-The script makes the folder, a symlink `artis` to the clone, and an `input.txt` from `scripts/input-template.txt`.
-The last command replaces that `input.txt` with the file of the test model.
+The script makes the folder, a symlink `artis` to the clone, and an `input.toml` from `scripts/input-template.toml`.
+The last command replaces that `input.toml` with the file of the test model.
 
 For a production run, clone the branch `release` into the model folder in place of the symlink (see
 [Which version to use](clusters.md#which-version-to-use)).
@@ -148,12 +148,12 @@ The preset has a value of `NUM_PACKETS` for about 1000 MPI {term}`ranks <rank>`.
 constexpr std::int64_t NUM_PACKETS = 1e6;
 ```
 
-Also set the range of the {term}`timesteps <timestep>` in `input.txt`. The line with the comment `#  2: timestep_start
-timestep_finish` holds the first timestep of the job and the stop timestep. The job does not run the stop timestep, so the test runs
-the first nine of twenty timesteps. Change that line to run the whole model:
+Also set the range of the {term}`timesteps <timestep>` in `input.toml`. `timestep_start` is the first timestep of the
+job, and `timestep_finish` is the stop timestep. The job does not run the stop timestep, so the test runs
+the first nine of twenty timesteps. Change the stop timestep to run the whole model:
 
-```text
-000 020                  #  2: timestep_start timestep_finish: ...
+```toml
+timestep_finish = 20
 ```
 
 Build the code with the new packet count. Then start the simulation.

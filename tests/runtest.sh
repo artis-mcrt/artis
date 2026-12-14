@@ -177,8 +177,8 @@ case $step in
 
     inputcheck)
         cd "$modelpath"
-        # without input.txt, the check reads input-newrun.txt
-        rm -f input.txt
+        # without input.toml, the check reads input-newrun.toml
+        rm -f input.toml
         run_inputcheck 2
         ;;
 
@@ -204,7 +204,7 @@ case $step in
             mkdir "$casefolder"
             for path in "$modelpath"/*; do
                 case ${path##*/} in
-                    model.txt* | input.txt | inputcheck | formatcheck_models) ;;
+                    model.txt* | input.toml | inputcheck | formatcheck_models) ;;
                     *) ln -s "$path" "$casefolder/" ;;
                 esac
             done
@@ -397,15 +397,15 @@ case $step in
 
     job0)
         cd "$modelpath"
-        # without input.txt, sn3d starts a new simulation from input-newrun.txt
-        rm -f input.txt
+        # without input.toml, sn3d starts a new simulation from input-newrun.toml
+        rm -f input.toml
         time "${mpirun_command[@]}" -np 4 ./sn3d
         ;;
 
     resume)
         cd "$modelpath"
-        # input-resume.txt continues the simulation from the restart files of job0, with a later range of timesteps
-        cp input-resume.txt input.txt
+        # input-resume.toml continues the simulation from the restart files of job0, with a later range of timesteps
+        cp input-resume.toml input.toml
         # the check of a resumed simulation needs the rank count of the simulation
         run_inputcheck 4
         time "${mpirun_command[@]}" -np 4 ./sn3d

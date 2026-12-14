@@ -77,7 +77,7 @@ repos:
             entry: scripts/check_docs.py
             language: system
             pass_filenames: false
-            files: '^(Makefile|.*\.(cc|h)|docs/(makeoptions|troubleshooting|inputfiles)\.md|scripts/check_docs\.py)$'
+            files: '^(Makefile|.*\.(cc|h)|docs/(makeoptions|troubleshooting|inputfiles)\.md|scripts/(check_docs\.py|input-template\.toml))$'
           - id: make
             name: make
             entry: make -j OPTIMIZE=OFF

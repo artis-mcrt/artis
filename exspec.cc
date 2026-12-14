@@ -129,12 +129,12 @@ auto main(int argc, char* argv[]) -> int {
   printlnlog("  rank_in_node {} of [0..{}] in node {} of [0..{}]", globals::rank_in_node, globals::node_nprocs - 1,
              globals::node_id, globals::node_count - 1);
 
-  // Read in parameters from input.txt
+  // Read in parameters from input.toml
   read_parameterfile({});
 
   // nprocs_exspec is the number of packet files, one for each sn3d rank
   if (globals::nprocs_exspec <= 0) {
-    fatal_crash("input.txt gives nprocs_exspec = {}, but it must be the positive count of the packet files",
+    fatal_crash("input.toml gives num_packet_files = {}, but it must be the positive count of the packet files",
                 globals::nprocs_exspec);
   }
   if (globals::nprocs > globals::nprocs_exspec) {
@@ -149,7 +149,8 @@ auto main(int argc, char* argv[]) -> int {
     const auto packet_filename = std::format("packets/packets{:02d}_{:04d}.out", 0, sn3d_rank);
     if (!inputfile_exists(packet_filename)) {
       fatal_crash(
-          "{} is absent. exspec reads one packet file for each of the {} sn3d ranks that nprocs_exspec in input.txt "
+          "{} is absent. exspec reads one packet file for each of the {} sn3d ranks that num_packet_files in "
+          "input.toml "
           "gives. sn3d writes the packet files at the end of the last requested timestep",
           packet_filename, globals::nprocs_exspec);
     }

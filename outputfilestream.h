@@ -229,7 +229,7 @@ inline void remove_other_output_form(const std::string_view filename) {
   }
 }
 
-// open an output file without compression of the stream, e.g. input.txt, a log, a restart file, or a combined
+// open an output file without compression of the stream, e.g. input.toml, a log, a restart file, or a combined
 // file whose writer compresses each frame itself
 [[nodiscard]] inline auto open_uncompressed_output_file(const std::string_view filename) -> OutputFileStream {
   if (filename.empty()) {

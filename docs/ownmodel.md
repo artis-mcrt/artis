@@ -13,15 +13,15 @@ Run these commands in a clone of `https://github.com/artis-mcrt/artis.git`, e.g.
 commit of that clone must be on GitHub, because the script clones from the URL of `origin`.
 
 The script makes the model folder and clones the branch `release` into its subfolder `artis`, so that the options of
-section 4 belong to this model only. The `git` command then checks out the commit of your clone in place of `release`. The `cp` command copies the template of `input.txt` of
-that commit, because the lines of `input.txt` can change between versions. The last two commands download the atomic
+section 4 belong to this model only. The `git` command then checks out the commit of your clone in place of `release`. The `cp` command copies the template of `input.toml` of
+that commit, because the keys of `input.toml` can change between versions. The last two commands download the atomic
 data of the tests and unpack it:
 
 ```sh
 scripts/new-model-folder.sh ~/ownmodel
 git -C ~/ownmodel/artis checkout --detach "$(git rev-parse HEAD)"
 cd ~/ownmodel
-cp artis/scripts/input-template.txt input.txt
+cp artis/scripts/input-template.toml input.toml
 curl -fLO "https://github.com/artis-mcrt/artis/releases/download/$(cat artis/tests/atomic_data_release.txt)/atomicdata_feconi.tar.xz"
 tar -xf atomicdata_feconi.tar.xz
 ```
@@ -155,17 +155,20 @@ cd ..
 
 `artisoptions.h` is a symlink, so `git -C artis restore artisoptions_classic.h` in the model folder removes the change.
 
-Change these lines of `input.txt`, and keep the comment of each line:
+Change the values of these keys of `input.toml`:
 
-```text
-20                       #  1: ntimesteps ...
-000 004                  #  2: timestep_start timestep_finish ...
-2 30                     #  3: tmin_days tmax_days ...
-3                        # 18: num_lte_timesteps
-3.0 3                    # 19: optical_depth_is_thick num_grey_timesteps
+```toml
+num_timesteps = 20
+timestep_start = 0
+timestep_finish = 4
+time_start_days = 2.0
+time_end_days = 30.0
+num_lte_timesteps = 3
+num_grey_timesteps = 3
+grey_optical_depth_threshold = 3.0
 ```
 
-`tmin_days` must be at or after the snapshot time of `model.txt`, or the run stops. This job runs the first four
+`time_start_days` must be at or after the snapshot time of `model.txt`, or the run stops. This job runs the first four
 {term}`timesteps <timestep>`. [Plan a simulation](planning.md) says what each value does.
 
 ## 5. Check the input and run
@@ -192,7 +195,7 @@ mpirun -np 4 artis/sn3d
 ```
 
 Look for the lines `timestep 3 is complete` in `output_0-0.txt`. To run the remaining timesteps, set
-`timestep_finish` in `input.txt` to 20 and start `sn3d` again (see [Plan a simulation](planning.md)).
+`timestep_finish` in `input.toml` to 20 and start `sn3d` again (see [Plan a simulation](planning.md)).
 
 ## What a real model changes
 

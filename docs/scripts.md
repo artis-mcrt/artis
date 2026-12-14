@@ -28,16 +28,18 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
 - `tar_rm_logs.sh`: the script archives the log files of the ranks into `logfiles.tar.zst`. It then removes them,
   except `output_0-0.txt`.
 - `rsyncnooutput.sh`: copy a {term}`model folder` with rsync, without the output files.
-- `new-model-folder.sh`: make a model folder with the ARTIS source in its subfolder `artis` and an `input.txt` from
-  `input-template.txt`. The script clones the branch `release`, or with `--symlink` it makes a symlink to the source that
+- `new-model-folder.sh`: make a model folder with the ARTIS source in its subfolder `artis` and an `input.toml` from
+  `input-template.toml`. The script clones the branch `release`, or with `--symlink` it makes a symlink to the source that
   holds the script.
-- `input-template.txt`: an `input.txt` with a comment on each line. It holds the values of the `classicmode_3d` test,
+- `input-template.toml`: an `input.toml` with a comment on each line of a key. It holds the values of the `classicmode_3d` test,
   with a timestep range that covers the whole model.
 - `aliases.sh`: shell aliases for Slurm and the `MAKEFLAGS` setting. Source the file from your `.bashrc`. The file
   sets no `EMAIL`, so export your address in your `.bashrc` too.
-- `clean.sh` removes the previous output and restart files from the model folder. It restores `input.txt` if `input-newrun.txt` exists.
+- `clean.sh` removes the previous output and restart files from the model folder. It restores `input.toml` if `input-newrun.toml` exists.
   Check the [names it removes](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one) before use.
 - `sumcorehoursslurm.py`: calculate the summed core hours of all jobs from the Slurm job output files.
 - `make_options_docs.py`: write the [Compile-time options](options.md) page from `artisoptions_doc.md` and the {term}`presets <preset>`.
-- `check_docs.py`: compare the make options, the quoted log messages, and the `input.txt` table of `docs/` with the
+- `check_docs.py`: compare the make options, the quoted log messages, and the `input.toml` table of `docs/` with the
   source.
+- `convert_input_txt.py`: write `input.toml` from the `input.txt` of a version of ARTIS before December 2026, and add
+  `.converted` to the name of the old file (see [Input files](inputfiles.md#inputtoml)).
