@@ -2,7 +2,7 @@
 // gauss.hpp) so that ARTIS does not depend on the full library. The abscissae/weight tables and the floating-point
 // operation sequence are copied exactly, so results are bit-identical to those from
 // boost::math::quadrature::gauss_kronrod<double, NPOINTS>::integrate(). Tables for other NPOINTS values (15, 21, 41,
-// 51) can be copied from Boost.Math if they are ever needed.
+// 51) can be copied from Boost.Math if they are ever needed. The code and the tables agree with Boost 1.93.
 //
 // (C) Copyright John Maddock 2017.
 // (C) Copyright Nick Thompson 2017.
