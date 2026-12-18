@@ -53,6 +53,11 @@ static_assert(RADFIELDBINS_T_E_SUPERBIN_NU_MAX >= RADFIELDBINS_NU_MAX,
 
 static_assert(!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || !USE_LUT_PHOTOION,
               "USE_LUT_PHOTOION must be false when DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value");
+#if defined REPRODUCIBLE && REPRODUCIBLE
+static_assert(!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || !DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS,
+              "DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS must be false in a build with REPRODUCIBLE=ON when "
+              "DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value");
+#endif
 
 // the photoionisation tables assume a Planck radiation field, so they cannot use the fits of the bins
 static_assert(!MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value() || !USE_LUT_PHOTOION,
