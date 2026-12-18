@@ -308,9 +308,7 @@ constexpr void atomicstore(T& var, const U val) {
 
 #endif
 
-// atomicadd() is atomic only between the threads of an OpenMP or a STDPAR build. This function is also atomic
-// between the ranks of a node that add to node-shared memory. The atomic type must be lock-free, because the
-// lock of another atomic type is private to each process.
+// an add that is also atomic between the ranks of a node, which needs a lock-free atomic type
 template <typename T, typename U>
 constexpr void atomicadd_always(T& var, U&& val) {
   static_assert(std::atomic_ref<T>::is_always_lock_free);

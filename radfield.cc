@@ -93,8 +93,7 @@ std::vector<std::vector<Jb_lu_estimator>> prev_Jb_lu_normed{};  // value from th
 std::vector<std::vector<Jb_lu_estimator>> Jb_lu_raw{};  // unnormalised estimator for the current timestep
 
 MPI_shared_array<float> prev_bfrate_normed{};  // values from the previous timestep
-// The unnormalised estimators for the current timestep. bfrate_raw is the node-shared array with
-// DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS, and the array of this rank without it.
+// unnormalised estimators for the current timestep, in the node-shared array or in the array of this rank
 MPI_shared_array<double> bfrate_raw_node_shared{};
 std::vector<double> bfrate_raw_this_rank;
 std::span<double> bfrate_raw;
@@ -1008,8 +1007,7 @@ void reduce_estimators() {
       // this seems necessary to avoid congestion compared to a single MPI_Allreduce when using many ranks per node
       MPI_Reduce_safe(bfrate_raw, MPI_SUM, 0, globals::mpi_comm_node);
     }
-    // a node-shared array already holds the sum of the node. The reductions of J and nuJ above return only after
-    // every rank has moved its packets, so no rank still adds to the array.
+    // a node-shared array already holds the sum of the node, and no rank adds to it after the reductions above
     if (globals::rank_in_node == 0) {
       MPI_Allreduce_safe(bfrate_raw, MPI_SUM, globals::mpi_comm_internode);
     }
