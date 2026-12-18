@@ -360,6 +360,12 @@ constexpr std::optional<int> DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP;
 // value of DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.
 constexpr bool DETAILED_BF_ESTIMATORS_LEVEL_SELECTED(int element_z, int ionstage, int level);
 
+// Keep the accumulators of the detailed bound-free estimators in node-shared memory. A node then holds one copy of
+// them, and not one copy for each rank. The ranks of a node add to the same accumulators with atomic operations.
+// The order of these additions changes from run to run, so a run with more than one rank on a node is not
+// reproducible. This option has an effect only with a value of DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.
+constexpr bool DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS;
+
 // --- Non-thermal particles ---
 
 // How the code deposits the energy of the non-thermal leptons.

@@ -92,6 +92,7 @@ description.
 | [DETAILED_LINE_ESTIMATORS_ON](#detailed_line_estimators_on) | Store the Jb_lu estimators of the lines that radfield::init() selects. | every preset: `false` |
 | [DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP](#detailed_bf_estimators_first_timestep) | Store the detailed bound-free rate estimators, and use them from this timestep on, inclusive. | classic no value, kilonova_lte no value, nltenebular `13`, nltephotospheric `13` |
 | [DETAILED_BF_ESTIMATORS_LEVEL_SELECTED](#detailed_bf_estimators_level_selected) | Select the continua that the detailed bound-free estimators track. | see the option |
+| [DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS](#detailed_bf_estimators_node_shared_accumulators) | Keep the accumulators of the detailed bound-free estimators in node-shared memory. | every preset: `false` |
 
 **[Non-thermal particles](#non-thermal-particles)**
 
@@ -762,6 +763,14 @@ nltephotospheric
   return level <= ION_NLEVELS_EXCITED_NLTE(element_z, ionstage);
 }
 ```
+
+### DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS
+
+`bool DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS`
+
+Keep the accumulators of the detailed bound-free estimators in node-shared memory. A node then holds one copy of them, and not one copy for each rank. The ranks of a node add to the same accumulators with atomic operations. The order of these additions changes from run to run, so a run with more than one rank on a node is not reproducible. This option has an effect only with a value of [DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP](#detailed_bf_estimators_first_timestep).
+
+**Every preset:** `false`
 
 ## Non-thermal particles
 
