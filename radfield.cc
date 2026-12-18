@@ -58,6 +58,10 @@ static_assert(!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || !DETAILED_BF
               "DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS must be false in a build with REPRODUCIBLE=ON when "
               "DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value");
 #endif
+static_assert(!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || !DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS ||
+                  cellcache_singleslot,
+              "DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS must be false in a build with GPU=ON when "
+              "DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value");
 
 // the photoionisation tables assume a Planck radiation field, so they cannot use the fits of the bins
 static_assert(!MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value() || !USE_LUT_PHOTOION,
@@ -102,6 +106,8 @@ MPI_shared_array<float> prev_bfrate_normed{};  // values from the previous times
 MPI_shared_array<double> bfrate_raw_node_shared{};
 std::vector<double> bfrate_raw_this_rank;
 std::span<double> bfrate_raw;
+// with node-shared accumulators, the unnormalised estimators that this rank adds for the cell of a packet group
+std::vector<double> bfrate_raw_packet_group;
 
 // for the detailed bf estimators: maps an index into the allphixstargets arrays (the
 // element/ion/level/phixstargetindex ordering) to the same continuum's index in the nu_edge-sorted
@@ -244,14 +250,14 @@ void update_bfestimators(const ptrdiff_t nonemptymgi, const double distance_e_cm
       std::ranges::lower_bound(globals::bfestim_nu_edge.subspan(bfestimbegin_stored, bfestimend - bfestimbegin_stored),
                                nu_cmf / last_phixs_nuovernuedge));
 
+  // with node-shared accumulators, the cell of the packet group has the single cell cache slot of this rank
+  assert_testmodeonly(!DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS ||
+                      get_cellcache(static_cast<int>(nonemptymgi)).nonemptymgi == nonemptymgi);
+  const auto bfrate_raw_cell = DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS
+                                   ? std::span{bfrate_raw_packet_group}
+                                   : bfrate_raw.subspan(nonemptymgi * bfestimcount, bfestimcount);
   for (auto bfestimindex = bfestimbegin; bfestimindex < bfestimend; bfestimindex++) {
-    if constexpr (DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS) {
-      atomicadd_always(bfrate_raw[(nonemptymgi * bfestimcount) + bfestimindex],
-                       phixslist.gamma_contr[bfestimindex] * distance_e_cmf_over_nu);
-    } else {
-      atomicadd(bfrate_raw[(nonemptymgi * bfestimcount) + bfestimindex],
-                phixslist.gamma_contr[bfestimindex] * distance_e_cmf_over_nu);
-    }
+    atomicadd(bfrate_raw_cell[bfestimindex], phixslist.gamma_contr[bfestimindex] * distance_e_cmf_over_nu);
   }
 }
 
@@ -680,6 +686,7 @@ void init() {
     if constexpr (DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS) {
       bfrate_raw_node_shared = MPI_shared_array<double>(nonempty_npts_model * bfestimcount);
       bfrate_raw = bfrate_raw_node_shared.span();
+      reserve_resize(bfrate_raw_packet_group, bfestimcount);
     } else {
       reserve_resize(bfrate_raw_this_rank, nonempty_npts_model * bfestimcount);
       bfrate_raw = bfrate_raw_this_rank;
@@ -746,6 +753,18 @@ void zero_estimators() {
   if constexpr (DETAILED_LINE_ESTIMATORS_ON) {
     for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
       std::fill_n(Jb_lu_raw[nonemptymgi].data(), detailed_linecount, Jb_lu_estimator{.value = 0., .contribcount = 0});
+    }
+  }
+}
+
+// add the estimators of a packet group of this rank to the node-shared accumulators of the cell of that group
+void add_packet_group_bfrates_to_node_shared(const ptrdiff_t nonemptymgi) {
+  const auto bfestimcount = std::ssize(globals::bfestim_nu_edge);
+  const auto bfrate_raw_cell = bfrate_raw.subspan(nonemptymgi * bfestimcount, bfestimcount);
+  for (auto bfestimindex = 0Z; bfestimindex < bfestimcount; bfestimindex++) {
+    if (bfrate_raw_packet_group[bfestimindex] != 0.) {
+      atomicadd_always(bfrate_raw_cell[bfestimindex], bfrate_raw_packet_group[bfestimindex]);
+      bfrate_raw_packet_group[bfestimindex] = 0.;
     }
   }
 }
