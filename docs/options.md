@@ -505,7 +505,7 @@ nltephotospheric
 
 `int NLTE_TE_NNE_MAXITER`
 
-The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. The first pass is iteration 0, so a cell makes at most NLTE_TE_NNE_MAXITER + 1 passes. With NT_SPENCERFANO and [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops), a cell makes one more pass when an element falls back to LTE in the last pass. That pass removes the element from the excitation list of the Spencer-Fano solution. The cell makes at most one extra pass for each element.
+The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. The first pass is iteration 0, so a cell makes at most NLTE_TE_NNE_MAXITER + 1 passes. With NT_SPENCERFANO and [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops), a cell makes one more pass when an element falls back to LTE or leaves the LTE fallback in the last pass. That pass makes the excitation list of the Spencer-Fano solution again, because the list holds no transition of an element in the LTE fallback. The number of extra passes cannot exceed the number of elements.
 
 **Every preset:** `30`
 
@@ -529,7 +529,7 @@ The accelerator forgets its history when an element falls back to LTE or changes
 
 - a step away from the map output that is larger than twice the residual.
 
-The convergence test comes before the injection, so a converged cell keeps the output of a plain pass. A cell that reaches [NLTE_TE_NNE_MAXITER](#nlte_te_nne_maxiter) also ends with a plain pass.
+The convergence test comes before the injection, so a converged cell keeps the output of a plain pass. A cell that reaches [NLTE_TE_NNE_MAXITER](#nlte_te_nne_maxiter) also ends with a plain pass. A pass with a new non-thermal solution (see [SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF](#sf_re_solve_within_timestep_min_nneperion_fracdiff)) makes no injection. If nne per ion differs by more than [NLTE_TE_NNE_RELTOL](#nlte_te_nne_reltol) from that of the previous non-thermal solution of the timestep, the loop does not stop before the NLTE solutions of that pass. These NLTE solutions are the first with the new non-thermal solution. If the test before them passed, the loop tests the convergence again after them, as it does without the acceleration.
 
 **Preset values:** classic `false`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `false`
 
@@ -539,7 +539,7 @@ The convergence test comes before the injection, so a converged cell keeps the o
 
 The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. Without the acceleration, the loop stops when the change of each value between two passes is at or below the tolerance. With the acceleration, the loop also needs an estimate of the remaining error at or below the tolerance.
 
-The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.95]. The first sample after a reset uses rho = 0.5. T_e and nne each get an estimate, and the larger one counts. A pass with a changed map skips the estimate. With the charge transfer reactions or the acceleration, the same value is the tolerance of the ion population test.
+The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.95]. The first sample after a reset uses rho = 0.5. T_e and nne each get an estimate, and the larger one counts. A pass with a changed map skips the estimate. With the charge transfer reactions or the acceleration, the same value is the tolerance of the ion population test. With the acceleration, it is also the limit for the difference of nne per ion between two non-thermal solutions (see [NLTE_TE_NNE_USE_ANDERSON_ACCEL](#nlte_te_nne_use_anderson_accel)).
 
 **Preset values:** classic `0.04`, kilonova_lte `0.01`, nltenebular `0.04`, nltephotospheric `0.04`
 
@@ -818,7 +818,7 @@ For example, with num_lte_timesteps = 2, timestep 2 has the approximation and ti
 
 `double SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF`
 
-From timestep num_lte_timesteps + 1, the code solves the Spencer-Fano equation at the first NLTE iteration of each timestep. Before that timestep, the code uses the work function approximation. A later iteration of the same timestep keeps that solution, unless nne per ion (nne divided by the total ion density) changed by this fraction or more, e.g. 0.5 for 50 percent. A value of 0 gives a new solution at each iteration. This value has an effect only with NT_SPENCERFANO.
+From timestep num_lte_timesteps + 1, the code solves the Spencer-Fano equation at the first NLTE iteration of each timestep. Before that timestep, the code uses the work function approximation. A later iteration of the same timestep keeps that solution, unless nne per ion (nne divided by the total ion density) changed by this fraction or more, e.g. 0.5 for 50 percent. A value of 0 gives a new solution at each iteration. With [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops), an iteration also makes a new solution after an element falls back to LTE or leaves the LTE fallback. This value has an effect only with NT_SPENCERFANO.
 
 **Every preset:** `0.05`
 

@@ -33,7 +33,8 @@ void init();
 // Shingles et al. (2020), MNRAS, 492, 2029-2043, Section 2.5, doi:10.1093/mnras/stz3412.
 // Return true when the solver makes a new solution for the cell. A kept solution, and the fallback
 // values of a cell without deposition, give false.
-auto solve_spencerfano(int nonemptymgi, int timestep, int iteration) -> bool;
+auto solve_spencerfano(int nonemptymgi, int timestep, int iteration, bool lte_fallback_changed_after_last_solution)
+    -> bool;
 [[nodiscard]] DEVICE_FUNC auto nt_ionisation_ratecoeff(int nonemptymgi, int element, int ion) -> double;
 [[nodiscard]] DEVICE_FUNC auto nt_ionisation_upperion_probability(int nonemptymgi, int element, int lowerion,
                                                                   int upperion) -> double;
