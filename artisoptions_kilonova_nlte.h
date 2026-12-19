@@ -65,6 +65,9 @@ constexpr bool PHIXS_CLASSIC_NO_INTERPOLATION = false;
 // temperatures that rise with time. The temperatures go from about 4000 K at 5 days to 35000 K in the
 // outer layers of a low-Ye model at 20 days.
 constexpr int RATECOEFF_TABLESIZE = 200;
+
+constexpr bool RATECOEFF_INTEGRALS_USE_SIMPSON_RULE = false;
+
 constexpr double MINTEMP = 3000.;
 constexpr double MAXTEMP = 150000.;
 

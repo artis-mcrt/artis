@@ -55,6 +55,9 @@ constexpr bool SINGLE_LEVEL_TOP_ION = true;
 constexpr bool PHIXS_CLASSIC_NO_INTERPOLATION = true;
 
 constexpr int RATECOEFF_TABLESIZE = 100;
+
+constexpr bool RATECOEFF_INTEGRALS_USE_SIMPSON_RULE = false;
+
 constexpr double MINTEMP = 3500.;
 constexpr double MAXTEMP = 140000.;
 
