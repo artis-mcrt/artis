@@ -30,6 +30,7 @@
 #include "mpi_logging.h"
 #include "nonthermal.h"
 #include "packet.h"
+#include "radfield.h"
 #include "random.h"
 #include "rpkt.h"
 #include "stats.h"
@@ -539,6 +540,10 @@ void update_packet_cellcache_group(const int cellcache_groupid, std::span<Packet
     update_packet(i);
   }
 #endif
+
+  if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() && DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS) {
+    radfield::add_packet_group_bfrates_to_node_shared_accumulators(cellcache_groupid);
+  }
 }
 
 }  // anonymous namespace

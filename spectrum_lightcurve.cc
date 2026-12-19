@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -22,7 +21,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <utility>
 #include <vector>
 
 #pragma clang unsafe_buffer_usage begin
@@ -75,13 +73,6 @@ Spectra rpkt_spectra_I;
 Spectra rpkt_spectra_Q;
 Spectra rpkt_spectra_U;
 Spectra gamma_spectra;
-
-// the other "atomicadd" function is atomic only for multithreaded modes (STDPAR or OpenMP), but here we need it to be
-// atomic for node-shared memory between processes even in single-threaded mode
-template <typename T, typename U>
-constexpr void atomicadd_always(T& var, U&& val) {
-  std::atomic_ref<T>(var).fetch_add(std::forward<U>(val), std::memory_order_relaxed);
-}
 
 // number of different emission processes (bf and bb for each ion, and free-free)
 auto get_proccount() -> int { return (2 * get_nelements() * get_max_nions()) + 1; }

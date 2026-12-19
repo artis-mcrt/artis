@@ -135,6 +135,8 @@ constexpr bool DETAILED_BF_ESTIMATORS_LEVEL_SELECTED(int element_z, int ionstage
   return level <= ION_NLEVELS_EXCITED_NLTE(element_z, ionstage);
 }
 
+constexpr bool DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS = false;
+
 // --- Non-thermal particles ---
 
 constexpr NonThermalScheme NT_SCHEME = NonThermalScheme::NT_SPENCERFANO;

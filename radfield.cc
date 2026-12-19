@@ -53,6 +53,16 @@ static_assert(RADFIELDBINS_T_E_SUPERBIN_NU_MAX >= RADFIELDBINS_NU_MAX,
 
 static_assert(!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || !USE_LUT_PHOTOION,
               "USE_LUT_PHOTOION must be false when DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value");
+#if defined REPRODUCIBLE && REPRODUCIBLE
+static_assert(!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || !DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS,
+              "DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS must be false in a build with REPRODUCIBLE=ON when "
+              "DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value");
+#endif
+static_assert(!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || !DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS ||
+                  cellcache_singleslot,
+              "DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS must be false when cellcache_singleslot is false and "
+              "DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value. A build with GPU=ON sets cellcache_singleslot to "
+              "false");
 
 // the photoionisation tables assume a Planck radiation field, so they cannot use the fits of the bins
 static_assert(!MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value() || !USE_LUT_PHOTOION,
@@ -93,7 +103,12 @@ std::vector<std::vector<Jb_lu_estimator>> prev_Jb_lu_normed{};  // value from th
 std::vector<std::vector<Jb_lu_estimator>> Jb_lu_raw{};  // unnormalised estimator for the current timestep
 
 MPI_shared_array<float> prev_bfrate_normed{};  // values from the previous timestep
-std::vector<double> bfrate_raw;  // unnormalised estimators for the current timestep
+// unnormalised estimators for the current timestep, in the node-shared array or in the array of this rank
+MPI_shared_array<double> bfrate_raw_node_shared{};
+std::vector<double> bfrate_raw_this_rank;
+std::span<double> bfrate_raw;
+// with node-shared accumulators, the unnormalised estimators that this rank adds for the cell of a packet group
+std::vector<double> bfrate_raw_packet_group;
 
 // for the detailed bf estimators: maps an index into the allphixstargets arrays (the
 // element/ion/level/phixstargetindex ordering) to the same continuum's index in the nu_edge-sorted
@@ -236,9 +251,14 @@ void update_bfestimators(const ptrdiff_t nonemptymgi, const double distance_e_cm
       std::ranges::lower_bound(globals::bfestim_nu_edge.subspan(bfestimbegin_stored, bfestimend - bfestimbegin_stored),
                                nu_cmf / last_phixs_nuovernuedge));
 
+  // with node-shared accumulators, the cell cache slot of this rank holds the cell of the packet group
+  assert_testmodeonly(!DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS ||
+                      get_cellcache(static_cast<int>(nonemptymgi)).nonemptymgi == nonemptymgi);
+  const auto bfrate_raw_cell = DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS
+                                   ? std::span{bfrate_raw_packet_group}
+                                   : bfrate_raw.subspan(nonemptymgi * bfestimcount, bfestimcount);
   for (auto bfestimindex = bfestimbegin; bfestimindex < bfestimend; bfestimindex++) {
-    atomicadd(bfrate_raw[(nonemptymgi * bfestimcount) + bfestimindex],
-              phixslist.gamma_contr[bfestimindex] * distance_e_cmf_over_nu);
+    atomicadd(bfrate_raw_cell[bfestimindex], phixslist.gamma_contr[bfestimindex] * distance_e_cmf_over_nu);
   }
 }
 
@@ -601,7 +621,8 @@ void init() {
 
   printlog("DETAILED_BF_ESTIMATORS {}", DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() ? "ON" : "OFF");
   if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
-    printlnlog(" from timestep {}", *DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP);
+    printlnlog(" from timestep {}{}", *DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP,
+               DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS ? ", with the accumulators in node shared memory" : "");
   } else {
     printlnlog("");
   }
@@ -663,10 +684,18 @@ void init() {
     printlnlog("[info] mem_usage: detailed bf estimators for non-empty cells occupy {:.3f} MB (node shared memory)",
                nonempty_npts_model * bfestimcount * sizeof(float) / 1024. / 1024.);
 
-    reserve_resize(bfrate_raw, nonempty_npts_model * bfestimcount);
+    if constexpr (DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS) {
+      bfrate_raw_node_shared = MPI_shared_array<double>(nonempty_npts_model * bfestimcount);
+      bfrate_raw = bfrate_raw_node_shared.span();
+      reserve_resize(bfrate_raw_packet_group, bfestimcount);
+    } else {
+      reserve_resize(bfrate_raw_this_rank, nonempty_npts_model * bfestimcount);
+      bfrate_raw = bfrate_raw_this_rank;
+    }
 
-    printlnlog("[info] mem_usage: detailed bf estimator accumulators for non-empty cells occupy {:.3f} MB",
-               nonempty_npts_model * bfestimcount * sizeof(double) / 1024. / 1024.);
+    printlnlog("[info] mem_usage: detailed bf estimator accumulators for non-empty cells occupy {:.3f} MB{}",
+               nonempty_npts_model * bfestimcount * sizeof(double) / 1024. / 1024.,
+               DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS ? " (node shared memory)" : "");
   }
 
   zero_estimators();
@@ -706,7 +735,16 @@ void zero_estimators() {
   std::ranges::fill(J_normfactor, -1.0);
   std::ranges::fill(J, 0.0);
   std::ranges::fill(nuJ, 0.0);
-  std::ranges::fill(bfrate_raw, 0.0);
+
+  if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() && DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS) {
+    // each rank of the node clears its own slice of the node-shared array, and no rank adds to it before all are done
+    const auto [nonemptymgi_bfindex_start, nonemptymgi_bfindex_count] =
+        get_range_chunk(std::ssize(bfrate_raw), globals::node_nprocs, globals::rank_in_node);
+    std::ranges::fill(bfrate_raw.subspan(nonemptymgi_bfindex_start, nonemptymgi_bfindex_count), 0.0);
+    MPI_Barrier_node();
+  } else {
+    std::ranges::fill(bfrate_raw, 0.0);
+  }
 
   if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
     std::ranges::fill(radfieldbins.J_raw, 0.0);
@@ -716,6 +754,24 @@ void zero_estimators() {
   if constexpr (DETAILED_LINE_ESTIMATORS_ON) {
     for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
       std::fill_n(Jb_lu_raw[nonemptymgi].data(), detailed_linecount, Jb_lu_estimator{.value = 0., .contribcount = 0});
+    }
+  }
+}
+
+// add the estimators that this rank collected for a packet group to the node-shared accumulators of its cell
+void add_packet_group_bfrates_to_node_shared_accumulators(const ptrdiff_t cellcache_groupid) {
+  if (cellcache_groupid < 0) {
+    // the packets of the group that needs no cell cache collect no bound-free estimators
+    assert_testmodeonly(std::ranges::all_of(bfrate_raw_packet_group, [](const double bfrate) { return bfrate == 0.; }));
+    return;
+  }
+  // a group id of 0 or more is a nonemptymgi
+  const auto bfestimcount = std::ssize(globals::bfestim_nu_edge);
+  const auto bfrate_raw_cell = bfrate_raw.subspan(cellcache_groupid * bfestimcount, bfestimcount);
+  for (auto bfestimindex = 0Z; bfestimindex < bfestimcount; bfestimindex++) {
+    if (bfrate_raw_packet_group[bfestimindex] != 0.) {
+      atomicadd_always(bfrate_raw_cell[bfestimindex], bfrate_raw_packet_group[bfestimindex]);
+      bfrate_raw_packet_group[bfestimindex] = 0.;
     }
   }
 }
@@ -977,9 +1033,12 @@ void reduce_estimators() {
   MPI_Allreduce_safe(nuJ, MPI_SUM, MPI_COMM_WORLD);
 
   if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
-    // reduce all ranks on each node first, then reduce the node leaders, which are the only readers
-    // this seems necessary to avoid congestion compared to a single MPI_Allreduce when using many ranks per node
-    MPI_Reduce_safe(bfrate_raw, MPI_SUM, 0, globals::mpi_comm_node);
+    if constexpr (!DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS) {
+      // reduce all ranks on each node first, then reduce the node leaders, which are the only readers
+      // this seems necessary to avoid congestion compared to a single MPI_Allreduce when using many ranks per node
+      MPI_Reduce_safe(bfrate_raw, MPI_SUM, 0, globals::mpi_comm_node);
+    }
+    // a node-shared array already holds the sum of the node, and no rank adds to it after the reductions above
     if (globals::rank_in_node == 0) {
       MPI_Allreduce_safe(bfrate_raw, MPI_SUM, globals::mpi_comm_internode);
     }
