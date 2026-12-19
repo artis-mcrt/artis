@@ -119,8 +119,8 @@ The memory of a node has two parts. The ranks of one node share most of the larg
 of them. Most `mem_usage` lines of these arrays have the text `(node shared memory)`. Each rank holds its own packets
 and its own accumulators of the estimators. With
 [DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS](options.md#detailed_bf_estimators_node_shared_accumulators), the
-ranks of a node share the accumulators of the detailed bound-free estimators, and the results of the run are then
-not reproducible.
+ranks of a node share the accumulators of the detailed bound-free estimators, and a run with more than one rank on a
+node is then not reproducible.
 
 A resumed run needs the same rank count as the run that wrote the restart files. It also needs the same binary, and
 thus the same `NUM_PACKETS`, because the restart files hold the packets of the first job. `NUM_PACKETS` must be at

@@ -542,9 +542,7 @@ void update_packet_cellcache_group(const int cellcache_groupid, std::span<Packet
 #endif
 
   if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() && DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS) {
-    if (cellcache_groupid >= 0) {
-      radfield::add_packet_group_bfrates_to_node_shared(cellcache_groupid);
-    }
+    radfield::add_packet_group_bfrates_to_node_shared_accumulators(cellcache_groupid);
   }
 }
 

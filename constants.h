@@ -308,7 +308,7 @@ constexpr void atomicstore(T& var, const U val) {
 
 #endif
 
-// an add that is also atomic between the ranks of a node, which needs a lock-free atomic type
+// add val to var with an operation that is also atomic between the ranks of a node. The type must be lock-free.
 template <typename T, typename U>
 constexpr void atomicadd_always(T& var, U&& val) {
   static_assert(std::atomic_ref<T>::is_always_lock_free);

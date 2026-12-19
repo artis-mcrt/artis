@@ -250,7 +250,7 @@ void update_bfestimators(const ptrdiff_t nonemptymgi, const double distance_e_cm
       std::ranges::lower_bound(globals::bfestim_nu_edge.subspan(bfestimbegin_stored, bfestimend - bfestimbegin_stored),
                                nu_cmf / last_phixs_nuovernuedge));
 
-  // with node-shared accumulators, the cell of the packet group has the single cell cache slot of this rank
+  // with node-shared accumulators, the cell cache slot of this rank holds the cell of the packet group
   assert_testmodeonly(!DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS ||
                       get_cellcache(static_cast<int>(nonemptymgi)).nonemptymgi == nonemptymgi);
   const auto bfrate_raw_cell = DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS
@@ -620,8 +620,8 @@ void init() {
 
   printlog("DETAILED_BF_ESTIMATORS {}", DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() ? "ON" : "OFF");
   if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
-    printlnlog(" from timestep {}, with the accumulators in {}", *DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP,
-               DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS ? "node shared memory" : "the memory of each rank");
+    printlnlog(" from timestep {}{}", *DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP,
+               DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS ? ", with the accumulators in node shared memory" : "");
   } else {
     printlnlog("");
   }
@@ -735,11 +735,11 @@ void zero_estimators() {
   std::ranges::fill(J, 0.0);
   std::ranges::fill(nuJ, 0.0);
 
-  if constexpr (DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS) {
-    // each rank of the node clears its own part of the node-shared array, and no rank adds to it before all are done
-    const auto [this_rank_index_start, this_rank_index_count] =
+  if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() && DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS) {
+    // each rank of the node clears its own slice of the node-shared array, and no rank adds to it before all are done
+    const auto [nonemptymgi_bfindex_start, nonemptymgi_bfindex_count] =
         get_range_chunk(std::ssize(bfrate_raw), globals::node_nprocs, globals::rank_in_node);
-    std::ranges::fill(bfrate_raw.subspan(this_rank_index_start, this_rank_index_count), 0.0);
+    std::ranges::fill(bfrate_raw.subspan(nonemptymgi_bfindex_start, nonemptymgi_bfindex_count), 0.0);
     MPI_Barrier_node();
   } else {
     std::ranges::fill(bfrate_raw, 0.0);
@@ -757,10 +757,16 @@ void zero_estimators() {
   }
 }
 
-// add the estimators of a packet group of this rank to the node-shared accumulators of the cell of that group
-void add_packet_group_bfrates_to_node_shared(const ptrdiff_t nonemptymgi) {
+// add the estimators that this rank collected for a packet group to the node-shared accumulators of its cell
+void add_packet_group_bfrates_to_node_shared_accumulators(const ptrdiff_t cellcache_groupid) {
+  if (cellcache_groupid < 0) {
+    // the packets of the group that needs no cell cache collect no bound-free estimators
+    assert_testmodeonly(std::ranges::all_of(bfrate_raw_packet_group, [](const double bfrate) { return bfrate == 0.; }));
+    return;
+  }
+  // a group id of 0 or more is a nonemptymgi
   const auto bfestimcount = std::ssize(globals::bfestim_nu_edge);
-  const auto bfrate_raw_cell = bfrate_raw.subspan(nonemptymgi * bfestimcount, bfestimcount);
+  const auto bfrate_raw_cell = bfrate_raw.subspan(cellcache_groupid * bfestimcount, bfestimcount);
   for (auto bfestimindex = 0Z; bfestimindex < bfestimcount; bfestimindex++) {
     if (bfrate_raw_packet_group[bfestimindex] != 0.) {
       atomicadd_always(bfrate_raw_cell[bfestimindex], bfrate_raw_packet_group[bfestimindex]);

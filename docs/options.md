@@ -768,7 +768,7 @@ nltephotospheric
 
 `bool DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS`
 
-Keep the accumulators of the detailed bound-free estimators in node-shared memory. A node then holds one copy of them, and not one copy for each rank. Each rank collects the contributions of a packet group, which is in one cell, and then adds them to the accumulators of that cell with atomic operations. The order of these additions changes from run to run, so a run with more than one rank on a node is not reproducible. This option has an effect only with a value of [DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP](#detailed_bf_estimators_first_timestep). With such a value, a build with REPRODUCIBLE=ON or GPU=ON needs this option false.
+Keep the accumulators of the detailed bound-free estimators in node-shared memory. A node then holds one copy of them, and not one copy for each rank. Each rank collects the contributions of a packet group, which is in one cell, and then adds them to the accumulators of that cell with atomic operations. The order of these operations changes from run to run, so a run with more than one rank on a node is not reproducible. This option has an effect only with a value of [DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP](#detailed_bf_estimators_first_timestep). With such a value, a build with REPRODUCIBLE=ON or GPU=ON needs this option false.
 
 **Every preset:** `false`
 
