@@ -60,8 +60,9 @@ static_assert(!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || !DETAILED_BF
 #endif
 static_assert(!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || !DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS ||
                   cellcache_singleslot,
-              "DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS must be false in a build with GPU=ON when "
-              "DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value");
+              "DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS must be false when cellcache_singleslot is false and "
+              "DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value. A build with GPU=ON sets cellcache_singleslot to "
+              "false");
 
 // the photoionisation tables assume a Planck radiation field, so they cannot use the fits of the bins
 static_assert(!MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value() || !USE_LUT_PHOTOION,
