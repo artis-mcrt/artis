@@ -819,8 +819,9 @@ auto get_rho_tmin(const int modelgridindex) -> float { return modelgrid_input[mo
 }
 
 // The comoving velocity gradient of a relativistic homologous flow is gamma / t in each direction, so the Sobolev
-// optical depth holds the proper time t / gamma. See Jeffery (1995), ApJ, 440, 810, doi:10.1086/175315.
+// optical depth holds the proper time t / gamma. See Jeffery (1995), ApJ, 440, 810-814, doi:10.1086/175315.
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_sobolev_time_ratio([[maybe_unused]] const int nonemptymgi) -> double {
+  // cppcheck-suppress [incorrectLogicOperator, oppositeExpression]
   static_assert(!SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME || USE_RELATIVISTIC_DOPPLER_SHIFT,
                 "SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME needs USE_RELATIVISTIC_DOPPLER_SHIFT");
   if constexpr (!SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME) {

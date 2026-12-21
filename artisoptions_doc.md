@@ -526,7 +526,7 @@ constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT;
 // Select the time in the Sobolev optical depth of a line, tau = (B_lu n_l - B_ul n_u) (h c / 4 pi) t_sobolev:
 // - false: t_sobolev is the time t since the explosion in the rest frame.
 // - true: t_sobolev is the proper time t / gamma of the matter. The comoving velocity gradient of a relativistic
-//   homologous flow is gamma / t in each direction (Jeffery 1995, ApJ, 440, 810, doi:10.1086/175315). gamma is
+//   homologous flow is gamma / t in each direction (Jeffery 1995, ApJ, 440, 810-814, doi:10.1086/175315). gamma is
 //   1 / sqrt(1 - <v^2> / c^2), and <v^2> is the volume average of v^2 in the model cell.
 // The option changes each use of tau: the lines and the binned opacities of the real and the virtual packets, the
 // radiative rates of the macroatom, the NLTE solver, and the non-thermal solver, and the two-level line heating of
