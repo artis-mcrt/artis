@@ -140,10 +140,12 @@ A new simulation [removes the previous output and restart files](outputfiles.md#
 
 ### artistools draws fewer times than the run holds
 
-The light of the far side of the ejecta reaches the observer later than the light of the near side. artistools
-therefore accepts only the observer times that have light from the whole model. The fastest ejecta set that range, so
-it is shorter than the time range of the run. The row `arrival times` of `artistools check` gives it, and
-`--plotinvalidpart` draws the other times.
+Read the row `arrival times` of `artistools check`. The [range of arrival times](planning.md#the-time-range)
+depends on the propagation grid and the time of the last complete timestep.
+
+`plotlightcurves` selects points by the midpoint of each timestep. For a spectrum, `plotspectra` checks both
+edges of the timestep. Thus a time on the light curve can give an error in `plotspectra`.
+The option `--plotinvalidpart` also shows times outside the range. These results can lack light from part of the ejecta.
 
 ## The log
 
@@ -172,9 +174,15 @@ and to the standard error, which a Slurm job puts into its output file. The mess
 An error in the command line of `sn3d` or `exspec` is different. Rank 0 writes `[error] <message>` and the usage to
 the standard error, and the program stops before it reads a file.
 
-`artistools logsummary <model folder>` counts each kind of warning in the logs of rank 0, with the first and the last
-timestep of each kind. The line of each timestep in the log of rank 0 gives the number of warnings in the logs of all
-ranks since the start of the job. The end of the log gives the total.
+The progress line of rank 0 gives the number of warnings from all ranks since the start of the job.
+The end of the log gives the total for that job.
+To find the first and last timestep of each kind of warning across all jobs, read the logs of all ranks.
+
+```sh
+artistools logsummary --ranks all <model folder>
+```
+
+Use `--ranks 0` to compare the counts with the row `log messages` of `artistools check`.
 
 ### Warnings that most runs give
 

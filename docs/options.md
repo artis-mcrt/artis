@@ -127,6 +127,7 @@ description.
 | [POL_ON](#pol_on) | Track the Stokes parameters and write specpol.out, emissionpol.out, and absorptionpol.out. | classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false` |
 | [USE_RELATIVISTIC_DOPPLER_SHIFT](#use_relativistic_doppler_shift) | Use the full relativistic Doppler factor instead of the first-order 1 - n.v/c. | classic `false`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `false` |
 | [USE_COMOVING_DENSITY_AND_PROPER_TIME](#use_comoving_density_and_proper_time) | Select the frame of the density and of the time in the calculation of the gas state, the opacities, and the decays. | every preset: `false` |
+| [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](#rpkt_estimators_use_comoving_path_length) | Use the comoving path length in the volume estimators of the r-packets. | every preset: `false` |
 | [FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL](#freebound_nu_analytic_emissivity_integral) | Select how sn3d samples the frequency of a free-bound photon. | every preset: `false` |
 | [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability) | Replace the macroatom with a thermalisation probability P for each bound-bound absorption, and a scattering with probability 1 - P. | every preset: no value |
 | [RPKT_GREY_TYPE](#rpkt_grey_type) | The grey opacity of a thick cell. | classic `RpktGreyType::FEGROUP_APPROX`, kilonova_lte `RpktGreyType::TANAKA2020_ELECTRONFRAC`, nltenebular `RpktGreyType::FEGROUP_APPROX`, nltephotospheric `RpktGreyType::FEGROUP_APPROX` |
@@ -1020,6 +1021,22 @@ With true, these quantities change:
 - the gamma-ray optical depth of the WOLLAEGER and the GUTTMAN schemes, which also gets the Doppler factor.
 
 The densities of model.txt stay densities in the rest frame at the time of the model, so the masses do not change. The decays start at the time of the model. The number densities in the estimator files are comoving densities, so their product with the volume in the rest frame is a factor gamma too low. The analytic powers in deposition.out are the comoving energy per time in the rest frame. The BARNES schemes use the time in the rest frame for both values. True needs [USE_RELATIVISTIC_DOPPLER_SHIFT](#use_relativistic_doppler_shift).
+
+**Every preset:** `false`
+
+### RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH
+
+`bool RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH`
+
+Use the comoving path length in the volume estimators of the r-packets. A path ds in the rest frame has the length D ds in the comoving frame, with the Doppler factor D = nu_cmf / nu_rf. The mean intensity is then J = sum(e_cmf D ds) / (4 pi V dt), because V dt has the same value in both frames. The r-packets see the comoving opacity times D, so the estimated heating then agrees with the energy that the packets lose. The option applies to the estimators of:
+
+- J, nu J, and the bins of the radiation field;
+
+- the free-free heating and the bound-free heating;
+
+- the photoionisation rates.
+
+With the value false, the sum has the path ds of the rest frame. J is then too large by a term of order v/c where the radiation flows outwards in the comoving frame. Equation 152 of Noebauer & Sim (2019), Living Reviews in Computational Astrophysics, 5, 1, doi:10.1007/s41115-019-0004-9 has the comoving energy and path length.
 
 **Every preset:** `false`
 
