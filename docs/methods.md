@@ -383,6 +383,11 @@ of that timestep. $\varepsilon_\mathrm{cmf}$ is the comoving energy of a packet,
 the cell. The sum holds the paths of all ranks. Each rank holds the energy of the whole model, so the code divides by
 $N_\mathrm{ranks}$. The estimator of $\nu J$ has the additional factor $\nu_\mathrm{cmf}$ in the sum.
 
+With [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length) true, $D \, ds$
+replaces $ds$ in all estimators of the r-packets, with the Doppler factor $D = \nu_\mathrm{cmf} / \nu_\mathrm{rf}$.
+That product is the length of the path in the comoving frame. The product $V \, \Delta t$ has the same value in both
+frames.
+
 Outside an LTE update, a cell that used detailed transport in the previous timestep gets a dilute blackbody fit.
 The full spectrum gives the dilution factor W and the radiation temperature T_R. With the multibin model,
 the code also fits a dilute blackbody to each frequency bin. In the last bin, the code sets the temperature to the
@@ -409,6 +414,8 @@ the initial temperature of the cell (see [the thermal balance](#the-thermal-bala
       [RADFIELDBINS_NU_MAX](options.md#radfieldbins_nu_max), and
       [RADFIELDBINS_T_E_SUPERBIN_NU_MAX](options.md#radfieldbins_t_e_superbin_nu_max) set the bins.
     - [DETAILED_LINE_ESTIMATORS_ON](options.md#detailed_line_estimators_on) stores the estimators of selected lines.
+    - [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length) selects the
+      comoving path length for the estimators.
 - Reference: Shingles et al. (2020), MNRAS, 492, 2029-2043, section 2.2, doi:10.1093/mnras/stz3412.
 
 ## The photoionisation rates and the bound-free estimators
@@ -661,10 +668,11 @@ matter. The composition of a cell changes only by the decays.
   velocity gradient of a relativistic homologous flow is $\gamma / t$ in the comoving frame, so the optical depth is
   a factor $\gamma$ too large. The densities use the volume in the rest frame and the time $t$ ([issue
   694](https://github.com/artis-mcrt/artis/issues/694)).
-- The {term}`estimators <estimator>` of the r-packets add $\varepsilon_\mathrm{cmf} \, ds$ for a path $ds$ in the
-  rest frame (see [the radiation field model](#the-radiation-field-model)). The estimator of the gamma-ray deposition
-  has one more Doppler factor. The two forms differ by a term of order v/c ([issue
-  692](https://github.com/artis-mcrt/artis/issues/692)).
+- With [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length) false, which
+  every preset has, the {term}`estimators <estimator>` of the r-packets add $\varepsilon_\mathrm{cmf} \, ds$ for a
+  path $ds$ in the rest frame (see [the radiation field model](#the-radiation-field-model)). The mean intensity is
+  then $\gamma (J + \beta H)$ and not $J$. $H$ is the radial Eddington flux in the comoving frame, and $\beta = v/c$.
+  The estimator of the gamma-ray deposition always has the comoving path length.
 
 ### The gas state
 

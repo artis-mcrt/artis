@@ -523,6 +523,19 @@ constexpr bool POL_ON;
 // aberration of a direction and the solid-angle factor of a virtual packet are exact for both values.
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT;
 
+// Use the comoving path length in the volume estimators of the r-packets. A path ds in the rest frame has the length
+// D ds in the comoving frame, with the Doppler factor D = nu_cmf / nu_rf. The mean intensity is then
+// J = sum(e_cmf D ds) / (4 pi V dt), because V dt has the same value in both frames. The r-packets see the comoving
+// opacity times D, so the estimated heating then agrees with the energy that the packets lose. The option applies to
+// the estimators of:
+// - J, nu J, and the bins of the radiation field;
+// - the free-free heating and the bound-free heating;
+// - the photoionisation rates.
+// With the value false, the sum has the path ds of the rest frame. J is then too large by a term of order v/c where the
+// radiation flows outwards in the comoving frame. Equation 152 of Noebauer & Sim (2019), Living Reviews in
+// Computational Astrophysics, 5, 1, doi:10.1007/s41115-019-0004-9 has the comoving energy and path length.
+constexpr bool RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH;
+
 // Select how sn3d samples the frequency of a free-bound photon. The distribution is the energy-weighted
 // emissivity sigma_bf(nu) nu^3 exp(-h (nu - nu_edge) / (k T_e)) on the range of the photoionisation cross-section
 // table.

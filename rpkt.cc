@@ -483,11 +483,16 @@ void rpkt_event_continuum(Packet& pkt, ContinuumOpacity& chi_rpkt_cont) {
 
 // Add the path contribution to the radiation field, free-free heating, photoionisation, and bound-free heating
 // estimators of the cell. The move functions do not do this, because some moved packets do not contribute.
-void update_estimators(const double e_cmf, const double nu_cmf, const double distance, const int nonemptymgi,
+void update_estimators(const Packet& pkt, const double distance, const int nonemptymgi,
                        const ContinuumOpacity& chi_rpkt_cont, const bool thickcell) {
   // Update only non-empty cells
   assert_testmodeonly(nonemptymgi >= 0);
-  const double distance_e_cmf = distance * e_cmf;
+  const double nu_cmf = pkt.nu_cmf;
+  double distance_e_cmf = distance * pkt.e_cmf;
+  if constexpr (RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH) {
+    // the Doppler factor converts the path length from the rest frame to the comoving frame
+    distance_e_cmf *= calculate_doppler_nucmf_on_nurf(pkt.pos, pkt.dir, pkt.prop_time);
+  }
 
   radfield::update_estimators(nonemptymgi, distance_e_cmf, nu_cmf, chi_rpkt_cont.phixslist, thickcell);
 
@@ -595,7 +600,7 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
   if ((edist < boundarydist) && (edist <= tdist)) [[likely]] {
     // bound-bound or continuum event occurs before cell crossing or end of timestep
     move_pkt_withtime(pkt, edist / 2.);
-    update_estimators(pkt.e_cmf, pkt.nu_cmf, edist, nonemptymgi, chi_rpkt_cont, thickcell);
+    update_estimators(pkt, edist, nonemptymgi, chi_rpkt_cont, thickcell);
     move_pkt_withtime(pkt, edist / 2.);
 
     // The previously selected event occurs
@@ -659,7 +664,7 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
     // cell crossing event occurs before interaction or end of timestep
     move_pkt_withtime(pkt, boundarydist / 2.);
     if (nonemptymgi >= 0) {
-      update_estimators(pkt.e_cmf, pkt.nu_cmf, boundarydist, nonemptymgi, chi_rpkt_cont, thickcell);
+      update_estimators(pkt, boundarydist, nonemptymgi, chi_rpkt_cont, thickcell);
     }
     move_pkt_withtime(pkt, boundarydist / 2.);
 
@@ -681,7 +686,7 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
     // reaches end of timestep before cell boundary or interaction
     move_pkt_withtime(pkt, tdist / 2.);
     if (nonemptymgi >= 0) {
-      update_estimators(pkt.e_cmf, pkt.nu_cmf, tdist, nonemptymgi, chi_rpkt_cont, thickcell);
+      update_estimators(pkt, tdist, nonemptymgi, chi_rpkt_cont, thickcell);
     }
     move_pkt_withtime(pkt, tdist / 2.);
     pkt.prop_time = t2;
