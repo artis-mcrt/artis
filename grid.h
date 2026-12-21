@@ -268,9 +268,10 @@ void do_MPI_Bcast_nlte_solution_ranges(ptrdiff_t nstart_nonempty, ptrdiff_t ndo_
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_nnetot(int nonemptymgi) -> float;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_ffegrp(int modelgridindex) -> float;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_modelcell_mean_radial_pos_tmin(int modelgridindex) -> double;
-// The ratio of the time in the Sobolev optical depth to the rest-frame time t. It is 1, or 1 / gamma of the cell with
-// SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME.
-[[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_sobolev_time_ratio(int nonemptymgi) -> double;
+// With USE_COMOVING_DENSITY_AND_PROPER_TIME, 1 / gamma of the matter in the cell. It is the ratio of the proper time to
+// the rest-frame time, and also the ratio of the comoving density to the rest-frame density. It is 1 without the
+// option.
+[[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_inverse_lorentz_factor(int nonemptymgi) -> double;
 void set_elem_massfrac(std::ptrdiff_t nonemptymgi, int element, float newmassfrac);
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_elem_numberdens(std::ptrdiff_t nonemptymgi, int element) -> double;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_initenergyq(int modelgridindex) -> double;

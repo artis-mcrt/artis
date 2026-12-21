@@ -287,7 +287,7 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
       next_trans = -1;
     } else if (boundarydist > 0) {
       const auto doppler = calculate_doppler_nucmf_on_nurf(vpktpos, obsdir, t_future);
-      const double sobolev_time_ratio = grid::get_sobolev_time_ratio(nonemptymgi);
+      const double inverse_lorentz_factor = grid::get_inverse_lorentz_factor(nonemptymgi);
       calculate_chi_rpkt_cont<false>(nu_cmf, chi_vpkt_cont, nonemptymgi);
 
       // ratio of the number densities when the packet crosses this cell to those of the grid state the
@@ -381,7 +381,7 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
           // n ∝ t^-3, exactly as densityscalefactor does for the continuum opacity. Combined with the factor of
           // t_line in the Sobolev optical depth this gives the expected tau_sobolev ∝ t^-2.
           const double popscalefactor = pow3(t_gridstate / t_line);
-          const double sobolev_time = t_line * sobolev_time_ratio;
+          const double sobolev_time = t_line * inverse_lorentz_factor;
           const double tau_line =
               std::max(0., ((B_lu * n_l) - (B_ul * n_u)) * popscalefactor * HCLIGHTOVERFOURPI * sobolev_time);
 

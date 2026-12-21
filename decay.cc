@@ -28,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "artisoptions.h"
@@ -497,30 +498,53 @@ void filter_unused_nuclides(const std::span<const int> custom_zlist, const std::
 // chain end treated as stable (so it counts the fraction of chain-top nuclei that decayed past the chain end).
 // With useexpansionfactor each decay at t_decay counts as t_decay / time, the adiabatic loss of its photon energy
 // from the decay to the given time (equation 18 of Lucy 2005, A&A, 429, 19-30, doi:10.1051/0004-6361:20041656).
-auto calc_decaypath_unitfactor(const int decaypathindex, const double time, const bool useexpansionfactor) -> double {
+// The time is in the rest frame, and grid::get_inverse_lorentz_factor() converts its intervals to the proper time.
+auto calc_decaypath_unitfactor(const int decaypathindex, const double time, const double inverse_lorentz_factor,
+                               const bool useexpansionfactor) -> double {
   auto lambdas = decaypaths[decaypathindex].lambdas;
   lambdas[lambdas.size() - 1] = 0.;
   const double t_model = grid::get_t_model();
+  const double t_afterinit_proper = (time - t_model) * inverse_lorentz_factor;
   if (!useexpansionfactor) {
-    return calculate_decaychain(1., lambdas, time - t_model, false);
+    return calculate_decaychain(1., lambdas, t_afterinit_proper, false);
   }
   // calculate_decaychain() weights a decay with (t_decay - t_model) / (time - t_model). The sum with the decayed
   // fraction gives (t_model + (t_decay - t_model)) / time = t_decay / time.
   assert_always(time > t_model);
-  return ((t_model * calculate_decaychain(1., lambdas, time - t_model, false)) +
-          ((time - t_model) * calculate_decaychain(1., lambdas, time - t_model, true))) /
+  return ((t_model * calculate_decaychain(1., lambdas, t_afterinit_proper, false)) +
+          ((time - t_model) * calculate_decaychain(1., lambdas, t_afterinit_proper, true))) /
          time;
 }
 
 // the first time at which a packet can decay. Initial packets can decay from the model snapshot time.
 [[nodiscard]] auto get_tdecaymin() -> double { return INITIAL_PACKETS_ON ? grid::get_t_model() : globals::tmin; }
 
-auto sample_decaytime(const int decaypathindex, const double tdecaymin, const double tdecaymax, rngstate_type& rngstate)
-    -> double {
-  // the two times are the same for every packet, so the decayed fractions come from the cache
-  assert_always(!decaypath_fdecayed_tmin.empty());
-  const double fdecayed_tmin = decaypath_fdecayed_tmin[decaypathindex];
-  const double fdecayed_tmax = decaypath_fdecayed_tmax[decaypathindex];
+// decay energy per unit mass of the chain-top nuclide [erg/(g of chain-top nuclide)] that a decaypath releases between
+// the times at which the given fractions of the chain-top nuclei have decayed past the end of the chain
+[[nodiscard]] auto get_decaypath_energy_per_massoftopnuc(const int decaypathindex, const double fdecayed_tmin,
+                                                         const double fdecayed_tmax) -> double {
+  const auto& decaypath = decaypaths[decaypathindex];
+  const double fdecayed = std::max(0., fdecayed_tmax - fdecayed_tmin);
+  const double energy_per_massoftopnuc =
+      decaypath.branchproduct * fdecayed * get_decaypath_lastdecayenergy(decaypath) / nucmass(decaypath.nucindex[0]);
+  assert_always(std::isfinite(energy_per_massoftopnuc));
+  return energy_per_massoftopnuc;
+}
+
+// Sample the decay time in the rest frame
+auto sample_decaytime(const int decaypathindex, const double tdecaymin, const double tdecaymax,
+                      const double inverse_lorentz_factor, rngstate_type& rngstate) -> double {
+  double fdecayed_tmin = 0.;
+  double fdecayed_tmax = 0.;
+  if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
+    fdecayed_tmin = calc_decaypath_unitfactor(decaypathindex, tdecaymin, inverse_lorentz_factor, false);
+    fdecayed_tmax = calc_decaypath_unitfactor(decaypathindex, tdecaymax, inverse_lorentz_factor, false);
+  } else {
+    // the two times are the same for every packet, so the decayed fractions come from the cache
+    assert_always(!decaypath_fdecayed_tmin.empty());
+    fdecayed_tmin = decaypath_fdecayed_tmin[decaypathindex];
+    fdecayed_tmax = decaypath_fdecayed_tmax[decaypathindex];
+  }
   // the fraction that decays inside the time range. calc_energy_per_massoftopnuc_decaypath() uses the same
   // fraction for the decay energy that this decaypath releases.
   const double fdecayed_inrange = fdecayed_tmax - fdecayed_tmin;
@@ -536,8 +560,8 @@ auto sample_decaytime(const int decaypathindex, const double tdecaymin, const do
     const double fdecayed_sampled = std::lerp(fdecayed_tmin, fdecayed_tmax, static_cast<double>(rng_uniform(rngstate)));
     auto num_iterations = static_cast<std::uintmax_t>(50);
     const auto [tdecay_lower, tdecay_upper] = toms748_solve(
-        [decaypathindex, fdecayed_sampled](const double time) {
-          return calc_decaypath_unitfactor(decaypathindex, time, false) - fdecayed_sampled;
+        [decaypathindex, inverse_lorentz_factor, fdecayed_sampled](const double time) {
+          return calc_decaypath_unitfactor(decaypathindex, time, inverse_lorentz_factor, false) - fdecayed_sampled;
         },
         tdecaymin, tdecaymax, fdecayed_tmin - fdecayed_sampled, fdecayed_tmax - fdecayed_sampled, ftol<1e-12>,
         num_iterations);
@@ -552,14 +576,14 @@ auto sample_decaytime(const int decaypathindex, const double tdecaymin, const do
     tdecay = t_model;  // can't decay before initial model snapshot time
     const auto maxlength = std::ssize(decaypaths[decaypathindex].nucindex) - 1;
     for (auto i = 0Z; i < maxlength; i++) {
-      tdecay -= get_meanlife(decaypaths[decaypathindex].nucindex[i]) *
+      tdecay -= get_meanlife(decaypaths[decaypathindex].nucindex[i]) / inverse_lorentz_factor *
                 std::log(static_cast<double>(rng_uniform_pos(rngstate)));
     }
   }
   return tdecay;
 }
 
-// Get the total decay power per mass [erg/s/g] for a given decaypath
+// Get the total decay power per mass [erg/s/g] for a given decaypath, as the comoving energy per proper time
 // We only count the power from the last decay in the chain to avoid double counting of decay energy (all sub paths are
 // handled separately)
 [[nodiscard]] auto get_decaypath_power_per_ejectamass(const int decaypathindex, const int nonemptymgi,
@@ -576,7 +600,7 @@ auto sample_decaytime(const int decaypathindex, const double tdecaymin, const do
     return 0.;
   }
 
-  const double t_afterinit = time - grid::get_t_model();
+  const double t_afterinit_proper = (time - grid::get_t_model()) * grid::get_inverse_lorentz_factor(nonemptymgi);
 
   const auto lambdas = std::span{decaypath.lambdas}.first(decaypath.lambdas.size() - 1);  // exclude the decay daughter
 
@@ -584,7 +608,7 @@ auto sample_decaytime(const int decaypathindex, const double tdecaymin, const do
   // contribution to the end nuclide abundance from the top of chain (could be a length-one chain
   // Z,A_top = Z,A_end so contribution would be from init abundance only)
   const double decayingnucabund =
-      decaypath.branchproduct * calculate_decaychain(top_initabund, lambdas, t_afterinit, false);
+      decaypath.branchproduct * calculate_decaychain(top_initabund, lambdas, t_afterinit_proper, false);
 
   const int lastdecay_nucindex = decaypath.nucindex[decaypath.nucindex.size() - 2];
 
@@ -1223,24 +1247,28 @@ auto get_modelcell_endecay_per_mass(const int nonemptymgi,
 
 // decay energy per unit mass of the chain-top nuclide [erg/(g of chain-top nuclide)] released by each decaypath
 // during the simulation time [(tmodel if initial packets else tmin) to tmax]. Multiplying by a cell's initial
-// mass fraction of the chain-top nuclide gives the decay energy per unit ejecta mass
-auto calc_energy_per_massoftopnuc_decaypath() -> std::vector<double> {
+// mass fraction of the chain-top nuclide gives the decay energy per unit ejecta mass.
+// For one cell, give its grid::get_inverse_lorentz_factor() for both parameters. The smallest and the largest value of
+// all cells give an upper limit of the energy, because the interval of the proper time then holds that of each cell.
+auto calc_energy_per_massoftopnuc_decaypath(const double inverse_lorentz_factor_min,
+                                            const double inverse_lorentz_factor_max) -> std::vector<double> {
   const auto num_decaypaths = get_num_decaypaths();
-  // The Bateman sum is expensive, and sample_decaytime() needs the same two values for every packet. Fill the
-  // cache here, because this function runs once and immediately before packet_init() places the pellets.
-  decaypath_fdecayed_tmin.resize(num_decaypaths);
-  decaypath_fdecayed_tmax.resize(num_decaypaths);
+  std::vector<double> fdecayed_tmin(num_decaypaths);
+  std::vector<double> fdecayed_tmax(num_decaypaths);
   std::vector<double> energy_per_massoftopnuc(num_decaypaths);
   for (int decaypathindex = 0; decaypathindex < num_decaypaths; decaypathindex++) {
-    const auto& decaypath = decaypaths[decaypathindex];
-    decaypath_fdecayed_tmin[decaypathindex] = calc_decaypath_unitfactor(decaypathindex, get_tdecaymin(), false);
-    decaypath_fdecayed_tmax[decaypathindex] = calc_decaypath_unitfactor(decaypathindex, globals::tmax, false);
-    // fraction of chain-top nuclei that decay past the end of the chain between the two times
-    const double fdecayed =
-        std::max(0., decaypath_fdecayed_tmax[decaypathindex] - decaypath_fdecayed_tmin[decaypathindex]);
-    energy_per_massoftopnuc[decaypathindex] =
-        decaypath.branchproduct * fdecayed * get_decaypath_lastdecayenergy(decaypath) / nucmass(decaypath.nucindex[0]);
-    assert_always(std::isfinite(energy_per_massoftopnuc[decaypathindex]));
+    fdecayed_tmin[decaypathindex] =
+        calc_decaypath_unitfactor(decaypathindex, get_tdecaymin(), inverse_lorentz_factor_min, false);
+    fdecayed_tmax[decaypathindex] =
+        calc_decaypath_unitfactor(decaypathindex, globals::tmax, inverse_lorentz_factor_max, false);
+    energy_per_massoftopnuc[decaypathindex] = get_decaypath_energy_per_massoftopnuc(
+        decaypathindex, fdecayed_tmin[decaypathindex], fdecayed_tmax[decaypathindex]);
+  }
+  if constexpr (!USE_COMOVING_DENSITY_AND_PROPER_TIME) {
+    // The Bateman sum is expensive, and sample_decaytime() needs the same two values for every packet. Fill the
+    // cache here, because this function runs once and immediately before packet_init() places the pellets.
+    decaypath_fdecayed_tmin = std::move(fdecayed_tmin);
+    decaypath_fdecayed_tmax = std::move(fdecayed_tmax);
   }
   return energy_per_massoftopnuc;
 }
@@ -1250,14 +1278,15 @@ auto calc_energy_per_massoftopnuc_decaypath() -> std::vector<double> {
 // A decay at t_decay keeps t_decay / tstart of its energy, the same law as update_pellet() applies to a pellet
 // that decays before tmin. The snapshot energy q of the model file is not part of this: it already includes the
 // losses before t_model.
-auto calc_energy_per_massoftopnuc_decaypath_withexpansion(const double tstart) -> std::vector<double> {
+auto calc_energy_per_massoftopnuc_decaypath_withexpansion(const double tstart, const double inverse_lorentz_factor)
+    -> std::vector<double> {
   const auto num_decaypaths = get_num_decaypaths();
   std::vector<double> energy_per_massoftopnuc(num_decaypaths);
   for (int decaypathindex = 0; decaypathindex < num_decaypaths; decaypathindex++) {
     const auto& decaypath = decaypaths[decaypathindex];
-    energy_per_massoftopnuc[decaypathindex] = decaypath.branchproduct *
-                                              calc_decaypath_unitfactor(decaypathindex, tstart, true) *
-                                              get_decaypath_lastdecayenergy(decaypath) / nucmass(decaypath.nucindex[0]);
+    energy_per_massoftopnuc[decaypathindex] =
+        decaypath.branchproduct * calc_decaypath_unitfactor(decaypathindex, tstart, inverse_lorentz_factor, true) *
+        get_decaypath_lastdecayenergy(decaypath) / nucmass(decaypath.nucindex[0]);
     assert_always(std::isfinite(energy_per_massoftopnuc[decaypathindex]));
   }
   return energy_per_massoftopnuc;
@@ -1447,9 +1476,10 @@ void update_abundances(const int nonemptymgi_start, const int nonemptymgi_count,
 
 // the decay chain contribution of each decaypath's chain-top nuclide to the chain-end nuclide (and to He4 from
 // alpha-terminated chains, with the chain end treated as stable so that every alpha decay through the last step
-// of the chain is counted), plus the surviving fraction of each nuclide's own initial abundance
-auto calc_nuc_massfrac_coeffs(const double t_current) -> NucMassFracCoeffs {
-  const double t_afterinit = t_current - grid::get_t_model();
+// of the chain is counted), plus the surviving fraction of each nuclide's own initial abundance.
+// t_current is in the rest frame, and grid::get_inverse_lorentz_factor() converts its intervals to the proper time.
+auto calc_nuc_massfrac_coeffs(const double t_current, const double inverse_lorentz_factor) -> NucMassFracCoeffs {
+  const double t_afterinit_proper = (t_current - grid::get_t_model()) * inverse_lorentz_factor;
   const auto num_nuclides = std::ssize(nuclides);
   const auto num_decaypaths = get_num_decaypaths();
 
@@ -1465,21 +1495,22 @@ auto calc_nuc_massfrac_coeffs(const double t_current) -> NucMassFracCoeffs {
     const int nucindex_end = decaypath.nucindex.back();
 
     nuc_massfrac_coeffs.decaypath_endnuc_coeff[decaypathindex] =
-        decaypath.branchproduct * calculate_decaychain(1., decaypath.lambdas, t_afterinit, false) *
+        decaypath.branchproduct * calculate_decaychain(1., decaypath.lambdas, t_afterinit_proper, false) *
         nucmass(nucindex_end) / nucmass(nucindex_top);
 
     const auto last_decaytype = decaypath.decaytypes[decaypath.decaytypes.size() - 2];
     if (he4_nucindex >= 0 && last_decaytype == DecayType::DECAYTYPE_ALPHA && nucindex_end != he4_nucindex) {
       nuc_massfrac_coeffs.decaypath_he4_coeff[decaypathindex] =
-          decaypath.branchproduct * calc_decaypath_unitfactor(decaypathindex, t_current, false) *
-          nucmass(he4_nucindex) / nucmass(nucindex_top);
+          decaypath.branchproduct *
+          calc_decaypath_unitfactor(decaypathindex, t_current, inverse_lorentz_factor, false) * nucmass(he4_nucindex) /
+          nucmass(nucindex_top);
     }
   }
 
   for (int nucindex = 0; nucindex < num_nuclides; nucindex++) {
     const auto meanlife = get_meanlife(nucindex);
     const auto lambda = (meanlife > 0.) ? 1. / meanlife : 0.;
-    nuc_massfrac_coeffs.nuc_survivingfrac[nucindex] = exp(-t_afterinit * lambda);
+    nuc_massfrac_coeffs.nuc_survivingfrac[nucindex] = exp(-t_afterinit_proper * lambda);
   }
 
   return nuc_massfrac_coeffs;
@@ -1538,13 +1569,34 @@ void setup_radioactive_pellet(const double e_cmf_per_packet, const int nonemptym
 
   assert_testmodeonly(cumulative_en_sum[num_decaychannels - 1] > 0.);
 
-  const double zrand_en = rng_uniform(get_rngstate(pkt)) * cumulative_en_sum[num_decaychannels - 1];
+  const double inverse_lorentz_factor = grid::get_inverse_lorentz_factor(nonemptymgi);
+  int decaychannelindex = -1;
+  double energy_per_massoftopnuc = 0.;
+  bool decaychannel_accepted = false;
+  while (!decaychannel_accepted) {
+    const double zrand_en = rng_uniform(get_rngstate(pkt)) * cumulative_en_sum[num_decaychannels - 1];
 
-  // first decaychannelindex such that cumulative_en_sum[decaychannelindex] > zrand_en
-  const int decaychannelindex = int_index_upperbound(cumulative_en_sum, zrand_en);
+    // first decaychannelindex such that cumulative_en_sum[decaychannelindex] > zrand_en
+    decaychannelindex = int_index_upperbound(cumulative_en_sum, zrand_en);
 
-  assert_always(decaychannelindex >= 0);
-  assert_always(decaychannelindex < num_decaychannels);
+    assert_always(decaychannelindex >= 0);
+    assert_always(decaychannelindex < num_decaychannels);
+
+    decaychannel_accepted = true;
+    if (decaychannelindex < num_decaypaths) {
+      energy_per_massoftopnuc = energy_per_massoftopnuc_decaypath[decaychannelindex];
+      if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
+        // The energy above is an upper limit for all cells. A rejection with the energy of this cell gives the correct
+        // distribution, and it needs no Bateman sum for the other decay paths.
+        const double energy_upper_limit = energy_per_massoftopnuc;
+        energy_per_massoftopnuc = get_decaypath_energy_per_massoftopnuc(
+            decaychannelindex,
+            calc_decaypath_unitfactor(decaychannelindex, get_tdecaymin(), inverse_lorentz_factor, false),
+            calc_decaypath_unitfactor(decaychannelindex, globals::tmax, inverse_lorentz_factor, false));
+        decaychannel_accepted = (rng_uniform(get_rngstate(pkt)) * energy_upper_limit) < energy_per_massoftopnuc;
+      }
+    }
+  }
 
   // initial cell energy selected
   if (decaychannelindex >= num_decaypaths) {
@@ -1564,7 +1616,7 @@ void setup_radioactive_pellet(const double e_cmf_per_packet, const int nonemptym
   const double tdecaymin = get_tdecaymin();
 
   if constexpr (UNIFORM_PELLET_ENERGIES) {
-    pkt.tdecay = sample_decaytime(decaypathindex, tdecaymin, globals::tmax, get_rngstate(pkt));
+    pkt.tdecay = sample_decaytime(decaypathindex, tdecaymin, globals::tmax, inverse_lorentz_factor, get_rngstate(pkt));
     pkt.e_cmf = e_cmf_per_packet;
   } else {
     // use uniform decay time distribution and scale the packet energies instead.
@@ -1578,10 +1630,10 @@ void setup_radioactive_pellet(const double e_cmf_per_packet, const int nonemptym
     // scale the packet energy by the decay power at the sampled time relative to avgpower, the mean decay power
     // of this cell and decaypath over the time range
     const double avgpower = grid::get_modelinitnucmassfrac(mgi, decaypath_topnucindex[decaypathindex]) *
-                            energy_per_massoftopnuc_decaypath[decaypathindex] / (globals::tmax - tdecaymin);
+                            energy_per_massoftopnuc / (globals::tmax - tdecaymin);
     assert_always(avgpower > 0.);
-    pkt.e_cmf =
-        e_cmf_per_packet * get_decaypath_power_per_ejectamass(decaypathindex, nonemptymgi, pkt.tdecay) / avgpower;
+    pkt.e_cmf = e_cmf_per_packet * get_decaypath_power_per_ejectamass(decaypathindex, nonemptymgi, pkt.tdecay) *
+                inverse_lorentz_factor / avgpower;
     assert_always(pkt.e_cmf >= 0);
   }
 

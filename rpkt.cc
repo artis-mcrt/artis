@@ -111,7 +111,7 @@ auto get_possible_event(const int nonemptymgi, const Packet& pkt, const Continuu
   const auto& cacheslot = get_cellcache(nonemptymgi);
   assert_testmodeonly(cacheslot.nonemptymgi == nonemptymgi);
   const auto levelpops = std::span<const double>{cacheslot.alllevels_pops};
-  const double sobolev_time_ratio = grid::get_sobolev_time_ratio(nonemptymgi);
+  const double inverse_lorentz_factor = grid::get_inverse_lorentz_factor(nonemptymgi);
   auto next_trans = pkt.next_trans;
   double tau_lines = 0.;  // the sum of the Sobolev optical depths of the passed lines
   double dist = 0.;  // the distance to the last passed line
@@ -148,7 +148,7 @@ auto get_possible_event(const int nonemptymgi, const Packet& pkt, const Continuu
 
     // the time of the resonance
     const double t_line = pkt.prop_time + (dist_line / CLIGHT_PROP);
-    const double sobolev_time = t_line * sobolev_time_ratio;
+    const double sobolev_time = t_line * inverse_lorentz_factor;
     const int uniquelevelindex_upper = linelist.uniquelevelindex_upper[lineindex];
     const double n_l = levelpops[linelist.uniquelevelindex_lower[lineindex]];
     const double n_u = levelpops[uniquelevelindex_upper];
@@ -1099,7 +1099,7 @@ void calculate_expansion_opacities(const int nonemptymgi) {
   printlog("calculating binned opacities for cell {}...", grid::get_mgi_of_nonemptymgi(nonemptymgi));
 
   const auto t_mid = globals::timesteps[globals::timestep].mid;
-  const double sobolev_time = t_mid * grid::get_sobolev_time_ratio(nonemptymgi);
+  const double sobolev_time = t_mid * grid::get_inverse_lorentz_factor(nonemptymgi);
 
   // find the first line with nu below the upper limit of the first bin
   int lineindex = static_cast<int>(

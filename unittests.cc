@@ -2794,10 +2794,12 @@ void initialise_one_cell_simulation() {
 void set_cell_to_thermodynamic_equilibrium(const int nonemptymgi, const float T_e) {
   // the abundances and the density at the midpoint of the timestep, as update_grid() gives them
   const double t_mid = globals::timesteps[globals::timestep].mid;
-  const auto nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(t_mid);
+  const auto nuc_massfrac_coeffs =
+      decay::calc_nuc_massfrac_coeffs(t_mid, grid::get_inverse_lorentz_factor(nonemptymgi));
   decay::update_abundances(nonemptymgi, 1, nuc_massfrac_coeffs);
-  grid::set_rho(nonemptymgi, static_cast<float>(grid::get_rho_tmin(grid::get_mgi_of_nonemptymgi(nonemptymgi)) /
-                                                pow3(t_mid / globals::tmin)));
+  const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
+  grid::set_rho(nonemptymgi, static_cast<float>(grid::get_rho_tmin(mgi) / pow3(t_mid / globals::tmin) *
+                                                grid::get_inverse_lorentz_factor(nonemptymgi)));
   grid::set_nnetot(nonemptymgi);
 
   grid::Te_allcells[nonemptymgi] = T_e;
@@ -3004,6 +3006,20 @@ void test_nlte_solution_is_saha_boltzmann(const int nonemptymgi) {
   }
 }
 
+void test_decays_in_proper_time() {
+  std::println("decays of decay.cc in the proper time...");
+  const double t_model = grid::get_t_model();
+  const double time_since_model = 5. * DAY;
+  constexpr double inverse_lorentz_factor = 0.8;
+  const auto moving_matter =
+      decay::calc_nuc_massfrac_coeffs(t_model + time_since_model, inverse_lorentz_factor).nuc_survivingfrac;
+  const auto matter_at_rest = decay::calc_nuc_massfrac_coeffs(t_model + time_since_model, 1.).nuc_survivingfrac;
+  const int nucindex_ni56 = decay::get_nucindex(28, 56);
+  check(matter_at_rest[nucindex_ni56] < 0.6, "a significant part of the Ni56 at rest decays");
+  check_close(moving_matter[nucindex_ni56], std::pow(matter_at_rest[nucindex_ni56], inverse_lorentz_factor), 1e-12,
+              "the decays of moving matter are slower by the Lorentz factor");
+}
+
 // The NLTE solver, the thermal balance, and the cooling list must give the known solution of thermodynamic
 // equilibrium. The test starts MPI, because the initialisation of the shared arrays uses MPI barriers.
 // The tests leave out these terms:
@@ -3036,6 +3052,7 @@ void test_gas_state_in_thermodynamic_equilibrium(int& argc, char**& argv) {
     test_detailed_balance_of_rates(nonemptymgi, T_e);
     test_heating_and_cooling_rates(nonemptymgi);
     test_nlte_solution_is_saha_boltzmann(nonemptymgi);
+    test_decays_in_proper_time();
   }
   MPI_Finalize();
 }

@@ -1086,16 +1086,25 @@ void update_grid(JobFolderOutputFile& estimators_file, const int nts, const int 
 
   // the decay chain calculations depend only on the timestep midpoint, so the per-nuclide mass fraction
   // coefficients are computed once and reused for the abundance update, the analytic emission rates of the
-  // deposition calculation, and the estimator output
-  const auto nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(globals::timesteps[nts].mid);
-  const auto emission_power_per_mass = decay::calc_ana_emission_power_per_mass(nuc_massfrac_coeffs);
+  // deposition calculation, and the estimator output. With USE_COMOVING_DENSITY_AND_PROPER_TIME, each cell has its own
+  // proper time and thus its own coefficients.
+  const int ncells_with_same_proper_time = USE_COMOVING_DENSITY_AND_PROPER_TIME ? 1 : ndo_nonempty;
+  std::vector<decay::NucMassFracCoeffs> nuc_massfrac_coeffs;
+  std::vector<decay::AnaEmissionPowerPerMass> emission_power_per_mass;
 
   // for this rank's cells: update the elemental abundances (with radioactive decays to the timestep midpoint),
   // then the mass densities and the total ion number densities that depend on both
-  decay::update_abundances(nstart_nonempty, ndo_nonempty, nuc_massfrac_coeffs);
+  for (int nonemptymgi = nstart_nonempty; nonemptymgi < (nstart_nonempty + ndo_nonempty);
+       nonemptymgi += ncells_with_same_proper_time) {
+    nuc_massfrac_coeffs.push_back(
+        decay::calc_nuc_massfrac_coeffs(globals::timesteps[nts].mid, grid::get_inverse_lorentz_factor(nonemptymgi)));
+    emission_power_per_mass.push_back(decay::calc_ana_emission_power_per_mass(nuc_massfrac_coeffs.back()));
+    decay::update_abundances(nonemptymgi, ncells_with_same_proper_time, nuc_massfrac_coeffs.back());
+  }
   for (int nonemptymgi = nstart_nonempty; nonemptymgi < (nstart_nonempty + ndo_nonempty); nonemptymgi++) {
     const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
-    const auto rho = static_cast<float>(grid::get_rho_tmin(mgi) / pow3(tratmid));
+    const auto rho =
+        static_cast<float>(grid::get_rho_tmin(mgi) / pow3(tratmid) * grid::get_inverse_lorentz_factor(nonemptymgi));
     // nne and the ground level populations are number densities of the last grid update, so they follow the expansion
     // to the new density. The other NLTE level populations are per unit of mass density. The first grid update of a
     // job has no previous density.
@@ -1116,7 +1125,8 @@ void update_grid(JobFolderOutputFile& estimators_file, const int nts, const int 
 #endif
   for (int nonemptymgi = nstart_nonempty; nonemptymgi < (nstart_nonempty + ndo_nonempty); nonemptymgi++) {
     update_grid_cell(nonemptymgi, nts, nts_prev, tratmid, deltat,
-                     heatingcoolingrates_thisrankcells.at(nonemptymgi - nstart_nonempty), emission_power_per_mass);
+                     heatingcoolingrates_thisrankcells.at(nonemptymgi - nstart_nonempty),
+                     emission_power_per_mass.at((nonemptymgi - nstart_nonempty) / ncells_with_same_proper_time));
   }
 
   // serial output of estimator data to this ranks estimator file cell by cell
@@ -1129,9 +1139,10 @@ void update_grid(JobFolderOutputFile& estimators_file, const int nts, const int 
       if (nonemptymgi >= 0) {
         assert_always(nonemptymgi >= nstart_nonempty);
         assert_always(nonemptymgi < (nstart_nonempty + ndo_nonempty));
-        write_to_estimators_file(estimators_file.stream(), nonemptymgi, nts,
-                                 heatingcoolingrates_thisrankcells.at(nonemptymgi - nstart_nonempty),
-                                 nuc_massfrac_coeffs);
+        write_to_estimators_file(
+            estimators_file.stream(), nonemptymgi, nts,
+            heatingcoolingrates_thisrankcells.at(nonemptymgi - nstart_nonempty),
+            nuc_massfrac_coeffs.at((nonemptymgi - nstart_nonempty) / ncells_with_same_proper_time));
       } else {
         // modelgrid cells that are not represented in the simulation grid
         std::println(estimators_file.stream(), "timestep {} modelgridindex {} EMPTYCELL", nts, mgi);

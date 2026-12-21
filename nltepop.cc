@@ -521,7 +521,7 @@ void get_element_superlevelpartfuncs(const int nonemptymgi, const int element,
 void nltepop_matrix_add_boundbound(const int nonemptymgi, const int element, const int ion, const double t_mid,
                                    const std::span<const double> s_renorm, RateMatrices& rate_matrices,
                                    const int first_ion_used) {
-  const double sobolev_time = t_mid * grid::get_sobolev_time_ratio(nonemptymgi);
+  const double sobolev_time = t_mid * grid::get_inverse_lorentz_factor(nonemptymgi);
   const auto T_e = grid::Te_allcells[nonemptymgi];
   const auto clumpednne = grid::get_clumpfactor(nonemptymgi) * grid::get_nne(nonemptymgi);
   const int nlevels = get_nlevels(element, ion);
@@ -2091,14 +2091,14 @@ void nltepop_update_solution_time(const int nonemptymgi, const int nts) {
 
 void nltepop_clear_solution_time(const int nonemptymgi) { solution_time_allcells[nonemptymgi] = -1.; }
 
-// The time interval of the backward Euler step, or no value when the timestep or the cell uses the
-// steady-state equations
+// The time interval of the backward Euler step in the proper time of the cell, or no value when the timestep or the
+// cell uses the steady-state equations
 auto get_time_dependent_dt(const int nonemptymgi, const int nts) -> std::optional<double> {
   if (!timestep_is_time_dependent(nts)) {
     return std::nullopt;
   }
   const double t_prev = prev_solution_time_allcells[nonemptymgi];
-  const double dt = globals::timesteps[nts].mid - t_prev;
+  const double dt = (globals::timesteps[nts].mid - t_prev) * grid::get_inverse_lorentz_factor(nonemptymgi);
   if (t_prev <= 0. || dt <= 0.) {
     return std::nullopt;
   }

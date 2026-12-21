@@ -873,7 +873,8 @@ auto get_grey_tau_to_escape(const Packet& pkt, const Vec3d& dir, const double ka
         grid::boundary_distance(pkt_copy.dir, pkt_copy.pos, pkt_copy.prop_time, pkt_copy.cellindex);
     const int mgi = grid::get_propcell_modelgridindex(pkt_copy.cellindex);
     if (mgi >= 0) {
-      const double rho = grid::get_rho_tmin(mgi) * pow3(globals::tmin / pkt_copy.prop_time);
+      const double rho = grid::get_rho_tmin(mgi) * pow3(globals::tmin / pkt_copy.prop_time) *
+                         grid::get_inverse_lorentz_factor(grid::get_propcell_nonemptymgi(pkt_copy.cellindex));
       tau += kappa * rho * boundarydist;
     }
     move_pkt_withtime(pkt_copy, boundarydist);

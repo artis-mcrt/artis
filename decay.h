@@ -146,8 +146,10 @@ void update_abundances(int nonemptymgi_start, int nonemptymgi_count, const NucMa
 // [erg/(g of chain-top nuclide)] released by each decaypath over some time range. Multiplying by a cell's initial
 // mass fraction of the chain-top nuclide (via get_modelcell_endecay_per_mass) gives the cell's decay energy per
 // unit ejecta mass, so these small per-decaypath arrays replace per-cell-per-decaypath calculations
-[[nodiscard]] auto calc_energy_per_massoftopnuc_decaypath() -> std::vector<double>;
-[[nodiscard]] auto calc_energy_per_massoftopnuc_decaypath_withexpansion(double tstart) -> std::vector<double>;
+[[nodiscard]] auto calc_energy_per_massoftopnuc_decaypath(double inverse_lorentz_factor_min,
+                                                          double inverse_lorentz_factor_max) -> std::vector<double>;
+[[nodiscard]] auto calc_energy_per_massoftopnuc_decaypath_withexpansion(double tstart, double inverse_lorentz_factor)
+    -> std::vector<double>;
 [[nodiscard]] auto get_modelcell_endecay_per_mass(int nonemptymgi,
                                                   std::span<const double> energy_per_massoftopnuc_decaypath) -> double;
 // the analytic emission power of each channel per unit initial mass of each source nuclide [erg/s per gram of
@@ -167,13 +169,14 @@ struct AnaEmissionPowerPerMass {
 [[nodiscard]] auto get_modelcell_decaypower_per_mass(int nonemptymgi, std::span<const double> power_per_source_mass)
     -> double;
 [[nodiscard]] auto get_global_etot_tmodel_tinf() -> double;
-[[nodiscard]] auto calc_nuc_massfrac_coeffs(double t_current) -> NucMassFracCoeffs;
+[[nodiscard]] auto calc_nuc_massfrac_coeffs(double t_current, double inverse_lorentz_factor) -> NucMassFracCoeffs;
 void calc_cell_nuc_massfracs(int nonemptymgi, const NucMassFracCoeffs& nuc_massfrac_coeffs,
                              std::span<double> massfracs);
 void output_isotopic_densities(std::ostream& estimators_file, int nonemptymgi, int element,
                                std::span<const double> nuc_massfracs);
 // Construct an indivisible radioactive pellet by energy-weighted sampling a decay path or the optional initial-energy
 // channel, then sample its release time and record the emitting nuclide and decay type.
+// With USE_COMOVING_DENSITY_AND_PROPER_TIME, energy_per_massoftopnuc_decaypath holds upper limits for all cells.
 // Lucy (2005), A&A, 429, 19-30, doi:10.1051/0004-6361:20041656.
 void setup_radioactive_pellet(double e_cmf_per_packet, int nonemptymgi, Packet& pkt,
                               std::span<const double> energy_per_massoftopnuc_decaypath);

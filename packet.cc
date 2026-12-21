@@ -3,6 +3,10 @@
 
 #include "packet.h"
 
+#pragma clang unsafe_buffer_usage begin
+#include <mpi.h>
+#pragma clang unsafe_buffer_usage end
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -141,14 +145,34 @@ void packet_init(std::span<Packet> packets) {
 
   printlnlog("e_cmf per packet (t_model to t_inf) {:g} [erg]", etot_tmodel_tinf / std::ssize(packets));
 
-  const auto energy_per_massoftopnuc_decaypath = decay::calc_energy_per_massoftopnuc_decaypath();
+  double inverse_lorentz_factor_min = 1.;
+  double inverse_lorentz_factor_max = 0.;
+  for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
+    const double inverse_lorentz_factor = grid::get_inverse_lorentz_factor(nonemptymgi);
+    inverse_lorentz_factor_min = std::min(inverse_lorentz_factor_min, inverse_lorentz_factor);
+    inverse_lorentz_factor_max = std::max(inverse_lorentz_factor_max, inverse_lorentz_factor);
+  }
+  const auto energy_per_massoftopnuc_decaypath =
+      decay::calc_energy_per_massoftopnuc_decaypath(inverse_lorentz_factor_min, inverse_lorentz_factor_max);
 
   // decay energy per unit ejecta mass of each model cell (computed once per model cell, since many propagation
   // cells can map to the same model cell)
-  auto cell_endecay_per_mass = std::vector<double>(grid::get_nonempty_npts_model());
-  for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
-    cell_endecay_per_mass[nonemptymgi] =
-        decay::get_modelcell_endecay_per_mass(nonemptymgi, energy_per_massoftopnuc_decaypath);
+  auto cell_endecay_per_mass = std::vector<double>(grid::get_nonempty_npts_model(), 0.);
+  if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
+    // each cell has its own proper time and thus its own Bateman sums, so each rank calculates only its own cells
+    const int nstart_nonempty = grid::get_nstart_nonempty(globals::my_rank);
+    const int ndo_nonempty = grid::get_ndo_nonempty(globals::my_rank);
+    for (int nonemptymgi = nstart_nonempty; nonemptymgi < (nstart_nonempty + ndo_nonempty); nonemptymgi++) {
+      const double inverse_lorentz_factor = grid::get_inverse_lorentz_factor(nonemptymgi);
+      cell_endecay_per_mass[nonemptymgi] = decay::get_modelcell_endecay_per_mass(
+          nonemptymgi, decay::calc_energy_per_massoftopnuc_decaypath(inverse_lorentz_factor, inverse_lorentz_factor));
+    }
+    MPI_Allreduce_safe(std::span{cell_endecay_per_mass}, MPI_SUM, MPI_COMM_WORLD);
+  } else {
+    for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
+      cell_endecay_per_mass[nonemptymgi] =
+          decay::get_modelcell_endecay_per_mass(nonemptymgi, energy_per_massoftopnuc_decaypath);
+    }
   }
 
   // the cumulative energy of the propagation cells, for the sampling of the pellet cell

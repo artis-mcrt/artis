@@ -523,17 +523,25 @@ constexpr bool POL_ON;
 // aberration of a direction and the solid-angle factor of a virtual packet are exact for both values.
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT;
 
-// Select the time in the Sobolev optical depth of a line, tau = (B_lu n_l - B_ul n_u) (h c / 4 pi) t_sobolev:
-// - false: t_sobolev is the time t since the explosion in the rest frame.
-// - true: t_sobolev is the proper time t / gamma of the matter. The comoving velocity gradient of a relativistic
-//   homologous flow is gamma / t in each direction (Jeffery 1995, ApJ, 440, 810-814, doi:10.1086/175315). gamma is
-//   1 / sqrt(1 - <v^2> / c^2), and <v^2> is the volume average of v^2 in the model cell.
-// The option changes each use of tau: the lines and the binned opacities of the real and the virtual packets, the
-// radiative rates of the macroatom, the NLTE solver, and the non-thermal solver, and the two-level line heating of
-// COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS. The detailed line estimators of
-// DETAILED_LINE_ESTIMATORS_ON use the same time. The number densities do not change: they use the volume in the rest
-// frame, so they are a factor gamma above the comoving densities. True needs USE_RELATIVISTIC_DOPPLER_SHIFT.
-constexpr bool SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME;
+// Select the frame of the density and of the time in the calculation of the gas state, the opacities, and the decays:
+// - false: the densities are the mass and the particle numbers per volume in the rest frame, and the time is the time t
+//   since the explosion in the rest frame.
+// - true: the densities are the comoving densities, which are a factor gamma lower, and the time of the matter is the
+//   proper time t / gamma. gamma is 1 / sqrt(1 - <v^2> / c^2), and <v^2> is the volume average of v^2 in the model cell.
+// With true, these quantities change:
+// - each number density and each mass density, and thus each opacity and each rate that depends on them;
+// - the Sobolev optical depth of a line, tau = (B_lu n_l - B_ul n_u) (h c / 4 pi) t / gamma, because the comoving
+//   velocity gradient of a relativistic homologous flow is gamma / t in each direction (Jeffery 1995, ApJ, 440,
+//   810-814, doi:10.1086/175315). The detailed line estimators of DETAILED_LINE_ESTIMATORS_ON use the same time;
+// - the adiabatic cooling rate 3 p gamma / t, and the time interval of NLTE_TIME_DEPENDENT_FIRST_TIMESTEP;
+// - the decays and their energy release, which are slower by a factor gamma in the rest frame;
+// - the collisional energy loss of the non-thermal particles of PARTICLE_THERMALISATION_SCHEME.
+// The densities of model.txt stay densities in the rest frame at the time of the model, so the masses do not change. The
+// decays start at the time of the model. The number densities in the estimator files are comoving densities, so their
+// product with the volume in the rest frame is a factor gamma too low. The analytic powers in deposition.out are the
+// comoving energy per time in the rest frame. The BARNES schemes use the time in the rest frame for both values.
+// True needs USE_RELATIVISTIC_DOPPLER_SHIFT.
+constexpr bool USE_COMOVING_DENSITY_AND_PROPER_TIME;
 
 // Select how sn3d samples the frequency of a free-bound photon. The distribution is the energy-weighted
 // emissivity sigma_bf(nu) nu^3 exp(-h (nu - nu_edge) / (k T_e)) on the range of the photoionisation cross-section

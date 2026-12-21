@@ -247,10 +247,49 @@ void write_deposition_file() {
   printlog("Calculating and writing deposition.out...");
   const auto time_write_deposition_file_start = std::chrono::steady_clock::now();
 
-  // Each analytic power [erg/s] is a sum over cells of cellmass * (power per source mass dot the cell's initial
-  // nuclide mass fractions), which factors into (power per source mass) dot (total initial mass of each nuclide in
-  // the gridded ejecta). The nuclide mass totals are time-independent, so compute them on the first call (each
-  // rank sums its cell block, then a reduction) and reuse them for every timestep.
+  // The analytic powers [erg/s] of the timestep, which are the comoving energy per rest-frame time
+  auto& timestep = globals::timesteps[nts];
+  timestep.eps_positron_ana_power = 0.;
+  timestep.eps_electron_ana_power = 0.;
+  timestep.eps_alpha_ana_power = 0.;
+  timestep.eps_spfission_ana_power = 0.;
+  timestep.qdot_betaminus = 0.;
+  timestep.qdot_alpha = 0.;
+  timestep.qdot_spfission = 0.;
+  timestep.qdot_total = 0.;
+
+  // Add the powers of the matter with the given initial mass of each nuclide [g] and the given
+  // grid::get_inverse_lorentz_factor()
+  const auto add_analytic_powers = [&timestep](const std::span<const double> massnuclide,
+                                               const double inverse_lorentz_factor) {
+    const auto nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(timestep.mid, inverse_lorentz_factor);
+    const auto emission_power_per_mass = decay::calc_ana_emission_power_per_mass(nuc_massfrac_coeffs);
+    const auto qdot_power_per_mass = decay::calc_qdot_power_per_mass(nuc_massfrac_coeffs);
+
+    // a channel's analytic power [erg/s]: sum over the source nuclides of the emission rate per gram per unit initial
+    // mass fraction [erg/s/g] times the initial mass of that nuclide [g]
+    const auto total_power = [&](const std::vector<double>& power_per_source_mass) {
+      double power = 0.;
+      for (ptrdiff_t nucindex = 0; nucindex < std::ssize(power_per_source_mass); nucindex++) {
+        power += power_per_source_mass[nucindex] * massnuclide[nucindex];
+      }
+      return power * inverse_lorentz_factor;
+    };
+
+    timestep.eps_positron_ana_power += total_power(emission_power_per_mass.positron);
+    timestep.eps_electron_ana_power += total_power(emission_power_per_mass.electron);
+    timestep.eps_alpha_ana_power += total_power(emission_power_per_mass.alpha);
+    timestep.eps_spfission_ana_power += total_power(emission_power_per_mass.spfission);
+    timestep.qdot_betaminus += total_power(qdot_power_per_mass[decay::DECAYTYPE_BETAMINUS]);
+    timestep.qdot_alpha += total_power(qdot_power_per_mass[decay::DECAYTYPE_ALPHA]);
+    timestep.qdot_spfission += total_power(qdot_power_per_mass[decay::DECAYTYPE_SPONTFISSION]);
+    for (const auto decaytype : decay::all_decaytypes) {
+      timestep.qdot_total += total_power(qdot_power_per_mass[decaytype]);
+    }
+  };
+
+  // The nuclide mass totals are time-independent, so compute them on the first call (each rank sums its cell block,
+  // then a reduction) and reuse them for every timestep.
   static const auto [totmassnuclide_gridded, mtot] = [] {
     auto totmassnuclide = std::vector<double>(decay::get_num_nuclides(), 0.);
     double masstot = 0.;
@@ -269,34 +308,33 @@ void write_deposition_file() {
     return std::pair{std::move(totmassnuclide), masstot};
   }();
 
-  // The decay chain calculations depend only on the timestep midpoint, so the per-source-nuclide powers are
-  // computed once and each channel's total power is a single dot product with the nuclide mass totals
-  const double t_mid_nts = globals::timesteps[nts].mid;
-  const auto nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(t_mid_nts);
-  const auto emission_power_per_mass = decay::calc_ana_emission_power_per_mass(nuc_massfrac_coeffs);
-  const auto qdot_power_per_mass = decay::calc_qdot_power_per_mass(nuc_massfrac_coeffs);
-
-  // a channel's analytic power [erg/s] over the whole ejecta: sum over the source nuclides of the emission rate
-  // per gram per unit initial mass fraction [erg/s/g] times the total initial mass of that nuclide [g]
-  const auto total_power = [&](const std::vector<double>& power_per_source_mass) {
-    double power = 0.;
-    for (ptrdiff_t nucindex = 0; nucindex < std::ssize(power_per_source_mass); nucindex++) {
-      power += power_per_source_mass[nucindex] * totmassnuclide_gridded[nucindex];
+  if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
+    auto massnuclide = std::vector<double>(decay::get_num_nuclides());
+    const int nstart_nonempty = grid::get_nstart_nonempty(my_rank);
+    const int ndo_nonempty = grid::get_ndo_nonempty(my_rank);
+    for (int nonemptymgi = nstart_nonempty; nonemptymgi < (nstart_nonempty + ndo_nonempty); nonemptymgi++) {
+      const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
+      const double cellmass = grid::get_rho_tmin(mgi) * grid::get_modelcell_assocvolume_tmin(mgi);
+      for (int nucindex = 0; nucindex < decay::get_num_nuclides(); nucindex++) {
+        massnuclide[nucindex] = cellmass * grid::get_modelinitnucmassfrac(mgi, nucindex);
+      }
+      add_analytic_powers(massnuclide, grid::get_inverse_lorentz_factor(nonemptymgi));
     }
-    return power;
-  };
-
-  // power in [erg/s]
-  globals::timesteps[nts].eps_positron_ana_power = total_power(emission_power_per_mass.positron);
-  globals::timesteps[nts].eps_electron_ana_power = total_power(emission_power_per_mass.electron);
-  globals::timesteps[nts].eps_alpha_ana_power = total_power(emission_power_per_mass.alpha);
-  globals::timesteps[nts].eps_spfission_ana_power = total_power(emission_power_per_mass.spfission);
-  globals::timesteps[nts].qdot_betaminus = total_power(qdot_power_per_mass[decay::DECAYTYPE_BETAMINUS]);
-  globals::timesteps[nts].qdot_alpha = total_power(qdot_power_per_mass[decay::DECAYTYPE_ALPHA]);
-  globals::timesteps[nts].qdot_spfission = total_power(qdot_power_per_mass[decay::DECAYTYPE_SPONTFISSION]);
-  globals::timesteps[nts].qdot_total = 0.;
-  for (const auto decaytype : decay::all_decaytypes) {
-    globals::timesteps[nts].qdot_total += total_power(qdot_power_per_mass[decaytype]);
+    for (auto* const power : {
+             &timestep.eps_positron_ana_power,
+             &timestep.eps_electron_ana_power,
+             &timestep.eps_alpha_ana_power,
+             &timestep.eps_spfission_ana_power,
+             &timestep.qdot_betaminus,
+             &timestep.qdot_alpha,
+             &timestep.qdot_spfission,
+             &timestep.qdot_total,
+         }) {
+      MPI_Allreduce_safe(*power, MPI_SUM, MPI_COMM_WORLD);
+    }
+  } else {
+    // all cells have the same decay time, so the nuclide mass totals give the powers of all cells
+    add_analytic_powers(totmassnuclide_gridded, 1.);
   }
 
   if (my_rank == 0) {

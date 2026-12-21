@@ -171,7 +171,7 @@ constexpr bool POL_ON = false;
 
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT = true;
 
-constexpr bool SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME = false;
+constexpr bool USE_COMOVING_DENSITY_AND_PROPER_TIME = false;
 
 constexpr bool FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL = false;
 

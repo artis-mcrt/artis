@@ -71,8 +71,8 @@ $\tau_\mathrm{rnd}$. The distance $d$ is the path of the packet.
 
 - Options:
     - [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift) selects the full Doppler factor.
-    - [SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME](options.md#sobolev_optical_depth_use_proper_time) selects the proper
-      time in the Sobolev optical depth.
+    - [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) selects the comoving
+      densities and the proper time of the matter.
     - [PHIXS_CLASSIC_NO_INTERPOLATION](options.md#phixs_classic_no_interpolation) takes the photoionisation cross
       section from the table point at or below the frequency. Without it, the code interpolates between two table
       points.
@@ -660,11 +660,11 @@ matter. The composition of a cell changes only by the decays.
 - With [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift) false, the Doppler factor of
   the frequency is the first-order factor $1 - \mathbf{n} \cdot \mathbf{v} / c$. The `classic`, the `nltenebular`,
   and the `nltephotospheric` presets have this value.
-- With [SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME](options.md#sobolev_optical_depth_use_proper_time) false, which every
-  preset has, the Sobolev optical depth uses the time $t$ in the rest frame. The velocity gradient of a relativistic
-  homologous flow is $\gamma / t$ in the comoving frame, so this time is a factor $\gamma$ too large.
-- The densities use the volume in the rest frame, so they are a factor $\gamma$ above the comoving densities. No option
-  changes this. All opacities and rates use these densities.
+- With [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) false, which every
+  preset has, the densities use the volume in the rest frame, so they are a factor $\gamma$ above the comoving
+  densities. All opacities and rates use these densities. The decays, the adiabatic cooling, and the Sobolev optical
+  depth use the time $t$ in the rest frame, which is a factor $\gamma$ above the proper time of the matter. The Sobolev
+  optical depth of a line is then a factor $\gamma^2$ too large.
 - The {term}`estimators <estimator>` of the r-packets add $\varepsilon_\mathrm{cmf} \, ds$ for a path $ds$ in the
   rest frame (see [the radiation field model](#the-radiation-field-model)). The estimator of the gamma-ray deposition
   has one more Doppler factor. The two forms differ by a term of order v/c ([issue

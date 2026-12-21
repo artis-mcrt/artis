@@ -82,7 +82,7 @@ DEVICE_FUNC void calculate_macroatom_transitionrates(std::span<double> levelrate
   // Downward transitions within the current ionisation stage:
   // radiative/collisional deexcitation and internal downward jumps
   double sum_internal_down_same = 0.;
-  const double sobolev_time = t_mid * grid::get_sobolev_time_ratio(nonemptymgi);
+  const double sobolev_time = t_mid * grid::get_inverse_lorentz_factor(nonemptymgi);
   double sum_raddeexc = 0.;
   double sum_coldeexc = 0.;
   const auto alltrans_startdown = get_alltrans_startdown(uniquelevelindex);

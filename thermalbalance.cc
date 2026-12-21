@@ -85,7 +85,7 @@ auto get_heating_ion_coll_deexc(const int nonemptymgi, const int element, const 
   const bool use_two_level_macro_atom =
       COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS &&
       (get_nlevels_excited_nlte(element, ion) == 0 || elem_nlte_solve_fell_back_to_lte(nonemptymgi, element));
-  const double sobolev_time = globals::timesteps[globals::timestep].mid * grid::get_sobolev_time_ratio(nonemptymgi);
+  const double sobolev_time = globals::timesteps[globals::timestep].mid * grid::get_inverse_lorentz_factor(nonemptymgi);
   double C_deexc = 0.;
   const int nlevels = get_nlevels(element, ion);
   const auto ionuniquelevelindexstart = get_ionuniquelevelindexstart(element, ion);
@@ -256,7 +256,8 @@ auto T_e_eqn_heating_minus_cooling(const double T_e, int nonemptymgi, const doub
   const double volumetmin = grid::get_modelcell_assocvolume_tmin(modelgridindex);
   const double dV_on_dt = 3 * volumetmin / pow3(globals::tmin) * pow2(t_current);
   const double V = volumetmin * pow3(t_current / globals::tmin);
-  heatingcoolingrates.cooling_adiabatic = p * dV_on_dt / V;
+  // The proper time is t / gamma, so the rate per proper time is a factor gamma higher.
+  heatingcoolingrates.cooling_adiabatic = p * dV_on_dt / V / grid::get_inverse_lorentz_factor(nonemptymgi);
 
   // Backward Euler time term of the thermal energy density U = 3/2 k_B n_tot T_e (see
   // NLTE_TIME_DEPENDENT_FIRST_TIMESTEP): (U_new - U_old) / dt, with the old electron density from the stored

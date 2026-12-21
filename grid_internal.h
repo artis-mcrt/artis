@@ -64,7 +64,7 @@ struct ModelGridCellInput {
   // propagation cells.
   double initial_radial_pos_sum = 0.;
   // sum of the volume averaged r^2 per propagation cell, for the kinetic energy of the BARNES
-  // thermalisation scheme and for the Lorentz factor of the Sobolev optical depth. A double, because the sum runs over
+  // thermalisation scheme and for the Lorentz factor of the cell. A double, because the sum runs over
   // up to millions of propagation cells with radii of ~1e15 cm.
   double initial_radial_pos_squared_sum = 0.;
   float initelectronfrac = -1.;  // Ye: electrons (or protons) per nucleon. Negative until the input sets it
