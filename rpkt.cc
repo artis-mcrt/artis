@@ -1153,9 +1153,12 @@ void calculate_expansion_opacities(const int nonemptymgi) {
       const auto bin_kappa_cont = (calculate_chi_ffheating(nonemptymgi, nu_mid, false) + chi_bf_heating) / rho;
 
       const auto planck_val = radfield::planck(nu_mid, temperature);
-      // only the thermalised fraction of the line absorption is a true absorption
-      const auto kappa_planck =
-          ((RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() * bin_kappa_bb) + bin_kappa_cont) * planck_val;
+      // Only the thermalised fraction of the line absorption is a true absorption. bin_kappa_bb is for a path of c *
+      // t_mid in the rest frame, and the comoving opacity is for a path of c * sobolev_time.
+      const auto kappa_planck = ((RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() * bin_kappa_bb /
+                                  grid::get_inverse_lorentz_factor(nonemptymgi)) +
+                                 bin_kappa_cont) *
+                                planck_val;
 
       const auto delta_nu = nu_upper - nu_lower;
       kappa_planck_cumulative += kappa_planck * delta_nu;

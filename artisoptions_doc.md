@@ -535,7 +535,8 @@ constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT;
 //   810-814, doi:10.1086/175315). The detailed line estimators of DETAILED_LINE_ESTIMATORS_ON use the same time;
 // - the adiabatic cooling rate 3 p gamma / t, and the time interval of NLTE_TIME_DEPENDENT_FIRST_TIMESTEP;
 // - the decays and their energy release, which are slower by a factor gamma in the rest frame;
-// - the collisional energy loss of the non-thermal particles of PARTICLE_THERMALISATION_SCHEME.
+// - the collisional energy loss of the non-thermal particles of PARTICLE_THERMALISATION_SCHEME;
+// - the gamma-ray optical depth of the WOLLAEGER and the GUTTMAN schemes, which also gets the Doppler factor.
 // The densities of model.txt stay densities in the rest frame at the time of the model, so the masses do not change. The
 // decays start at the time of the model. The number densities in the estimator files are comoving densities, so their
 // product with the volume in the rest frame is a factor gamma too low. The analytic powers in deposition.out are the

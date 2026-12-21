@@ -1015,7 +1015,9 @@ With true, these quantities change:
 
 - the decays and their energy release, which are slower by a factor gamma in the rest frame;
 
-- the collisional energy loss of the non-thermal particles of [PARTICLE_THERMALISATION_SCHEME](#particle_thermalisation_scheme).
+- the collisional energy loss of the non-thermal particles of [PARTICLE_THERMALISATION_SCHEME](#particle_thermalisation_scheme);
+
+- the gamma-ray optical depth of the WOLLAEGER and the GUTTMAN schemes, which also gets the Doppler factor.
 
 The densities of model.txt stay densities in the rest frame at the time of the model, so the masses do not change. The decays start at the time of the model. The number densities in the estimator files are comoving densities, so their product with the volume in the rest frame is a factor gamma too low. The analytic powers in deposition.out are the comoving energy per time in the rest frame. The BARNES schemes use the time in the rest frame for both values. True needs [USE_RELATIVISTIC_DOPPLER_SHIFT](#use_relativistic_doppler_shift).
 
