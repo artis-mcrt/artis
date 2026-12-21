@@ -453,6 +453,24 @@ auto get_cell_r_inner(const int cellindex, const GridType prop_gridtype) -> doub
   return std::sqrt(radius_squared);
 }
 
+// The packets escape at the outer edge of the propagation grid, and each length axis of the grid ends at vmax. With
+// FORCE_SPHERICAL_ESCAPE_SURFACE, a packet escapes when it enters a cell whose nearest point to the centre is outside
+// vmax. The cell that it leaves has its nearest point inside vmax, so the packet is at vmax plus one cell diagonal or
+// less. artistools calculates the same speed for the range of the arrival times.
+auto get_escape_surface_speed_max() -> double {
+  const int num_length_axes = get_num_length_axes(get_propgridtype());
+  const double grid_corner_speed = std::sqrt(num_length_axes) * globals::vmax;
+  if (!FORCE_SPHERICAL_ESCAPE_SURFACE) {
+    return grid_corner_speed;
+  }
+  // the cells of a Cartesian grid and of a cylindrical grid have the same widths as cell 0
+  double cell_diagonal_squared = 0.;
+  for (int axis = 0; axis < num_length_axes; axis++) {
+    cell_diagonal_squared += pow2(get_cellcoordmax(0, axis) - get_cellcoordmin(0, axis));
+  }
+  return std::min(grid_corner_speed, globals::vmax + (std::sqrt(cell_diagonal_squared) / globals::tmin));
+}
+
 // radius of the midpoint of a propagation cell at time tmin. The midpoint has the middle value of each grid
 // coordinate: r for a spherical grid, (rcyl, z) for a cylindrical grid, and (x, y, z) for a Cartesian grid.
 auto get_cellradialposmid(const int cellindex) -> double {

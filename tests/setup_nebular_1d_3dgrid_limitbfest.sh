@@ -38,6 +38,8 @@ setoption SF_AUGER_CONTRIBUTION_ON 'false'
 
 setoption FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL 'true'
 
+setoption RATECOEFF_INTEGRALS_USE_SIMPSON_RULE 'true'
+
 setoption DETAILED_BF_ESTIMATORS_LEVEL_SELECTED '{ return level <= ION_NLEVELS_EXCITED_NLTE(element_z, ionstage); }'
 
 cd -

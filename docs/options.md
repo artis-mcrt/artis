@@ -44,6 +44,7 @@ description.
 | [SINGLE_LEVEL_TOP_ION](#single_level_top_ion) | Keep only one level, and no transition, for the highest ion stage of each element. | classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false` |
 | [PHIXS_CLASSIC_NO_INTERPOLATION](#phixs_classic_no_interpolation) | Take the photoionisation cross section from the table point at or below the frequency, as classic ARTIS did, instead of a linear interpolation. | classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false` |
 | [RATECOEFF_TABLESIZE](#ratecoeff_tablesize) | The number of temperature points of the rate coefficient tables, spaced in log T between [MINTEMP](#mintemp) and [MAXTEMP](#maxtemp). | classic `100`, kilonova_lte `200`, nltenebular `100`, nltephotospheric `100` |
+| [RATECOEFF_INTEGRALS_USE_SIMPSON_RULE](#ratecoeff_integrals_use_simpson_rule) | Select the quadrature of the rate coefficient integrals over the frequency range of a photoionisation cross-section table. | every preset: `false` |
 | [MINTEMP](#mintemp) | The limits [K] of T_e, T_J, the initial temperature, and the T_R of the whole spectrum. | classic `3500.`, kilonova_lte `500.`, nltenebular `1000.`, nltephotospheric `3500.` |
 | [MAXTEMP](#maxtemp) | The limits [K] of T_e, T_J, the initial temperature, and the T_R of the whole spectrum. | classic `140000.`, kilonova_lte `150000.`, nltenebular `30000.`, nltephotospheric `140000.` |
 | [RECOMBCALIBRATION_T_ELEC](#recombcalibration_t_elec) | The temperature [K] at which the code calibrates the total recombination rate of each ion to recombrates.txt, if that file exists. | every preset: `6000.` |
@@ -316,6 +317,36 @@ The number of temperature points of the rate coefficient tables, spaced in log T
 
 **Preset values:** classic `100`, kilonova_lte `200`, nltenebular `100`, nltephotospheric `100`
 
+### RATECOEFF_INTEGRALS_USE_SIMPSON_RULE
+
+`bool RATECOEFF_INTEGRALS_USE_SIMPSON_RULE`
+
+Select the quadrature of the rate coefficient integrals over the frequency range of a photoionisation cross-section table. The option applies to the integrals of these coefficients:
+
+- the spontaneous recombination coefficient;
+
+- the bound-free cooling coefficient;
+
+- the photoionisation coefficient;
+
+- the bound-free heating coefficient.
+
+The values of the option select these quadratures:
+
+- false: adaptive 61-point Gauss-Kronrod quadrature over the frequency range of the integral. The quadrature compares its error estimate with a tolerance on the scale of the frequency interval in Hz, so it never divides the interval. A table has NPHIXSPOINTS table points, usually more than 61, so the quadrature does not resolve the structure of the cross section. For the Fe I ground state of a test data set with 500 table points in each table, the spontaneous recombination coefficient is 9% too low at 10000 K.
+
+- true: the composite Simpson rule with a sample at each table point and at the middle of each table interval. The integral over a table interval from nu_a to nu_b is (nu_b - nu_a) / 6 * (f(nu_a) + 4 f(nu_mid) + f(nu_b)). Here f is the integrand, and nu_mid is the middle of the interval. The rule needs about 16 times more evaluations of the integrand for 500 table points.
+
+The frequency range of each integral starts at the threshold frequency nu_edge and ends at the last table point. For a phixsdata.txt file without phixsdata_v2.txt, it ends at 10 times nu_edge.
+
+The Simpson rule is accurate only when the Boltzmann factor of the integrand changes little in one table interval. Let x = h delta_nu / (k T), where delta_nu is the width of a table interval. For the Fe IV ground state of the same data set, x is 1.1 at 6000 K and 3.2 at 2000 K. At 6000 K, the spontaneous recombination coefficient of each continuum is within 0.05% of the sum of one Gauss-Kronrod quadrature for each table interval. At 2000 K, the spontaneous recombination coefficient of Fe IV is 2.7% too high, and its bound-free cooling coefficient is 6.9% too low. The Gauss-Kronrod quadrature of false has errors of 0.15% and 0.8% there.
+
+With [PHIXS_CLASSIC_NO_INTERPOLATION](#phixs_classic_no_interpolation), the cross section is a step function with a step at each table point. The error of the Simpson rule is then up to 33% for the same data set. The rounding of each sample position selects the value at a step, so the result can also change by some percent between compilers and CPUs.
+
+A GPU build uses the Simpson rule for both values. For false, it has 2 * NPHIXSPOINTS + 1 equally spaced samples, and most of them do not lie on a table point. Neither quadrature has a break point at an edge of a radiation field bin, so the integrals with the binned radiation field keep an error from the steps of the field.
+
+**Every preset:** `false`
+
 ### MINTEMP
 
 `double MINTEMP`
@@ -474,7 +505,7 @@ nltephotospheric
 
 `int NLTE_TE_NNE_MAXITER`
 
-The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. The first pass is iteration 0, so a cell makes at most NLTE_TE_NNE_MAXITER + 1 passes. With NT_SPENCERFANO and [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops), a cell makes one more pass when an element falls back to LTE in the last pass. That pass removes the element from the excitation list of the Spencer-Fano solution. The cell makes at most one extra pass for each element.
+The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. The first pass is iteration 0, so a cell makes at most NLTE_TE_NNE_MAXITER + 1 passes. With NT_SPENCERFANO and [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops), a cell makes one more pass when an element falls back to LTE or leaves the LTE fallback in the last pass. That pass makes the excitation list of the Spencer-Fano solution again, because the list holds no transition of an element in the LTE fallback. The number of extra passes cannot exceed the number of elements.
 
 **Every preset:** `30`
 
@@ -498,7 +529,7 @@ The accelerator forgets its history when an element falls back to LTE or changes
 
 - a step away from the map output that is larger than twice the residual.
 
-The convergence test comes before the injection, so a converged cell keeps the output of a plain pass. A cell that reaches [NLTE_TE_NNE_MAXITER](#nlte_te_nne_maxiter) also ends with a plain pass.
+The convergence test comes before the injection, so a converged cell keeps the output of a plain pass. A cell that reaches [NLTE_TE_NNE_MAXITER](#nlte_te_nne_maxiter) also ends with a plain pass. A pass with a new non-thermal solution (see [SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF](#sf_re_solve_within_timestep_min_nneperion_fracdiff)) makes no injection. If nne per ion differs by more than [NLTE_TE_NNE_RELTOL](#nlte_te_nne_reltol) from that of the previous non-thermal solution of the timestep, the loop does not stop before the NLTE solutions of that pass. These NLTE solutions are the first with the new non-thermal solution. If the test before them passed, the loop tests the convergence again after them, as it does without the acceleration.
 
 **Preset values:** classic `false`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `false`
 
@@ -508,7 +539,7 @@ The convergence test comes before the injection, so a converged cell keeps the o
 
 The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. Without the acceleration, the loop stops when the change of each value between two passes is at or below the tolerance. With the acceleration, the loop also needs an estimate of the remaining error at or below the tolerance.
 
-The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.95]. The first sample after a reset uses rho = 0.5. T_e and nne each get an estimate, and the larger one counts. A pass with a changed map skips the estimate. With the charge transfer reactions or the acceleration, the same value is the tolerance of the ion population test.
+The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.95]. The first sample after a reset uses rho = 0.5. T_e and nne each get an estimate, and the larger one counts. A pass with a changed map skips the estimate. With the charge transfer reactions or the acceleration, the same value is the tolerance of the ion population test. With the acceleration, it is also the limit for the difference of nne per ion between two non-thermal solutions (see [NLTE_TE_NNE_USE_ANDERSON_ACCEL](#nlte_te_nne_use_anderson_accel)).
 
 **Preset values:** classic `0.04`, kilonova_lte `0.01`, nltenebular `0.04`, nltephotospheric `0.04`
 
@@ -787,7 +818,7 @@ For example, with num_lte_timesteps = 2, timestep 2 has the approximation and ti
 
 `double SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF`
 
-From timestep num_lte_timesteps + 1, the code solves the Spencer-Fano equation at the first NLTE iteration of each timestep. Before that timestep, the code uses the work function approximation. A later iteration of the same timestep keeps that solution, unless nne per ion (nne divided by the total ion density) changed by this fraction or more, e.g. 0.5 for 50 percent. A value of 0 gives a new solution at each iteration. This value has an effect only with NT_SPENCERFANO.
+From timestep num_lte_timesteps + 1, the code solves the Spencer-Fano equation at the first NLTE iteration of each timestep. Before that timestep, the code uses the work function approximation. A later iteration of the same timestep keeps that solution, unless nne per ion (nne divided by the total ion density) changed by this fraction or more, e.g. 0.5 for 50 percent. A value of 0 gives a new solution at each iteration. With [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops), an iteration also makes a new solution after an element falls back to LTE or leaves the LTE fallback. This value has an effect only with NT_SPENCERFANO.
 
 **Every preset:** `0.05`
 

@@ -18,7 +18,7 @@ export UV_TOOL_BIN_DIR="$LUSTRE_HOME/.local/bin"
 export PATH="$PIXI_BIN_DIR:$UV_INSTALL_DIR:$UV_TOOL_BIN_DIR:$PATH"
 
 if [ ! -x "$PIXI_BIN_DIR/pixi" ]; then
-    curl -fsSL https://pixi.sh/install.sh | bash
+    curl -fsSL https://pixi.sh/install.sh | PIXI_NO_PATH_UPDATE=1 bash
 fi
 
 if [ ! -x "$PIXI_HOME/envs/gxx/bin/g++" ]; then

@@ -140,10 +140,12 @@ A new simulation [removes the previous output and restart files](outputfiles.md#
 
 ### artistools draws fewer times than the run holds
 
-The light of the far side of the ejecta reaches the observer later than the light of the near side. artistools
-therefore accepts only the observer times that have light from the whole model. The fastest ejecta set that range, so
-it is shorter than the time range of the run. The row `arrival times` of `artistools check` gives it, and
-`--plotinvalidpart` draws the other times.
+Read the row `arrival times` of `artistools check`. The [range of arrival times](planning.md#the-time-range)
+depends on the propagation grid and the time of the last complete timestep.
+
+`plotlightcurves` selects points by the midpoint of each timestep. For a spectrum, `plotspectra` checks both
+edges of the timestep. Thus a time on the light curve can give an error in `plotspectra`.
+The option `--plotinvalidpart` also shows times outside the range. These results can lack light from part of the ejecta.
 
 ## The log
 
@@ -172,9 +174,15 @@ and to the standard error, which a Slurm job puts into its output file. The mess
 An error in the command line of `sn3d` or `exspec` is different. Rank 0 writes `[error] <message>` and the usage to
 the standard error, and the program stops before it reads a file.
 
-`artistools logsummary <model folder>` counts each kind of warning in the logs of rank 0, with the first and the last
-timestep of each kind. The line of each timestep in the log of rank 0 gives the number of warnings in the logs of all
-ranks since the start of the job. The end of the log gives the total.
+The progress line of rank 0 gives the number of warnings from all ranks since the start of the job.
+The end of the log gives the total for that job.
+To find the first and last timestep of each kind of warning across all jobs, read the logs of all ranks.
+
+```sh
+artistools logsummary --ranks all <model folder>
+```
+
+Use `--ranks 0` to compare the counts with the row `log messages` of `artistools check`.
 
 ### Warnings that most runs give
 
@@ -188,7 +196,7 @@ The run continues after each of these warnings:
 | `timestep ... cell ...: Some bin T_R values were clamped.` | The fit of some bins gave a temperature at the lower or the upper limit of the bins. |
 | `cell ... ts ...: pop inversion greater than factor ...` | A level has a population inversion relative to the ground level of its ion that is above [STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING](options.md#strict_population_checking_inversion_factor_printout_warning). The end of the message says whether the solver keeps the solution. |
 | `cell ... timestep ...: B_planck(T_e=...) peak at ... is outside the radiation field frequency range` | The Planck function of the electron temperature has its peak outside the range from [NU_MIN_R](options.md#nu_min_r) to [NU_MAX_R](options.md#nu_max_r). |
-| `calculate_ionfractions: ... non-finite ionfract set to zero` | An ion fraction of the ionisation balance was not finite, and the code uses zero for that ion. |
+| `calculate_ionfractions: ... the calculation of the ion fractions overflows` | An intermediate value in the product of the population ratios of an element was not finite. The code then calculates the ion fractions of that element from the logarithms of the ratios. The message reports one evaluation of the ion balance, which can be at a trial nne or at a trial T_e of a solver. |
 | `NLTE (Spencer-Fano/Te/pops) solver mgi ... failed to converge` | The iteration of T_e and the NLTE populations of a cell stopped at the limit [NLTE_TE_NNE_MAXITER](options.md#nlte_te_nne_maxiter) before it converged. When [NT_SCHEME](options.md#nt_scheme) is NT_SPENCERFANO, the iteration also includes the non-thermal solution. The code keeps the solution of the last iteration. |
 ### Warnings of the temperature limits
 

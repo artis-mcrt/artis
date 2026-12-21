@@ -87,6 +87,42 @@ constexpr bool PHIXS_CLASSIC_NO_INTERPOLATION;
 // The number of temperature points of the rate coefficient tables, spaced in log T between MINTEMP and MAXTEMP.
 constexpr int RATECOEFF_TABLESIZE;
 
+// Select the quadrature of the rate coefficient integrals over the frequency range of a photoionisation
+// cross-section table. The option applies to the integrals of these coefficients:
+// - the spontaneous recombination coefficient;
+// - the bound-free cooling coefficient;
+// - the photoionisation coefficient;
+// - the bound-free heating coefficient.
+// The values of the option select these quadratures:
+// - false: adaptive 61-point Gauss-Kronrod quadrature over the frequency range of the integral. The quadrature
+//   compares its error estimate with a tolerance on the scale of the frequency interval in Hz, so it never divides
+//   the interval. A table has NPHIXSPOINTS table points, usually more than 61, so the quadrature does not resolve
+//   the structure of the cross section. For the Fe I ground state of a test data set with 500 table points in each
+//   table, the spontaneous recombination coefficient is 9% too low at 10000 K.
+// - true: the composite Simpson rule with a sample at each table point and at the middle of each table interval.
+//   The integral over a table interval from nu_a to nu_b is (nu_b - nu_a) / 6 * (f(nu_a) + 4 f(nu_mid) + f(nu_b)).
+//   Here f is the integrand, and nu_mid is the middle of the interval. The rule needs about 16 times more
+//   evaluations of the integrand for 500 table points.
+//
+// The frequency range of each integral starts at the threshold frequency nu_edge and ends at the last table point.
+// For a phixsdata.txt file without phixsdata_v2.txt, it ends at 10 times nu_edge.
+//
+// The Simpson rule is accurate only when the Boltzmann factor of the integrand changes little in one table
+// interval. Let x = h delta_nu / (k T), where delta_nu is the width of a table interval. For the Fe IV ground
+// state of the same data set, x is 1.1 at 6000 K and 3.2 at 2000 K. At 6000 K, the spontaneous recombination
+// coefficient of each continuum is within 0.05% of the sum of one Gauss-Kronrod quadrature for each table
+// interval. At 2000 K, the spontaneous recombination coefficient of Fe IV is 2.7% too high, and its bound-free
+// cooling coefficient is 6.9% too low. The Gauss-Kronrod quadrature of false has errors of 0.15% and 0.8% there.
+//
+// With PHIXS_CLASSIC_NO_INTERPOLATION, the cross section is a step function with a step at each table point. The
+// error of the Simpson rule is then up to 33% for the same data set. The rounding of each sample position selects
+// the value at a step, so the result can also change by some percent between compilers and CPUs.
+//
+// A GPU build uses the Simpson rule for both values. For false, it has 2 * NPHIXSPOINTS + 1 equally spaced samples,
+// and most of them do not lie on a table point. Neither quadrature has a break point at an edge of a radiation
+// field bin, so the integrals with the binned radiation field keep an error from the steps of the field.
+constexpr bool RATECOEFF_INTEGRALS_USE_SIMPSON_RULE;
+
 // The limits [K] of T_e, T_J, the initial temperature, and the T_R of the whole spectrum. The code clamps them
 // into this range. The rate coefficient tables cover this range, and the accelerator rejects a step outside it.
 // The bins of the radiation field have their own T_R limits in radfield.cc.
@@ -126,8 +162,9 @@ constexpr bool FORCE_SAHA_ION_BALANCE(int element_z);
 
 // The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. The first pass is iteration 0, so a
 // cell makes at most NLTE_TE_NNE_MAXITER + 1 passes. With NT_SPENCERFANO and COLLISIONAL_HEATING_FROM_LEVELPOPS, a
-// cell makes one more pass when an element falls back to LTE in the last pass. That pass removes the element from the
-// excitation list of the Spencer-Fano solution. The cell makes at most one extra pass for each element.
+// cell makes one more pass when an element falls back to LTE or leaves the LTE fallback in the last pass. That pass
+// makes the excitation list of the Spencer-Fano solution again, because the list holds no transition of an element in
+// the LTE fallback. The number of extra passes cannot exceed the number of elements.
 constexpr int NLTE_TE_NNE_MAXITER;
 
 // Anderson acceleration (Anderson 1965, Journal of the ACM, 12, 547-560, doi:10.1145/321296.321305) of the
@@ -150,7 +187,11 @@ constexpr int NLTE_TE_NNE_MAXITER;
 // - a step with an ion population below MINPOP or above the population of its element;
 // - a step away from the map output that is larger than twice the residual.
 // The convergence test comes before the injection, so a converged cell keeps the output of a plain pass. A cell
-// that reaches NLTE_TE_NNE_MAXITER also ends with a plain pass.
+// that reaches NLTE_TE_NNE_MAXITER also ends with a plain pass. A pass with a new non-thermal solution (see
+// SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF) makes no injection. If nne per ion differs by more than
+// NLTE_TE_NNE_RELTOL from that of the previous non-thermal solution of the timestep, the loop does not stop before
+// the NLTE solutions of that pass. These NLTE solutions are the first with the new non-thermal solution. If the
+// test before them passed, the loop tests the convergence again after them, as it does without the acceleration.
 constexpr bool NLTE_TE_NNE_USE_ANDERSON_ACCEL;
 
 // The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. Without the acceleration, the
@@ -160,7 +201,9 @@ constexpr bool NLTE_TE_NNE_USE_ANDERSON_ACCEL;
 // The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value,
 // limited to [0.5, 0.95]. The first sample after a reset uses rho = 0.5. T_e and nne each get an estimate, and
 // the larger one counts. A pass with a changed map skips the estimate. With the charge transfer reactions or
-// the acceleration, the same value is the tolerance of the ion population test.
+// the acceleration, the same value is the tolerance of the ion population test. With the acceleration, it is also
+// the limit for the difference of nne per ion between two non-thermal solutions (see
+// NLTE_TE_NNE_USE_ANDERSON_ACCEL).
 constexpr double NLTE_TE_NNE_RELTOL;
 
 // Solve the NLTE rate matrix with the Grassmann-Taksar-Heyman (GTH) state elimination (Grassmann, Taksar & Heyman 1985,
@@ -382,7 +425,8 @@ constexpr NonThermalScheme NT_SCHEME;
 // timestep. Before that timestep, the code uses the work function approximation.
 // A later iteration of the same timestep keeps that solution, unless nne per ion (nne divided by the total ion
 // density) changed by this fraction or more, e.g. 0.5 for 50 percent. A value of 0 gives a new solution at each
-// iteration.
+// iteration. With COLLISIONAL_HEATING_FROM_LEVELPOPS, an iteration also makes a new solution after an element falls
+// back to LTE or leaves the LTE fallback.
 // This value has an effect only with NT_SPENCERFANO.
 constexpr double SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF;
 

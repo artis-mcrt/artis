@@ -60,9 +60,10 @@ tool makes the CI job of that tool fail:
   `mpicxx` calls clang++ 23, and clang-tidy 23 checks the sources with the `nltenebular` preset and the libc++ headers
   of LLVM 23. `make check` runs clang-tidy over all sources with the tools, the libraries, and the preset of your
   computer. Its diagnostics can therefore be different from the diagnostics of CI.
-- cppcheck checks all sources except `third_party/`. `.github/workflows/ci-checks.yml` holds its command and the
-  message types that it ignores. To ignore one message, put the comment `// cppcheck-suppress <id>` on the line above
-  the code. This works because the command has the option `--inline-suppr`.
+- cppcheck checks all sources except `third_party/`. `.github/workflows/ci-checks.yml` holds its two commands and the
+  message types that they ignore. The second command checks the code of `TESTMODE=ON` and `REPRODUCIBLE=ON`. To ignore
+  one message, put the comment `// cppcheck-suppress <id>` on the line above the code. This works because the commands
+  have the option `--inline-suppr`. A comment that matches no message is an error.
 
 Make the compilation database with a build or with `make TESTMODE=ON compile_commands.json`. Do not use `compiledb`.
 That tool removes `mpicxx` from each command, so each diagnostic of clang-tidy is then false.
@@ -107,7 +108,10 @@ the option in `artisoptions_doc.md`, not the generated text.
 
 A new option must go into every `artisoptions_*.h` preset and into `artisoptions_doc.md`, under the same heading and at
 the same position in each file. CI finds the presets with a glob, so a missing preset stops the build.
-`scripts/make_options_docs.py` stops when a preset holds an option that `artisoptions_doc.md` does not describe.
+`scripts/make_options_docs.py` stops when a preset declares an option that `artisoptions_doc.md` does not describe. It
+also stops when the type or the parameter list of an option differs between a preset and `artisoptions_doc.md`. Each
+line of a preset that starts at the left margin and holds `constexpr` must declare an option in the form of
+`artisoptions_doc.md`. A helper constant with a lower-case name thus also stops the script.
 
 When you rename or remove an option, or change its type or its form, search the repository for its name:
 

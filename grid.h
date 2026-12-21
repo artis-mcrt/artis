@@ -9,7 +9,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <tuple>
+#include <vector>
 
 #include "artisoptions.h"
 #include "constants.h"
@@ -299,6 +301,8 @@ void set_element_meanweight(std::ptrdiff_t nonemptymgi, int element, float meanw
 // returns -1 for a propagation cell containing no matter, so check before indexing a per-cell array
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_propcell_nonemptymgi(int cellindex) -> int;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_cellindex_from_pos(const Vec3d& pos, double time) -> int;
+// The largest speed [cm/s] of a point of the surface where the packets escape
+[[nodiscard]] auto get_escape_surface_speed_max() -> double;
 void read_ejecta_model();
 // Set up a 2D spherical or a 3D spherical propagation grid from the cell edges of the radial velocity [cm/s], of
 // cos(theta) of the polar angle from -1 to 1, and of the azimuthal angle [rad], with no model.txt. globals::tmin must
@@ -356,6 +360,11 @@ inline void change_cell_or_escape(Packet& pkt, const int next_cellindex, const b
 // differ from mtot_input, the analytic mass of the input model.
 inline double ejecta_kinetic_energy{0.};
 inline double ejecta_mass{0.};
+
+// The sentences of read_elem_abundances() about the elements of the input model that have no ion in
+// compositiondata.txt. Only the first rank of each node holds them. The input check writes them to the standard
+// output.
+inline std::vector<std::string> sentences_on_elements_without_atomic_data;
 
 }  // namespace grid
 

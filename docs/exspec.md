@@ -9,8 +9,18 @@ post-processing.
 curves. `sn3d` uses the packet values in memory and rounds them when it writes the packet files. `exspec` reads
 the rounded values from all {term}`ranks <rank>`, so its spectra and light curves can differ from those of `sn3d`.
 
-`exspec` writes all timesteps of the model. It reads the files in `packets/`, which `sn3d` writes at the last
-requested {term}`timestep`. If the simulation stops earlier, `exspec` stops because it cannot find the packet files.
+`exspec` reads the files in `packets/` and writes all timesteps of the model.
+`sn3d` writes these packet files only at the last requested {term}`timestep`.
+
+:::{warning}
+Check the [last lines of the log](running.md#a-simulation-in-several-jobs) before you run `exspec`.
+If the latest job reports `RESTART_NEEDED`, resume `sn3d` first.
+
+For example, suppose that a job completes 9 of 20 timesteps. You then increase `timestep_finish` to 20.
+If the next job stops for wall time after timestep 18, `packets/` still holds the files from timestep 8.
+`exspec` can replace the spectra of 19 complete timesteps with spectra from those older packets.
+If a packet file is absent, `exspec` stops.
+:::
 
 To change the frequency bins for the saved packets, rebuild `exspec` with the new frequency limits.
 Run `exspec` to write the spectra again. [NU_MIN_R](options.md#nu_min_r) and [NU_MAX_R](options.md#nu_max_r)
@@ -71,6 +81,7 @@ argument stops `exspec` before it reads a file.
 
 For a 2D or a 3D input model, `sn3d` and `exspec` write the files of each direction bin in `speclc_angle_res/`.
 You can read a single bin directly. Run the merge script in the model folder to prepare the files for artistools.
+The script needs Python 3.11 or later.
 
 ```sh
 python3 artis/scripts/mergeangleres.py
