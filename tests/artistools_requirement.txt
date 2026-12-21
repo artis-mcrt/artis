@@ -5,4 +5,4 @@
 # - artistools@latest
 # - artistools@<version>
 # - artistools==<version>
-artistools@latest
+git+https://github.com/artis-mcrt/artistools@claude/read-input-toml
