@@ -255,12 +255,14 @@ See [which files a new simulation removes](outputfiles.md#a-new-simulation-remov
 
 ## What the job scripts do
 
-The job scripts resubmit themselves until the simulation is finished. They then queue a post-processing job
+The job scripts resubmit themselves until the simulation finishes. They then queue a post-processing job
 (`scripts/exspec-zip-*.sh`) that merges and compresses the output files. A job that stops at a `timestep_finish` before
-the last timestep of the model queues no job. A job that ends with a crash also queues no job. `sn3d` writes the spectra and light curves
-itself, so this job runs `exspec` only if `emission.out` is absent. The post-processing job also converts the packets
-and the {term}`estimator` files to parquet format with [artistools](https://github.com/artis-mcrt/artistools), which it
-installs automatically with uv.
+the last timestep of the model queues no job. A job that ends with a crash also queues no job.
+
+The post-processing job runs `exspec` only if both `emission.out` and `emission.out.zst` are absent.
+The job also installs [artistools](https://github.com/artis-mcrt/artistools) with uv.
+It runs `artistools cache make .` to make Parquet caches of the packets, the {term}`estimators <estimator>`,
+and other files.
 
 ## Port the job scripts to a new cluster
 
