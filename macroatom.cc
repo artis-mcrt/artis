@@ -82,6 +82,7 @@ DEVICE_FUNC void calculate_macroatom_transitionrates(std::span<double> levelrate
   // Downward transitions within the current ionisation stage:
   // radiative/collisional deexcitation and internal downward jumps
   double sum_internal_down_same = 0.;
+  const double sobolev_time = t_mid * grid::get_sobolev_time_ratio(nonemptymgi);
   double sum_raddeexc = 0.;
   double sum_coldeexc = 0.;
   const auto alltrans_startdown = get_alltrans_startdown(uniquelevelindex);
@@ -98,8 +99,9 @@ DEVICE_FUNC void calculate_macroatom_transitionrates(std::span<double> levelrate
     const double epsilon_trans = epsilon_current - epsilon_target;
     const auto lower_statweight = stat_weight(lower_uniquelevelindex);
 
-    const double R = rad_deexcitation_ratecoeff(epsilon_trans, A_ul, statweight, lower_statweight, nnlevel,
-                                                get_cellcache_levelpop(nonemptymgi, lower_uniquelevelindex), t_mid);
+    const double R =
+        rad_deexcitation_ratecoeff(epsilon_trans, A_ul, statweight, lower_statweight, nnlevel,
+                                   get_cellcache_levelpop(nonemptymgi, lower_uniquelevelindex), sobolev_time);
     const double C =
         col_deexcitation_ratecoeff(T_e, clumpednne, epsilon_trans, statweight, lower_statweight, alltransindex);
 
@@ -129,7 +131,7 @@ DEVICE_FUNC void calculate_macroatom_transitionrates(std::span<double> levelrate
 
     const double R = rad_excitation_ratecoeff(
         nonemptymgi, upper_statweight, alltrans.einstein_A[alltransindex], epsilon_trans, nnlevel,
-        get_cellcache_levelpop(nonemptymgi, upper_uniquelevelindex), statweight, alltransindex, t_mid);
+        get_cellcache_levelpop(nonemptymgi, upper_uniquelevelindex), statweight, alltransindex, sobolev_time);
     const double C =
         col_excitation_ratecoeff(T_e, clumpednne, epsilon_trans, upper_statweight, statweight, alltransindex);
     const double NT = nonthermal::nt_excitation_ratecoeff(nonemptymgi, level, upper, alltransindex);
@@ -611,12 +613,12 @@ void macroatom_write_timestep_text() { macroatom_file.write_timestep_text(); }
                                                           const double einstein_A, const double epsilon_trans,
                                                           const double nnlevel_lower, const double nnlevel_upper,
                                                           const double statweight_lower, const int alltransindex,
-                                                          const double t_current) -> double {
+                                                          const double sobolev_time) -> double {
   const double nu_trans = epsilon_trans / H;
   const double B_ul = CLIGHTSQUAREDOVERTWOH / pow3(nu_trans) * einstein_A;
   const double B_lu = upper_statweight / statweight_lower * B_ul;
 
-  const double tau_sobolev = ((B_lu * nnlevel_lower) - (B_ul * nnlevel_upper)) * HCLIGHTOVERFOURPI * t_current;
+  const double tau_sobolev = ((B_lu * nnlevel_lower) - (B_ul * nnlevel_upper)) * HCLIGHTOVERFOURPI * sobolev_time;
 
   if (tau_sobolev > 1e-100) {
     const double beta = 1.0 / tau_sobolev * (-std::expm1(-tau_sobolev));

@@ -126,6 +126,7 @@ description.
 | [DIPOLE](#dipole) | Sample the electron scattering direction of a real packet from the dipole phase function of Thomson scattering, 1 + cos^2(theta) for unpolarised light. | classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false` |
 | [POL_ON](#pol_on) | Track the Stokes parameters and write specpol.out, emissionpol.out, and absorptionpol.out. | classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false` |
 | [USE_RELATIVISTIC_DOPPLER_SHIFT](#use_relativistic_doppler_shift) | Use the full relativistic Doppler factor instead of the first-order 1 - n.v/c. | classic `false`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `false` |
+| [SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME](#sobolev_optical_depth_use_proper_time) | Select the time in the Sobolev optical depth of a line, tau = (B_lu n_l - B_ul n_u) (h c / 4 pi) t_sobolev. | every preset: `false` |
 | [FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL](#freebound_nu_analytic_emissivity_integral) | Select how sn3d samples the frequency of a free-bound photon. | every preset: `false` |
 | [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability) | Replace the macroatom with a thermalisation probability P for each bound-bound absorption, and a scattering with probability 1 - P. | every preset: no value |
 | [RPKT_GREY_TYPE](#rpkt_grey_type) | The grey opacity of a thick cell. | classic `RpktGreyType::FEGROUP_APPROX`, kilonova_lte `RpktGreyType::TANAKA2020_ELECTRONFRAC`, nltenebular `RpktGreyType::FEGROUP_APPROX`, nltephotospheric `RpktGreyType::FEGROUP_APPROX` |
@@ -993,6 +994,20 @@ Track the Stokes parameters and write specpol.out, emissionpol.out, and absorpti
 Use the full relativistic Doppler factor instead of the first-order 1 - n.v/c. The line resonance distance and the walk over the binned opacities then use a linear interpolation of the frequency along the path. The aberration of a direction and the solid-angle factor of a virtual packet are exact for both values.
 
 **Preset values:** classic `false`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `false`
+
+### SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME
+
+`bool SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME`
+
+Select the time in the Sobolev optical depth of a line, tau = (B_lu n_l - B_ul n_u) (h c / 4 pi) t_sobolev:
+
+- false: t_sobolev is the time t since the explosion in the rest frame.
+
+- true: t_sobolev is the proper time t / gamma of the matter. The comoving velocity gradient of a relativistic homologous flow is gamma / t in each direction (Jeffery 1995, ApJ, 440, 810, doi:10.1086/175315). gamma is 1 / sqrt(1 - \<v^2> / c^2), and \<v^2> is the volume average of v^2 in the model cell.
+
+The option changes each use of tau: the lines and the binned opacities of the real and the virtual packets, the radiative rates of the macroatom, the NLTE solver, and the non-thermal solver, and the two-level line heating of [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops). The detailed line estimators of [DETAILED_LINE_ESTIMATORS_ON](#detailed_line_estimators_on) use the same time. The number densities do not change: they use the volume in the rest frame, so they are a factor gamma above the comoving densities. True needs [USE_RELATIVISTIC_DOPPLER_SHIFT](#use_relativistic_doppler_shift).
+
+**Every preset:** `false`
 
 ### FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL
 

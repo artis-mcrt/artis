@@ -523,6 +523,18 @@ constexpr bool POL_ON;
 // aberration of a direction and the solid-angle factor of a virtual packet are exact for both values.
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT;
 
+// Select the time in the Sobolev optical depth of a line, tau = (B_lu n_l - B_ul n_u) (h c / 4 pi) t_sobolev:
+// - false: t_sobolev is the time t since the explosion in the rest frame.
+// - true: t_sobolev is the proper time t / gamma of the matter. The comoving velocity gradient of a relativistic
+//   homologous flow is gamma / t in each direction (Jeffery 1995, ApJ, 440, 810, doi:10.1086/175315). gamma is
+//   1 / sqrt(1 - <v^2> / c^2), and <v^2> is the volume average of v^2 in the model cell.
+// The option changes each use of tau: the lines and the binned opacities of the real and the virtual packets, the
+// radiative rates of the macroatom, the NLTE solver, and the non-thermal solver, and the two-level line heating of
+// COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS. The detailed line estimators of
+// DETAILED_LINE_ESTIMATORS_ON use the same time. The number densities do not change: they use the volume in the rest
+// frame, so they are a factor gamma above the comoving densities. True needs USE_RELATIVISTIC_DOPPLER_SHIFT.
+constexpr bool SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME;
+
 // Select how sn3d samples the frequency of a free-bound photon. The distribution is the energy-weighted
 // emissivity sigma_bf(nu) nu^3 exp(-h (nu - nu_edge) / (k T_e)) on the range of the photoionisation cross-section
 // table.

@@ -28,10 +28,11 @@ DEVICE_FUNC void calculate_cellcache_macroatom_transitionrates(int nonemptymgi, 
 // ratecoeff.cc gives 1, so that the factor cancels out of the coefficient that it calculates.
 
 // Radiative excitation rate coefficient. Multiply it by the population of the lower level to get a rate [s^-1].
+// sobolev_time is the time t times grid::get_sobolev_time_ratio().
 [[gnu::pure]] [[nodiscard]] auto rad_excitation_ratecoeff(int nonemptymgi, double upper_statweight, double einstein_A,
                                                           double epsilon_trans, double nnlevel_lower,
                                                           double nnlevel_upper, double statweight_lower,
-                                                          int alltransindex, double t_current) -> double;
+                                                          int alltransindex, double sobolev_time) -> double;
 
 // Radiative recombination rate from the upper-ion level given by the lower level's phixstargetindex-th
 // photoionisation target. Multiply by the upper-level population to obtain a rate per second.
@@ -61,16 +62,17 @@ DEVICE_FUNC void calculate_cellcache_macroatom_transitionrates(int nonemptymgi, 
                                                           int alltransindex) -> double;
 
 // Sobolev-escape radiative deexcitation rate; multiply by the upper-level population to obtain a rate per second.
+// sobolev_time is the time t times grid::get_sobolev_time_ratio().
 // Kromer & Sim (2009), MNRAS, 398, 1809-1826, doi:10.1111/j.1365-2966.2009.15256.x, Section 3.5.2.
 [[gnu::const]] [[nodiscard]] constexpr auto rad_deexcitation_ratecoeff(
     const double epsilon_trans, const float A_ul, const double upperstatweight, const double lowerstatweight,
-    const double nnlevelupper, const double nnlevellower, const double t_current) -> double {
+    const double nnlevelupper, const double nnlevellower, const double sobolev_time) -> double {
   const double nu_trans = epsilon_trans / H;
 
   const double B_ul = CLIGHTSQUAREDOVERTWOH / pow3(nu_trans) * A_ul;
   const double B_lu = upperstatweight / lowerstatweight * B_ul;
 
-  const double tau_sobolev = ((B_lu * nnlevellower) - (B_ul * nnlevelupper)) * HCLIGHTOVERFOURPI * t_current;
+  const double tau_sobolev = ((B_lu * nnlevellower) - (B_ul * nnlevelupper)) * HCLIGHTOVERFOURPI * sobolev_time;
 
   if (tau_sobolev > 1e-100) {
     const double beta = 1.0 / tau_sobolev * (-std::expm1(-tau_sobolev));

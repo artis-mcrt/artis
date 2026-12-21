@@ -521,6 +521,7 @@ void get_element_superlevelpartfuncs(const int nonemptymgi, const int element,
 void nltepop_matrix_add_boundbound(const int nonemptymgi, const int element, const int ion, const double t_mid,
                                    const std::span<const double> s_renorm, RateMatrices& rate_matrices,
                                    const int first_ion_used) {
+  const double sobolev_time = t_mid * grid::get_sobolev_time_ratio(nonemptymgi);
   const auto T_e = grid::Te_allcells[nonemptymgi];
   const auto clumpednne = grid::get_clumpfactor(nonemptymgi) * grid::get_nne(nonemptymgi);
   const int nlevels = get_nlevels(element, ion);
@@ -568,7 +569,7 @@ void nltepop_matrix_add_boundbound(const int nonemptymgi, const int element, con
 
       const double epsilon_trans = epsilon_level - epsilon(lower_uniquelevelindex);
       const double R = rad_deexcitation_ratecoeff(epsilon_trans, globals::alltrans.einstein_A[alltransindex],
-                                                  statweight, lower_statweight, nnlevel, nnlevel_lower, t_mid) *
+                                                  statweight, lower_statweight, nnlevel, nnlevel_lower, sobolev_time) *
                        s_renorm[level];
       const double C =
           col_deexcitation_ratecoeff(T_e, clumpednne, epsilon_trans, statweight, lower_statweight, alltransindex) *
@@ -603,7 +604,7 @@ void nltepop_matrix_add_boundbound(const int nonemptymgi, const int element, con
 
       const double R =
           rad_excitation_ratecoeff(nonemptymgi, upper_statweight, globals::alltrans.einstein_A[alltransindex],
-                                   epsilon_trans, nnlevel, nnlevel_upper, statweight, alltransindex, t_mid) *
+                                   epsilon_trans, nnlevel, nnlevel_upper, statweight, alltransindex, sobolev_time) *
           s_renorm[level];
 
       const double C =

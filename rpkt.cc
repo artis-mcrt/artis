@@ -111,6 +111,7 @@ auto get_possible_event(const int nonemptymgi, const Packet& pkt, const Continuu
   const auto& cacheslot = get_cellcache(nonemptymgi);
   assert_testmodeonly(cacheslot.nonemptymgi == nonemptymgi);
   const auto levelpops = std::span<const double>{cacheslot.alllevels_pops};
+  const double sobolev_time_ratio = grid::get_sobolev_time_ratio(nonemptymgi);
   auto next_trans = pkt.next_trans;
   double tau_lines = 0.;  // the sum of the Sobolev optical depths of the passed lines
   double dist = 0.;  // the distance to the last passed line
@@ -147,16 +148,17 @@ auto get_possible_event(const int nonemptymgi, const Packet& pkt, const Continuu
 
     // the time of the resonance
     const double t_line = pkt.prop_time + (dist_line / CLIGHT_PROP);
+    const double sobolev_time = t_line * sobolev_time_ratio;
     const int uniquelevelindex_upper = linelist.uniquelevelindex_upper[lineindex];
     const double n_l = levelpops[linelist.uniquelevelindex_lower[lineindex]];
     const double n_u = levelpops[uniquelevelindex_upper];
     // the Sobolev optical depth. A population inversion gives zero.
     const double tau_line = std::max(
-        ((linelist.B_lu[lineindex] * n_l) - (linelist.B_ul[lineindex] * n_u)) * HCLIGHTOVERFOURPI * t_line, 0.);
+        ((linelist.B_lu[lineindex] * n_l) - (linelist.B_ul[lineindex] * n_u)) * HCLIGHTOVERFOURPI * sobolev_time, 0.);
 
     if constexpr (DETAILED_LINE_ESTIMATORS_ON) {
       // e_cmf / nu_cmf does not change along the path
-      radfield::update_lineestimator(nonemptymgi, lineindex, t_line * CLIGHT * pkt.e_cmf / pkt.nu_cmf);
+      radfield::update_lineestimator(nonemptymgi, lineindex, sobolev_time * CLIGHT * pkt.e_cmf / pkt.nu_cmf);
     }
 
     if (tau_rnd - tau_lines <= (chi_cont * dist_line) + tau_line) {
@@ -1097,6 +1099,7 @@ void calculate_expansion_opacities(const int nonemptymgi) {
   printlog("calculating binned opacities for cell {}...", grid::get_mgi_of_nonemptymgi(nonemptymgi));
 
   const auto t_mid = globals::timesteps[globals::timestep].mid;
+  const double sobolev_time = t_mid * grid::get_sobolev_time_ratio(nonemptymgi);
 
   // find the first line with nu below the upper limit of the first bin
   int lineindex = static_cast<int>(
@@ -1126,7 +1129,7 @@ void calculate_expansion_opacities(const int nonemptymgi) {
       // the Sobolev optical depth. A population inversion gives zero.
       const auto tau_line =
           std::max(((globals::linelist.B_lu[lineindex] * n_l) - (globals::linelist.B_ul[lineindex] * n_u)) *
-                       HCLIGHTOVERFOURPI * t_mid,
+                       HCLIGHTOVERFOURPI * sobolev_time,
                    0.);
       const auto linelambda = 1e8 * CLIGHT / globals::linelist.nu[lineindex];
       bin_linesum += (linelambda / expopac_deltalambda) * get_binned_opacity_line_weight(tau_line);

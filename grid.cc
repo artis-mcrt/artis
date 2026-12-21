@@ -818,6 +818,21 @@ auto get_rho_tmin(const int modelgridindex) -> float { return modelgrid_input[mo
   return modelgrid_input[modelgridindex].initial_radial_pos_sum / assoc_cells;
 }
 
+// The comoving velocity gradient of a relativistic homologous flow is gamma / t in each direction, so the Sobolev
+// optical depth holds the proper time t / gamma. See Jeffery (1995), ApJ, 440, 810, doi:10.1086/175315.
+[[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_sobolev_time_ratio([[maybe_unused]] const int nonemptymgi) -> double {
+  static_assert(!SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME || USE_RELATIVISTIC_DOPPLER_SHIFT,
+                "SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME needs USE_RELATIVISTIC_DOPPLER_SHIFT");
+  if constexpr (!SOBOLEV_OPTICAL_DEPTH_USE_PROPER_TIME) {
+    return 1.;
+  }
+  const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
+  // the volume averaged mean of v^2
+  const double mean_velocity_squared =
+      modelgrid_input[mgi].initial_radial_pos_squared_sum / get_numpropcells(mgi) / pow2(globals::tmin);
+  return std::sqrt(1. - (mean_velocity_squared / CLIGHTSQUARED));
+}
+
 // mass fraction of an element (all isotopes combined)
 [[gnu::pure]] [[nodiscard]] auto get_elem_massfrac(const std::ptrdiff_t nonemptymgi, const int element) -> float {
   const auto massfrac = elem_massfracs_allcells[(nonemptymgi * get_nelements()) + element];
