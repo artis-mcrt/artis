@@ -1165,10 +1165,20 @@ void open_log_files_and_log_job_configuration(const CommandLineOptions& options)
   printlog("Integration method is: ");
 
 #ifdef USE_SIMPSON_INTEGRATOR
-  printlnlog("Simpson rule");
+  constexpr std::string_view integrator_quadrature = "Simpson rule with 2 * NPHIXSPOINTS + 1 equally spaced samples";
 #else
-  printlnlog("Gauss-Kronrod quadrature");
+  constexpr std::string_view integrator_quadrature = "Gauss-Kronrod quadrature";
 #endif
+  if constexpr (!RATECOEFF_INTEGRALS_USE_SIMPSON_RULE) {
+    printlnlog("{}", integrator_quadrature);
+  } else if constexpr (FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL) {
+    printlnlog("Simpson rule with a sample at each table point for the rate coefficients");
+  } else {
+    printlnlog(
+        "Simpson rule with a sample at each table point for the rate coefficients, {} to sample the frequency of a "
+        "free-bound photon",
+        integrator_quadrature);
+  }
 
   if (!options.walltime_limit_hours_str.empty()) {
     printlnlog("command line argument specifies wall time hours '{}', so setting walltime_limit_seconds = {}",

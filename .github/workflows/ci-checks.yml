@@ -6,6 +6,7 @@ on:
     push:
         branches-ignore:
             - classic*
+            - gh-readonly-queue/** # the branches of the merge queue
     merge_group:
     schedule:
         - cron: 0 13 * * 1
@@ -19,7 +20,7 @@ jobs:
             - uses: actions/checkout@v7
 
             - name: Run pre-commit hooks
-              uses: j178/prek-action@v3.1.1
+              uses: j178/prek-action@v3.1.2
               if: always()
               with:
                 extra-args: '--all-files --skip make'
@@ -27,10 +28,12 @@ jobs:
             - name: Install dependencies
               if: always()
               run: |
+                  # apt_install.sh removes the Microsoft repository, so it must run before llvm.sh
+                  sudo .github/apt_install.sh openmpi-bin libopenmpi-dev libzstd-dev
                   wget https://apt.llvm.org/llvm.sh
                   chmod +x llvm.sh
                   sudo ./llvm.sh 23
-                  sudo apt-get install -y clang-tidy-23 libc++-23-dev libc++abi-23-dev openmpi-bin libopenmpi-dev libzstd-dev
+                  sudo .github/apt_install.sh clang-tidy-23 libc++-23-dev libc++abi-23-dev
                   echo "/usr/lib/llvm-23/bin" >> $GITHUB_PATH
                   echo "OMPI_CXX=/usr/lib/llvm-23/bin/clang++" >> $GITHUB_ENV
                   echo "LIBCXX=/usr/lib/llvm-23/include/c++/v1" >> $GITHUB_ENV
@@ -56,7 +59,7 @@ jobs:
             - uses: actions/checkout@v7
 
             - name: Install uv
-              uses: astral-sh/setup-uv@v10.4.0
+              uses: astral-sh/setup-uv@v10.4.2
 
             - name: Build the site
               # -W makes a warning an error, e.g. a link to a page that the site does not hold
@@ -66,6 +69,12 @@ jobs:
     cppcheck:
         name: Lint with cppcheck
         runs-on: ubuntu-26.04-arm
+        env:
+            # the code has conditions on compile-time options, so knownConditionTrueFalse gives only false messages
+            CPPCHECK_OPTIONS: >-
+                --error-exitcode=1 --language=c++ -i third_party --enable=all --inconclusive --inline-suppr
+                --check-level=exhaustive -U__NVCOMPILER
+                --suppress=knownConditionTrueFalse --suppress=missingIncludeSystem --suppress=useStlAlgorithm
         steps:
             - uses: actions/checkout@v7
 
@@ -77,10 +86,20 @@ jobs:
                   echo "$(brew --prefix cppcheck)/bin" >> $GITHUB_PATH
                   ln -sf artisoptions_nltenebular.h artisoptions.h
 
-            - name: Run cppcheck
+            - name: Run cppcheck on all configurations
               run: |
                   cppcheck --version
-                  cppcheck -j$(nproc) --force --error-exitcode=1 --language=c++ -i third_party --enable=all --inconclusive --inline-suppr --suppress=knownConditionTrueFalse --suppress=missingIncludeSystem --suppress=unusedFunction --suppress=useStlAlgorithm --check-level=exhaustive  -U__NVCOMPILER .
+                  # the check for unused functions needs the build folder when -j is more than 1
+                  mkdir -p build/cppcheck
+                  cppcheck -j$(nproc) --cppcheck-build-dir=build/cppcheck --force $CPPCHECK_OPTIONS .
+
+            # --force gives no value to a macro, so it does not check the code of "#if defined TESTMODE && TESTMODE", e.g.
+            # each assert_testmodeonly(). With -D and without --force, cppcheck checks only this one configuration.
+            # Some functions have a use only in a GPU configuration, so this step does not look for unused functions.
+            - name: Run cppcheck with TESTMODE and REPRODUCIBLE
+              if: always()
+              run: |
+                  cppcheck -j$(nproc) -DTESTMODE=true -DREPRODUCIBLE=true -DUSE_ZSTD --suppress=unusedFunction $CPPCHECK_OPTIONS .
 
     compile:
         strategy:
@@ -106,8 +125,7 @@ jobs:
             - name: Install gcc
               if: matrix.compiler.name == 'gcc' && matrix.compiler.ver >= 16
               run: |
-                  sudo apt-get update
-                  sudo apt-get install -y --no-install-recommends gcc-${{ matrix.compiler.ver }} g++-${{ matrix.compiler.ver }}
+                  sudo .github/apt_install.sh gcc-${{ matrix.compiler.ver }} g++-${{ matrix.compiler.ver }}
                   sudo update-alternatives \
                         --install /usr/bin/gcc gcc /usr/bin/gcc-${{ matrix.compiler.ver }} 100 \
                         --slave /usr/bin/g++ g++ /usr/bin/g++-${{ matrix.compiler.ver }}
@@ -118,26 +136,26 @@ jobs:
                   echo "CXX=g++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
                   echo "OMPI_CXX=g++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
 
+            - name: Install Open MPI and libzstd
+              run: |
+                  # apt_install.sh removes the Microsoft repository, so it must run before llvm.sh
+                  sudo .github/apt_install.sh openmpi-bin libopenmpi-dev libzstd-dev
+
             - name: Install clang
               if: matrix.compiler.name == 'clang'
               run: |
                   wget https://apt.llvm.org/llvm.sh
                   chmod +x llvm.sh
                   sudo ./llvm.sh ${{ matrix.compiler.ver }}
-                  sudo apt-get install -y --no-install-recommends lld-${{ matrix.compiler.ver }} clang-${{ matrix.compiler.ver }} libomp-${{ matrix.compiler.ver }}-dev
+                  sudo .github/apt_install.sh lld-${{ matrix.compiler.ver }} clang-${{ matrix.compiler.ver }} libomp-${{ matrix.compiler.ver }}-dev
                   echo "CXX=clang++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
                   echo "OMPI_CXX=clang++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
                   echo "LDFLAGS=-L/usr/lib/llvm-${{ matrix.compiler.ver }}/lib" >> $GITHUB_ENV
 
-            - name: Install Open MPI and libzstd
-              run: |
-                  sudo apt-get update
-                  sudo apt-get install -y --no-install-recommends openmpi-bin libopenmpi-dev libzstd-dev
-
             - name: Install TBB
               if: matrix.compiler.name == 'gcc' && matrix.compiler.extrabuilds
               run: |
-                  sudo apt-get install -y --no-install-recommends libtbb-dev
+                  sudo .github/apt_install.sh libtbb-dev
 
             - name: Compile classic mode
               run: |
@@ -286,8 +304,7 @@ jobs:
                   # The Open MPI packages install gcc-16 in the container, but no libstdc++ for it.
                   # clang selects the newest gcc installation, so the compilation for the device
                   # finds no standard header, e.g. cstdlib. This package supplies those headers.
-                  apt-get update
-                  apt-get install -y --no-install-recommends libstdc++-16-dev
+                  .github/apt_install.sh libstdc++-16-dev
 
             - name: Set MPI compiler to hipcc
               run: |
@@ -299,8 +316,7 @@ jobs:
 
             - name: Install Open MPI and git
               run: |
-                  apt-get update
-                  apt-get install -y --no-install-recommends libopenmpi-dev openmpi-bin git libzstd-dev
+                  .github/apt_install.sh libopenmpi-dev openmpi-bin git libzstd-dev
                   git config --global --add safe.directory /__w/artis/artis
 
             - name: Compile classic mode STDPAR=ON GPU=ON
@@ -337,8 +353,7 @@ jobs:
               run: |
                   # Ubuntu 24.04 supplies gcc-14, so this step needs no toolchain PPA.
                   # gfortran-14 completes the toolchain that nvc++ validates when passed --gcc-toolchain
-                  apt-get update
-                  apt-get install -y --no-install-recommends gcc-14 g++-14 gfortran-14
+                  .github/apt_install.sh gcc-14 g++-14 gfortran-14
                   update-alternatives \
                        --install /usr/bin/gcc gcc /usr/bin/gcc-14 100 \
                        --slave /usr/bin/g++ g++ /usr/bin/g++-14
@@ -353,7 +368,7 @@ jobs:
 
             - name: Install Open MPI and git
               run: |
-                  apt-get install -y --no-install-recommends openmpi-bin libopenmpi-dev git libzstd-dev
+                  .github/apt_install.sh openmpi-bin libopenmpi-dev git libzstd-dev
                   git config --global --add safe.directory /__w/artis/artis
 
             # nvc++ 26.5 stops with "operator= has already been declared in the current scope" in its

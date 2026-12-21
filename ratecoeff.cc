@@ -182,7 +182,6 @@ void precalculate_rate_coefficient_integrals() {
           // Loop over the temperature grid
           for (int temperatureindex = 0; temperatureindex < RATECOEFF_TABLESIZE; temperatureindex++) {
             const auto bflutindex = get_bflutindex(temperatureindex, element, ion, level, phixstargetindex);
-            double error{NAN};
             const auto temperature = static_cast<float>(temperature_grid[temperatureindex]);
 
             const double modified_sahafact = SAHACONST * statw_lower / statw_upper * std::pow(temperature, -1.5);
@@ -195,30 +194,30 @@ void precalculate_rate_coefficient_integrals() {
             // Spontaneous recombination and bf-cooling coefficient don't depend on the radiation field
             const auto alpha_sp =
                 FOURPI * modified_sahafact * phixstargetprobability *
-                integrator(
+                ratecoeff_integrator(
                     [&](const double nu_minus_nu_edge) {
                       return alpha_sp_integrand(nu_minus_nu_edge, nu_threshold, temperature, photoion_xs);
                     },
-                    0, nu_max_phixs - nu_threshold, RATECOEFF_INTEGRAL_ACCURACY, &error);
+                    0, nu_max_phixs - nu_threshold, RATECOEFF_INTEGRAL_ACCURACY);
 
             assert_always(std::isfinite(alpha_sp) && alpha_sp >= 0);
             spontrecombcoeffs[bflutindex] = alpha_sp;
 
             if constexpr (USE_LUT_PHOTOION) {
-              auto gammacorr = integrator(
+              auto gammacorr = ratecoeff_integrator(
                   [&](const double nu) { return gammacorr_integrand(nu, nu_threshold, temperature, photoion_xs); },
-                  nu_threshold, nu_max_phixs, RATECOEFF_INTEGRAL_ACCURACY, &error);
+                  nu_threshold, nu_max_phixs, RATECOEFF_INTEGRAL_ACCURACY);
               gammacorr *= FOURPI * phixstargetprobability;
               assert_always(gammacorr >= 0);
               corrphotoioncoeffs[bflutindex] = gammacorr;
             }
             const auto this_bfcooling_coeff =
                 FOURPI * modified_sahafact * phixstargetprobability *
-                integrator(
+                ratecoeff_integrator(
                     [&](const double nu_minus_nu_edge) {
                       return bfcooling_integrand(nu_minus_nu_edge, nu_threshold, temperature, photoion_xs);
                     },
-                    0, nu_max_phixs - nu_threshold, RATECOEFF_INTEGRAL_ACCURACY, &error);
+                    0, nu_max_phixs - nu_threshold, RATECOEFF_INTEGRAL_ACCURACY);
 
             assert_always(std::isfinite(this_bfcooling_coeff) && this_bfcooling_coeff >= 0);
             bfcooling_coeffs[bflutindex] = this_bfcooling_coeff;
@@ -463,17 +462,16 @@ auto calculate_corrphotoioncoeff_integral(const int element, const int ion, cons
   const double modified_departure_ratio =
       calculate_modified_departure_ratio(nonemptymgi, element, ion, level, phixstargetindex, use_cellcache);
 
-  double error = 0.;
   const auto photoion_xs = get_phixs_table(loweruniquelevelindex);
 
   const auto gammacorr =
       FOURPI * get_phixsprobability(loweruniquelevelindex, phixstargetindex) *
-      integrator(
+      ratecoeff_integrator(
           [&](const double nu_minus_nu_edge) {
             return integrand_corrphotoioncoeff_custom_radfield(nu_minus_nu_edge, nu_threshold, modified_departure_ratio,
                                                                photoion_xs, T_e, nonemptymgi);
           },
-          0, nu_max_phixs - nu_threshold, epsrel, &error);
+          0, nu_max_phixs - nu_threshold, epsrel);
   assert_always(std::isfinite(gammacorr));
 
   return gammacorr;

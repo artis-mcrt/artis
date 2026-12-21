@@ -30,7 +30,7 @@ build system:
 
 CI and linting:
     - changed-files:
-          - any-glob-to-any-file: [.github/workflows/**, .pre-commit-config.yaml, .clang-format, .clang-tidy]
+          - any-glob-to-any-file: [.github/workflows/**, .github/apt_install.sh, .pre-commit-config.yaml, .clang-format, .clang-tidy]
 
 scripts:
     - changed-files:
