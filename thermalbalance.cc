@@ -85,7 +85,8 @@ auto get_heating_ion_coll_deexc(const int nonemptymgi, const int element, const 
   const bool use_two_level_macro_atom =
       COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS &&
       (get_nlevels_excited_nlte(element, ion) == 0 || elem_nlte_solve_fell_back_to_lte(nonemptymgi, element));
-  const double sobolev_time = globals::timesteps[globals::timestep].mid * grid::get_inverse_lorentz_factor(nonemptymgi);
+  const double proper_time_since_explosion =
+      globals::timesteps[globals::timestep].mid * grid::get_inverse_lorentz_factor(nonemptymgi);
   double C_deexc = 0.;
   const int nlevels = get_nlevels(element, ion);
   const auto ionuniquelevelindexstart = get_ionuniquelevelindexstart(element, ion);
@@ -124,7 +125,8 @@ auto get_heating_ion_coll_deexc(const int nonemptymgi, const int element, const 
         const double B_ul = CLIGHTSQUAREDOVERTWOH / pow3(nu_trans) * A_ul;
         const double B_lu = statweight / lower_statweight * B_ul;
         const double net_absorption_rate_density_over_beta_J_nu = (B_lu * levelpops[lower]) - (B_ul * nnlevel);
-        const double tau_sobolev = net_absorption_rate_density_over_beta_J_nu * HCLIGHTOVERFOURPI * sobolev_time;
+        const double tau_sobolev =
+            net_absorption_rate_density_over_beta_J_nu * HCLIGHTOVERFOURPI * proper_time_since_explosion;
         // a thin line or an inverted population has the thin limit, as in rad_deexcitation_ratecoeff()
         const bool line_absorbs_radiation = tau_sobolev > 1e-100;
         const double beta = line_absorbs_radiation ? (-std::expm1(-tau_sobolev) / tau_sobolev) : 1.;

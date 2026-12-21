@@ -787,7 +787,7 @@ void calc_modelinit_totmassnuclides() {
   return get_propcell_volume_tmin(modelgridindex);
 }
 
-auto get_rho_tmin(const int modelgridindex) -> float { return modelgrid_input[modelgridindex].rhoinit; }
+DEVICE_FUNC auto get_rho_tmin(const int modelgridindex) -> float { return modelgrid_input[modelgridindex].rhoinit; }
 
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_rho(const std::ptrdiff_t nonemptymgi) -> float {
   assert_testmodeonly(nonemptymgi >= 0);
@@ -837,10 +837,9 @@ auto get_rho_tmin(const int modelgridindex) -> float { return modelgrid_input[mo
     return 1.;
   }
   const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
-  // the volume averaged mean of v^2
-  const double mean_velocity_squared =
+  const double volume_averaged_velocity_squared =
       modelgrid_input[mgi].initial_radial_pos_squared_sum / get_numpropcells(mgi) / pow2(globals::tmin);
-  return std::sqrt(1. - (mean_velocity_squared / CLIGHTSQUARED));
+  return std::sqrt(1. - (volume_averaged_velocity_squared / CLIGHTSQUARED));
 }
 
 // mass fraction of an element (all isotopes combined)

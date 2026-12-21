@@ -260,18 +260,19 @@ void write_deposition_file() {
 
   // Add the powers of the matter with the given initial mass of each nuclide [g] and the given
   // grid::get_inverse_lorentz_factor()
-  const auto add_analytic_powers = [&timestep](const std::span<const double> massnuclide,
+  const auto add_analytic_powers = [&timestep](const std::span<const double> initial_nuclide_masses,
                                                const double inverse_lorentz_factor) {
     const auto nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(timestep.mid, inverse_lorentz_factor);
     const auto emission_power_per_mass = decay::calc_ana_emission_power_per_mass(nuc_massfrac_coeffs);
     const auto qdot_power_per_mass = decay::calc_qdot_power_per_mass(nuc_massfrac_coeffs);
 
     // a channel's analytic power [erg/s]: sum over the source nuclides of the emission rate per gram per unit initial
-    // mass fraction [erg/s/g] times the initial mass of that nuclide [g]
+    // mass fraction [erg/s/g] times the initial mass of that nuclide [g]. The factor 1 / gamma converts the power from
+    // the proper time to the rest-frame time.
     const auto total_power = [&](const std::vector<double>& power_per_source_mass) {
       double power = 0.;
       for (ptrdiff_t nucindex = 0; nucindex < std::ssize(power_per_source_mass); nucindex++) {
-        power += power_per_source_mass[nucindex] * massnuclide[nucindex];
+        power += power_per_source_mass[nucindex] * initial_nuclide_masses[nucindex];
       }
       return power * inverse_lorentz_factor;
     };
@@ -289,7 +290,7 @@ void write_deposition_file() {
   };
 
   // The nuclide mass totals are time-independent, so compute them on the first call (each rank sums its cell block,
-  // then a reduction) and reuse them for every timestep.
+  // then a reduction) and reuse them for every timestep. USE_COMOVING_DENSITY_AND_PROPER_TIME needs only mtot.
   static const auto [totmassnuclide_gridded, mtot] = [] {
     auto totmassnuclide = std::vector<double>(decay::get_num_nuclides(), 0.);
     double masstot = 0.;
@@ -309,16 +310,16 @@ void write_deposition_file() {
   }();
 
   if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
-    auto massnuclide = std::vector<double>(decay::get_num_nuclides());
+    auto initial_nuclide_masses = std::vector<double>(decay::get_num_nuclides());
     const int nstart_nonempty = grid::get_nstart_nonempty(my_rank);
     const int ndo_nonempty = grid::get_ndo_nonempty(my_rank);
     for (int nonemptymgi = nstart_nonempty; nonemptymgi < (nstart_nonempty + ndo_nonempty); nonemptymgi++) {
       const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
       const double cellmass = grid::get_rho_tmin(mgi) * grid::get_modelcell_assocvolume_tmin(mgi);
       for (int nucindex = 0; nucindex < decay::get_num_nuclides(); nucindex++) {
-        massnuclide[nucindex] = cellmass * grid::get_modelinitnucmassfrac(mgi, nucindex);
+        initial_nuclide_masses[nucindex] = cellmass * grid::get_modelinitnucmassfrac(mgi, nucindex);
       }
-      add_analytic_powers(massnuclide, grid::get_inverse_lorentz_factor(nonemptymgi));
+      add_analytic_powers(initial_nuclide_masses, grid::get_inverse_lorentz_factor(nonemptymgi));
     }
     for (auto* const power : {
              &timestep.eps_positron_ana_power,

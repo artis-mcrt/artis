@@ -863,7 +863,8 @@ void barnes_thermalisation(Packet& pkt) {
 }
 
 // The optical depth of a grey gamma-ray opacity kappa [cm^2/g] along a ray from the packet position to the edge of
-// the grid. The density is evaluated at the time that the ray reaches each cell.
+// the grid. The density is evaluated at the time that the ray reaches each cell, or at the midpoint of the path in the
+// cell with USE_COMOVING_DENSITY_AND_PROPER_TIME.
 auto get_grey_tau_to_escape(const Packet& pkt, const Vec3d& dir, const double kappa) -> double {
   Packet pkt_copy = pkt;
   pkt_copy.dir = dir;
@@ -873,13 +874,17 @@ auto get_grey_tau_to_escape(const Packet& pkt, const Vec3d& dir, const double ka
         grid::boundary_distance(pkt_copy.dir, pkt_copy.pos, pkt_copy.prop_time, pkt_copy.cellindex);
     const int mgi = grid::get_propcell_modelgridindex(pkt_copy.cellindex);
     if (mgi >= 0) {
-      const double rho = grid::get_rho_tmin(mgi) * pow3(globals::tmin / pkt_copy.prop_time) *
-                         grid::get_inverse_lorentz_factor(grid::get_propcell_nonemptymgi(pkt_copy.cellindex));
+      double density_time = pkt_copy.prop_time;
       double dopplerfactor = 1.;
       if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
+        Packet pkt_midpoint = pkt_copy;
+        move_pkt_withtime(pkt_midpoint, boundarydist / 2.);
+        density_time = pkt_midpoint.prop_time;
         // the comoving absorption coefficient times this factor is the coefficient for the rest-frame path
-        dopplerfactor = calculate_doppler_nucmf_on_nurf(pkt_copy.pos, pkt_copy.dir, pkt_copy.prop_time);
+        dopplerfactor = calculate_doppler_nucmf_on_nurf(pkt_midpoint.pos, pkt_midpoint.dir, pkt_midpoint.prop_time);
       }
+      const double rho = grid::get_rho_tmin(mgi) * pow3(globals::tmin / density_time) *
+                         grid::get_inverse_lorentz_factor(grid::get_propcell_nonemptymgi(pkt_copy.cellindex));
       tau += kappa * rho * dopplerfactor * boundarydist;
     }
     move_pkt_withtime(pkt_copy, boundarydist);
@@ -909,7 +914,12 @@ void guttman_thermalisation(Packet& pkt) {
   constexpr int num_directions = 100;
   double deposition_probability_sum = 0.;
   for (int i = 0; i < num_directions; i++) {
-    const double tau = get_grey_tau_to_escape(pkt, get_rand_isotropic_unitvec(get_rngstate(pkt)), mean_gamma_opac);
+    auto dir = get_rand_isotropic_unitvec(get_rngstate(pkt));
+    if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
+      // the emission is isotropic in the comoving frame, so convert the direction to the rest frame
+      dir = angle_ab(dir, get_velocity(pkt.pos, -pkt.prop_time));
+    }
+    const double tau = get_grey_tau_to_escape(pkt, dir, mean_gamma_opac);
     deposition_probability_sum -= std::expm1(-tau);
   }
 

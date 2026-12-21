@@ -327,12 +327,14 @@ The workflows in `.github/workflows/`:
   builds the documentation site with `-W`, so a broken cross-reference stops
   the job. It then compiles the code with each compiler of its matrix, and on macOS, with
   hipcc, and with nvc++. The GPU compilers build the classic and the nebular
-  presets with `STDPAR=ON GPU=ON`. The matrix entries with `extrabuilds: true`
+  presets with `STDPAR=ON GPU=ON`. Their nebular build sets the relativistic
+  options to true, because no other GPU build compiles that code. The matrix entries with `extrabuilds: true`
   and the macOS job also do the OpenMP builds, the STDPAR builds, and the
   builds of the remaining presets. The options and the `if` conditions of these
   steps say which compiler skips a build and which build uses `OPTIMIZE=OFF`.
   The gcc and the clang jobs also build and run the unit tests, for the classic
-  and for the nebular preset.
+  and for the nebular preset. The entries with `extrabuilds: true` run them
+  again for the nebular preset with the relativistic options.
 - `updatechecksums.yml` writes the reference checksums of a branch (see
   "Tests"). It runs only from `main`, and it takes the branch as an input.
 - `depapprove.yml` enables auto-merge for the pull requests of Dependabot and

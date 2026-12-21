@@ -36,7 +36,8 @@ constexpr std::array all_decaytypes{
 // nuclide mass fractions: each decay path contributes decaypath_endnuc_coeff[decaypathindex] times the cell's initial
 // mass fraction of the chain-top nuclide to the chain-end nuclide (and alpha-terminated paths also
 // decaypath_he4_coeff[decaypathindex] to He4), and each nuclide keeps nuc_survivingfrac[nucindex] of its own
-// initial mass fraction. Computing these once per timestep applies the same decay calculations to every cell.
+// initial mass fraction. The coefficients depend only on the time and on grid::get_inverse_lorentz_factor(), so all
+// cells with the same factor can use one set.
 struct NucMassFracCoeffs {
   std::vector<double> decaypath_endnuc_coeff;  // [decaypathindex] coefficient for the chain-end nuclide
   std::vector<double> decaypath_he4_coeff;  // [decaypathindex] coefficient for He4 (zero for non-alpha-ended paths)
@@ -145,7 +146,8 @@ void update_abundances(int nonemptymgi_start, int nonemptymgi_count, const NucMa
 // the calc_energy_per_massoftopnuc_* functions return the decay energy per unit mass of the chain-top nuclide
 // [erg/(g of chain-top nuclide)] released by each decaypath over some time range. Multiplying by a cell's initial
 // mass fraction of the chain-top nuclide (via get_modelcell_endecay_per_mass) gives the cell's decay energy per
-// unit ejecta mass, so these small per-decaypath arrays replace per-cell-per-decaypath calculations
+// unit ejecta mass, if the array is for the grid::get_inverse_lorentz_factor() of that cell. Cells with the same
+// factor can use one array.
 [[nodiscard]] auto calc_energy_per_massoftopnuc_decaypath(double inverse_lorentz_factor_min,
                                                           double inverse_lorentz_factor_max) -> std::vector<double>;
 [[nodiscard]] auto calc_energy_per_massoftopnuc_decaypath_withexpansion(double tstart, double inverse_lorentz_factor)

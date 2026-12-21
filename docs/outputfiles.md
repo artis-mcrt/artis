@@ -279,6 +279,11 @@ above zero in the cell:
 | `heating:` | The free-free, the bound-free, and the collisional heating rate, and the heating rate of the deposition [erg/s/cm^3]. `heating_dep/total_dep` is the fraction of the deposition that heats the gas. |
 | `cooling:` | The free-free, the free-bound, the collisional, and the adiabatic cooling rate [erg/s/cm^3]. |
 
+The number densities are those of the rest frame. With
+[USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) true, they are comoving
+densities, also in the nlte files. To get a number of particles, multiply such a density by the volume of the cell in
+the rest frame and by the Lorentz factor of the cell. The rates in erg/s/cm^3 need no Lorentz factor.
+
 The first timestep of a resumed job has no thermal balance in the grid update, so its blocks have no `heating:` line
 and no `cooling:` line. The job folder of the earlier job holds these rates for that timestep.
 

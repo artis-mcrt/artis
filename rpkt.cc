@@ -148,17 +148,19 @@ auto get_possible_event(const int nonemptymgi, const Packet& pkt, const Continuu
 
     // the time of the resonance
     const double t_line = pkt.prop_time + (dist_line / CLIGHT_PROP);
-    const double sobolev_time = t_line * inverse_lorentz_factor;
+    const double proper_time_since_explosion = t_line * inverse_lorentz_factor;
     const int uniquelevelindex_upper = linelist.uniquelevelindex_upper[lineindex];
     const double n_l = levelpops[linelist.uniquelevelindex_lower[lineindex]];
     const double n_u = levelpops[uniquelevelindex_upper];
     // the Sobolev optical depth. A population inversion gives zero.
-    const double tau_line = std::max(
-        ((linelist.B_lu[lineindex] * n_l) - (linelist.B_ul[lineindex] * n_u)) * HCLIGHTOVERFOURPI * sobolev_time, 0.);
+    const double tau_line = std::max(((linelist.B_lu[lineindex] * n_l) - (linelist.B_ul[lineindex] * n_u)) *
+                                         HCLIGHTOVERFOURPI * proper_time_since_explosion,
+                                     0.);
 
     if constexpr (DETAILED_LINE_ESTIMATORS_ON) {
       // e_cmf / nu_cmf does not change along the path
-      radfield::update_lineestimator(nonemptymgi, lineindex, sobolev_time * CLIGHT * pkt.e_cmf / pkt.nu_cmf);
+      radfield::update_lineestimator(nonemptymgi, lineindex,
+                                     proper_time_since_explosion * CLIGHT * pkt.e_cmf / pkt.nu_cmf);
     }
 
     if (tau_rnd - tau_lines <= (chi_cont * dist_line) + tau_line) {
@@ -492,7 +494,8 @@ void update_estimators(const Packet& pkt, const double distance, const int nonem
   const double nu_cmf = pkt.nu_cmf;
   double distance_e_cmf = distance * pkt.e_cmf;
   if constexpr (RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH) {
-    // the Doppler factor converts the path length from the rest frame to the comoving frame
+    // The Doppler factor converts the path length from the rest frame to the comoving frame, as in equation 152 of
+    // Noebauer & Sim (2019), Living Reviews in Computational Astrophysics, 5, 1, doi:10.1007/s41115-019-0004-9.
     distance_e_cmf *= calculate_doppler_nucmf_on_nurf(pkt.pos, pkt.dir, pkt.prop_time);
   }
 
@@ -1104,7 +1107,7 @@ void calculate_expansion_opacities(const int nonemptymgi) {
   printlog("calculating binned opacities for cell {}...", grid::get_mgi_of_nonemptymgi(nonemptymgi));
 
   const auto t_mid = globals::timesteps[globals::timestep].mid;
-  const double sobolev_time = t_mid * grid::get_inverse_lorentz_factor(nonemptymgi);
+  const double proper_time_since_explosion = t_mid * grid::get_inverse_lorentz_factor(nonemptymgi);
 
   // find the first line with nu below the upper limit of the first bin
   int lineindex = static_cast<int>(
@@ -1134,7 +1137,7 @@ void calculate_expansion_opacities(const int nonemptymgi) {
       // the Sobolev optical depth. A population inversion gives zero.
       const auto tau_line =
           std::max(((globals::linelist.B_lu[lineindex] * n_l) - (globals::linelist.B_ul[lineindex] * n_u)) *
-                       HCLIGHTOVERFOURPI * sobolev_time,
+                       HCLIGHTOVERFOURPI * proper_time_since_explosion,
                    0.);
       const auto linelambda = 1e8 * CLIGHT / globals::linelist.nu[lineindex];
       bin_linesum += (linelambda / expopac_deltalambda) * get_binned_opacity_line_weight(tau_line);
@@ -1159,7 +1162,7 @@ void calculate_expansion_opacities(const int nonemptymgi) {
 
       const auto planck_val = radfield::planck(nu_mid, temperature);
       // Only the thermalised fraction of the line absorption is a true absorption. bin_kappa_bb is for a path of c *
-      // t_mid in the rest frame, and the comoving opacity is for a path of c * sobolev_time.
+      // t_mid in the rest frame, and the comoving opacity is for a path of c * proper_time_since_explosion.
       const auto kappa_planck = ((RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() * bin_kappa_bb /
                                   grid::get_inverse_lorentz_factor(nonemptymgi)) +
                                  bin_kappa_cont) *

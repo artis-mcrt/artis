@@ -53,6 +53,7 @@
 #include "gammapkt.h"
 #include "globals.h"
 #include "grid.h"
+#include "grid_internal.h"
 #include "input.h"
 #include "inputfilestream.h"
 #include "integrator.h"
@@ -2755,8 +2756,8 @@ void write_gas_state_input_files(const std::filesystem::path& repository_data_fo
       {"phixsdata_v2.txt", phixsdata},
       {
           "model.txt",
-          "format_version 2\ncoordinates spherical1d\ncells_per_axis 1\nt_model_init_days 10.0\n"
-          "vel_r_edges_kmps 0.0 5000.0\ncell_line_count 1\ncolumns inputcellid rho X_O_otherstable\n0 1e-12 1.0\n",
+          "format_version 2\ncoordinates spherical1d\ncells_per_axis 1\nt_model_init_days 5.0\n"
+          "vel_r_edges_kmps 0.0 150000.0\ncell_line_count 1\ncolumns inputcellid rho X_O_otherstable\n0 8e-12 1.0\n",
       },
   };
   for (const auto& [filename, text] : input_files) {
@@ -3011,13 +3012,77 @@ void test_decays_in_proper_time() {
   const double t_model = grid::get_t_model();
   const double time_since_model = 5. * DAY;
   constexpr double inverse_lorentz_factor = 0.8;
-  const auto moving_matter =
+  const auto nuc_survivingfrac_moving =
       decay::calc_nuc_massfrac_coeffs(t_model + time_since_model, inverse_lorentz_factor).nuc_survivingfrac;
-  const auto matter_at_rest = decay::calc_nuc_massfrac_coeffs(t_model + time_since_model, 1.).nuc_survivingfrac;
+  const auto nuc_survivingfrac_at_rest =
+      decay::calc_nuc_massfrac_coeffs(t_model + time_since_model, 1.).nuc_survivingfrac;
   const int nucindex_ni56 = decay::get_nucindex(28, 56);
-  check(matter_at_rest[nucindex_ni56] < 0.6, "a significant part of the Ni56 at rest decays");
-  check_close(moving_matter[nucindex_ni56], std::pow(matter_at_rest[nucindex_ni56], inverse_lorentz_factor), 1e-12,
-              "the decays of moving matter are slower by the Lorentz factor");
+  check(nuc_survivingfrac_at_rest[nucindex_ni56] < 0.6, "a significant part of the Ni56 at rest decays");
+  check_close(nuc_survivingfrac_moving[nucindex_ni56],
+              std::pow(nuc_survivingfrac_at_rest[nucindex_ni56], inverse_lorentz_factor), 1e-12,
+              "the decay rate of matter in motion is lower by the Lorentz factor");
+}
+
+void test_pellet_decays_in_proper_time(const int nonemptymgi) {
+  std::println("decay times and energies of the pellets in the proper time...");
+  grid::set_modelinitnucmassfrac(grid::get_mgi_of_nonemptymgi(nonemptymgi), decay::get_nucindex(28, 56), 1e-3F);
+  const double t_model = grid::get_t_model();
+  const double initial_tmin = globals::tmin;
+  const double initial_tmax = globals::tmax;
+  const double tmax_pellets = 40. * DAY;
+
+  // matter in motion releases the same decay energy as matter at rest in a time interval shorter by the Lorentz factor
+  constexpr double inverse_lorentz_factor_min = 0.8;
+  globals::tmin = std::lerp(t_model, initial_tmin, inverse_lorentz_factor_min);
+  globals::tmax = std::lerp(t_model, tmax_pellets, inverse_lorentz_factor_min);
+  const auto energy_per_massoftopnuc_at_rest = decay::calc_energy_per_massoftopnuc_decaypath(1., 1.);
+  globals::tmin = initial_tmin;
+  globals::tmax = tmax_pellets;
+  const auto energy_per_massoftopnuc_moving =
+      decay::calc_energy_per_massoftopnuc_decaypath(inverse_lorentz_factor_min, inverse_lorentz_factor_min);
+  for (auto decaypathindex = 0ZU; decaypathindex < energy_per_massoftopnuc_at_rest.size(); decaypathindex++) {
+    check_close(energy_per_massoftopnuc_moving[decaypathindex], energy_per_massoftopnuc_at_rest[decaypathindex], 1e-9,
+                "the decay energy of matter in motion is that of a time interval shorter by the Lorentz factor");
+  }
+
+  // the outer velocity of the model is 1.5e10 cm/s, and the volume average of v^2 in a sphere is 3/5 of the maximum
+  const double inverse_lorentz_factor = grid::get_inverse_lorentz_factor(nonemptymgi);
+  check_close(inverse_lorentz_factor,
+              USE_COMOVING_DENSITY_AND_PROPER_TIME ? std::sqrt(1. - (0.6 * pow2(1.5e10 / CLIGHT))) : 1., 1e-6,
+              "1 / gamma of the cell uses the volume average of v^2");
+
+  const auto get_endecay_per_mass_until = [&](const double tmax) {
+    globals::tmax = tmax;
+    return decay::get_modelcell_endecay_per_mass(
+        nonemptymgi, decay::calc_energy_per_massoftopnuc_decaypath(inverse_lorentz_factor, inverse_lorentz_factor));
+  };
+  const double t_split = 15. * DAY;
+  const double expected_energy_fraction_before_split =
+      get_endecay_per_mass_until(t_split) / get_endecay_per_mass_until(tmax_pellets);
+
+  auto energy_per_massoftopnuc_upper_limits = decay::calc_energy_per_massoftopnuc_decaypath(
+      USE_COMOVING_DENSITY_AND_PROPER_TIME ? inverse_lorentz_factor_min : 1., 1.);
+  if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
+    // a higher upper limit must not change the distribution of the pellets
+    for (auto decaypathindex = 0ZU; decaypathindex < energy_per_massoftopnuc_upper_limits.size(); decaypathindex++) {
+      energy_per_massoftopnuc_upper_limits[decaypathindex] *= 1. + static_cast<double>(decaypathindex % 3);
+    }
+  }
+  constexpr int npellets = 200000;
+  double energy_sum = 0.;
+  double energy_sum_before_split = 0.;
+  for (int pellet_index = 0; pellet_index < npellets; pellet_index++) {
+    Packet pkt{};
+    decay::setup_radioactive_pellet(1., nonemptymgi, pkt, energy_per_massoftopnuc_upper_limits);
+    energy_sum += pkt.e_cmf;
+    if (pkt.tdecay < t_split) {
+      energy_sum_before_split += pkt.e_cmf;
+    }
+  }
+  check_close(energy_sum / npellets, 1., 0.02, "the pellets hold the decay energy of the cell");
+  check_close(energy_sum_before_split / energy_sum, expected_energy_fraction_before_split, 0.02,
+              "the pellets release the decay energy at the correct times");
+  globals::tmax = initial_tmax;
 }
 
 // The NLTE solver, the thermal balance, and the cooling list must give the known solution of thermodynamic
@@ -3053,6 +3118,7 @@ void test_gas_state_in_thermodynamic_equilibrium(int& argc, char**& argv) {
     test_heating_and_cooling_rates(nonemptymgi);
     test_nlte_solution_is_saha_boltzmann(nonemptymgi);
     test_decays_in_proper_time();
+    test_pellet_decays_in_proper_time(nonemptymgi);
   }
   MPI_Finalize();
 }

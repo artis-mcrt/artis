@@ -190,6 +190,16 @@ jobs:
                   make -j$(nproc) unittests
                   ./unittests
 
+            - name: Build and run unit tests (nebular mode with the relativistic options)
+              if: matrix.compiler.extrabuilds
+              run: |
+                  rm -f artisoptions.h
+                  relativistic_options='(USE_RELATIVISTIC_DOPPLER_SHIFT|USE_COMOVING_DENSITY_AND_PROPER_TIME|RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH)'
+                  sed -E "s/$relativistic_options = false;/\1 = true;/" artisoptions_nltenebular.h > artisoptions.h
+                  test "$(grep -cE "$relativistic_options = true;" artisoptions.h)" -eq 3
+                  make OPTIMIZE=OFF -j$(nproc) unittests
+                  ./unittests
+
             - name: Compile nebular mode OPENMP=ON
               if: matrix.compiler.extrabuilds
               run: |
@@ -326,9 +336,13 @@ jobs:
                   # zstd code with this compiler
                   make STDPAR=ON GPU=ON ZSTD=ON -j$(nproc) sn3d exspec
 
-            - name: Compile nebular mode STDPAR=ON GPU=ON
+            # No other GPU build compiles the active branches of these options
+            - name: Compile nebular mode with the relativistic options STDPAR=ON GPU=ON
               run: |
-                  ln -sfv artisoptions_nltenebular.h artisoptions.h
+                  rm -f artisoptions.h
+                  relativistic_options='(USE_RELATIVISTIC_DOPPLER_SHIFT|USE_COMOVING_DENSITY_AND_PROPER_TIME|RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH)'
+                  sed -E "s/$relativistic_options = false;/\1 = true;/" artisoptions_nltenebular.h > artisoptions.h
+                  test "$(grep -cE "$relativistic_options = true;" artisoptions.h)" -eq 3
                   make STDPAR=ON GPU=ON ZSTD=ON -j$(nproc) sn3d exspec
 
             - name: Compile nebular mode
@@ -405,9 +419,13 @@ jobs:
                   # zstd code with this compiler
                   make STDPAR=ON GPU=ON GPUARCH=80 ZSTD=ON -j$(nproc) sn3d exspec
 
-            - name: Compile nebular mode STDPAR=ON GPU=ON
+            # No other GPU build compiles the active branches of these options
+            - name: Compile nebular mode with the relativistic options STDPAR=ON GPU=ON
               run: |
-                  ln -sfv artisoptions_nltenebular.h artisoptions.h
+                  rm -f artisoptions.h
+                  relativistic_options='(USE_RELATIVISTIC_DOPPLER_SHIFT|USE_COMOVING_DENSITY_AND_PROPER_TIME|RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH)'
+                  sed -E "s/$relativistic_options = false;/\1 = true;/" artisoptions_nltenebular.h > artisoptions.h
+                  test "$(grep -cE "$relativistic_options = true;" artisoptions.h)" -eq 3
                   make STDPAR=ON GPU=ON GPUARCH=80 ZSTD=ON -j$(nproc) sn3d exspec
 
             - name: Compile nebular mode STDPAR=ON
