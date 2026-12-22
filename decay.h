@@ -142,12 +142,14 @@ void init_nuclides(std::span<const int> custom_zlist, std::span<const int> custo
 [[nodiscard]] auto nuc_exists(int z, int a) -> bool;
 [[nodiscard]] auto nucdecayenergygamma(int nucindex) -> double;
 void set_nucdecayenergygamma(int nucindex, double value);
-void update_abundances(int nonemptymgi_start, int nonemptymgi_count, const NucMassFracCoeffs& nuc_massfrac_coeffs);
+void update_abundances(int nonemptymgi, const NucMassFracCoeffs& nuc_massfrac_coeffs);
 // the calc_energy_per_massoftopnuc_* functions return the decay energy per unit mass of the chain-top nuclide
 // [erg/(g of chain-top nuclide)] released by each decaypath over some time range. Multiplying by a cell's initial
 // mass fraction of the chain-top nuclide (via get_modelcell_endecay_per_mass) gives the cell's decay energy per
 // unit ejecta mass, if the array is for the grid::get_inverse_lorentz_factor() of that cell. Cells with the same
 // factor can use one array.
+// Without USE_COMOVING_DENSITY_AND_PROPER_TIME, calc_energy_per_massoftopnuc_decaypath() also stores the decayed
+// fractions that setup_radioactive_pellet() reads.
 [[nodiscard]] auto calc_energy_per_massoftopnuc_decaypath(double inverse_lorentz_factor_min,
                                                           double inverse_lorentz_factor_max) -> std::vector<double>;
 [[nodiscard]] auto calc_energy_per_massoftopnuc_decaypath_withexpansion(double tstart, double inverse_lorentz_factor)

@@ -396,7 +396,7 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
     const auto sys_time_start_Te = std::chrono::steady_clock::now();
 
     // Find T_e as solution for thermal balance. The densities of the cell are at the mid time of timestep nts, so
-    // the adiabatic cooling 3p/t uses the same time.
+    // the adiabatic cooling uses the same time.
     call_T_e_finder(nonemptymgi, globals::timesteps[nts].mid, heatingcoolingrates, bfheatingcoeffs);
     cooling_rates_match_populations = true;
 
@@ -1081,44 +1081,43 @@ void update_grid(JobFolderOutputFile& estimators_file, const int nts, const int 
     }
   }
 
-  // For this rank's cells: update the elemental abundances (with radioactive decays to the timestep midpoint), then the
-  // mass densities, the total ion number densities, and the deposition rate densities that depend on them. The decay
-  // coefficients depend only on the proper time, so all cells use one set. With USE_COMOVING_DENSITY_AND_PROPER_TIME,
-  // each cell has its own proper time and set. One set can have 200 kB, so each thread keeps only the set of its cell.
-  const int num_proper_times = USE_COMOVING_DENSITY_AND_PROPER_TIME ? ndo_nonempty : 1;
-  const int ncells_with_same_proper_time = USE_COMOVING_DENSITY_AND_PROPER_TIME ? 1 : ndo_nonempty;
+  // For each cell of this rank, update these quantities in this order:
+  // - the elemental abundances, with the radioactive decays to the timestep midpoint;
+  // - the mass density;
+  // - the total electron number density;
+  // - the deposition rate densities.
+  // The decay coefficients depend only on the proper time, so all cells use one set without
+  // USE_COMOVING_DENSITY_AND_PROPER_TIME.
+  auto nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(tmid, 1.);
+  auto emission_power_per_mass = decay::calc_ana_emission_power_per_mass(nuc_massfrac_coeffs);
 #ifdef _OPENMP
-// without the option, update_abundances() divides the cells between the threads
-#pragma omp parallel for if (USE_COMOVING_DENSITY_AND_PROPER_TIME)
+#pragma omp parallel for firstprivate(nuc_massfrac_coeffs, emission_power_per_mass)
 #endif
-  for (int proper_time_index = 0; proper_time_index < num_proper_times; proper_time_index++) {
-    const int nonemptymgi_start = nstart_nonempty + proper_time_index;
-    const auto nuc_massfrac_coeffs =
-        decay::calc_nuc_massfrac_coeffs(tmid, grid::get_inverse_lorentz_factor(nonemptymgi_start));
-    const auto emission_power_per_mass = decay::calc_ana_emission_power_per_mass(nuc_massfrac_coeffs);
-    decay::update_abundances(nonemptymgi_start, ncells_with_same_proper_time, nuc_massfrac_coeffs);
-
-    for (int nonemptymgi = nonemptymgi_start; nonemptymgi < (nonemptymgi_start + ncells_with_same_proper_time);
-         nonemptymgi++) {
-      const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
-      const auto rho =
-          static_cast<float>(grid::get_rho_tmin(mgi) / pow3(tratmid) * grid::get_inverse_lorentz_factor(nonemptymgi));
-      // nne and the ground level populations are number densities of the last grid update, so they follow the expansion
-      // to the new density. The other NLTE level populations are per unit of mass density. The first grid update of a
-      // job has no previous density.
-      if (const float rho_prev = grid::get_rho(nonemptymgi); rho_prev > 0.) {
-        const float density_ratio = rho / rho_prev;
-        grid::set_nne(nonemptymgi, grid::get_nne(nonemptymgi) * density_ratio);
-        for (auto& groundlevelpop : grid::ion_groundlevelpops_allcells.subspan(
-                 static_cast<ptrdiff_t>(nonemptymgi) * get_includedions(), get_includedions())) {
-          groundlevelpop *= density_ratio;
-        }
-      }
-      grid::set_rho(nonemptymgi, rho);
-      grid::set_nnetot(nonemptymgi);
-      nonthermal::calculate_deposition_rate_density(
-          nonemptymgi, heatingcoolingrates_thisrankcells.at(nonemptymgi - nstart_nonempty), emission_power_per_mass);
+  for (int nonemptymgi = nstart_nonempty; nonemptymgi < (nstart_nonempty + ndo_nonempty); nonemptymgi++) {
+    if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
+      nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(tmid, grid::get_inverse_lorentz_factor(nonemptymgi));
+      emission_power_per_mass = decay::calc_ana_emission_power_per_mass(nuc_massfrac_coeffs);
     }
+    decay::update_abundances(nonemptymgi, nuc_massfrac_coeffs);
+
+    const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
+    const auto rho =
+        static_cast<float>(grid::get_rho_tmin(mgi) / pow3(tratmid) * grid::get_inverse_lorentz_factor(nonemptymgi));
+    // nne and the ground level populations are number densities of the last grid update, so they follow the expansion
+    // to the new density. The other NLTE level populations are per unit of mass density. The first grid update of a
+    // job has no previous density.
+    if (const float rho_prev = grid::get_rho(nonemptymgi); rho_prev > 0.) {
+      const float density_ratio = rho / rho_prev;
+      grid::set_nne(nonemptymgi, grid::get_nne(nonemptymgi) * density_ratio);
+      for (auto& groundlevelpop : grid::ion_groundlevelpops_allcells.subspan(
+               static_cast<ptrdiff_t>(nonemptymgi) * get_includedions(), get_includedions())) {
+        groundlevelpop *= density_ratio;
+      }
+    }
+    grid::set_rho(nonemptymgi, rho);
+    grid::set_nnetot(nonemptymgi);
+    nonthermal::calculate_deposition_rate_density(
+        nonemptymgi, heatingcoolingrates_thisrankcells.at(nonemptymgi - nstart_nonempty), emission_power_per_mass);
   }
 
 #ifdef _OPENMP
@@ -1134,8 +1133,6 @@ void update_grid(JobFolderOutputFile& estimators_file, const int nts, const int 
   const auto ndo = grid::get_ndo(my_rank);
   if (ndo > 0) {
     printlnlog("writing to estimators file timestep {} mgi {} to {} (inclusive)", nts, nstart, nstart + ndo - 1);
-    auto nuc_massfrac_coeffs =
-        USE_COMOVING_DENSITY_AND_PROPER_TIME ? decay::NucMassFracCoeffs{} : decay::calc_nuc_massfrac_coeffs(tmid, 1.);
     for (int mgi = nstart; mgi < (nstart + ndo); mgi++) {
       const auto nonemptymgi = (grid::get_numpropcells(mgi) > 0) ? grid::get_nonemptymgi_of_mgi(mgi) : -1;
       if (nonemptymgi >= 0) {

@@ -2797,7 +2797,7 @@ void set_cell_to_thermodynamic_equilibrium(const int nonemptymgi, const float T_
   const double t_mid = globals::timesteps[globals::timestep].mid;
   const auto nuc_massfrac_coeffs =
       decay::calc_nuc_massfrac_coeffs(t_mid, grid::get_inverse_lorentz_factor(nonemptymgi));
-  decay::update_abundances(nonemptymgi, 1, nuc_massfrac_coeffs);
+  decay::update_abundances(nonemptymgi, nuc_massfrac_coeffs);
   const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
   grid::set_rho(nonemptymgi, static_cast<float>(grid::get_rho_tmin(mgi) / pow3(t_mid / globals::tmin) *
                                                 grid::get_inverse_lorentz_factor(nonemptymgi)));
@@ -3025,7 +3025,10 @@ void test_decays_in_proper_time() {
 
 void test_pellet_decays_in_proper_time(const int nonemptymgi) {
   std::println("decay times and energies of the pellets in the proper time...");
-  grid::set_modelinitnucmassfrac(grid::get_mgi_of_nonemptymgi(nonemptymgi), decay::get_nucindex(28, 56), 1e-3F);
+  const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
+  const int nucindex_ni56 = decay::get_nucindex(28, 56);
+  const float initial_ni56_massfrac = grid::get_modelinitnucmassfrac(mgi, nucindex_ni56);
+  grid::set_modelinitnucmassfrac(mgi, nucindex_ni56, 1e-3F);
   const double t_model = grid::get_t_model();
   const double initial_tmin = globals::tmin;
   const double initial_tmax = globals::tmax;
@@ -3045,10 +3048,11 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
                 "the decay energy of matter in motion is that of a time interval shorter by the Lorentz factor");
   }
 
-  // the outer velocity of the model is 1.5e10 cm/s, and the volume average of v^2 in a sphere is 3/5 of the maximum
+  // the outer velocity of the model is 1.5e10 cm/s, and the volume average of v^2 in a sphere is 3/5 of the maximum.
+  // A Cartesian grid approximates the sphere, thus the tolerance is 1e-3.
   const double inverse_lorentz_factor = grid::get_inverse_lorentz_factor(nonemptymgi);
   check_close(inverse_lorentz_factor,
-              USE_COMOVING_DENSITY_AND_PROPER_TIME ? std::sqrt(1. - (0.6 * pow2(1.5e10 / CLIGHT))) : 1., 1e-6,
+              USE_COMOVING_DENSITY_AND_PROPER_TIME ? std::sqrt(1. - (0.6 * pow2(1.5e10 / CLIGHT))) : 1., 1e-3,
               "1 / gamma of the cell uses the volume average of v^2");
 
   const auto get_endecay_per_mass_until = [&](const double tmax) {
@@ -3057,8 +3061,9 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
         nonemptymgi, decay::calc_energy_per_massoftopnuc_decaypath(inverse_lorentz_factor, inverse_lorentz_factor));
   };
   const double t_split = 15. * DAY;
+  const double endecay_per_mass_until_split = get_endecay_per_mass_until(t_split);
   const double expected_energy_fraction_before_split =
-      get_endecay_per_mass_until(t_split) / get_endecay_per_mass_until(tmax_pellets);
+      endecay_per_mass_until_split / get_endecay_per_mass_until(tmax_pellets);
 
   auto energy_per_massoftopnuc_upper_limits = decay::calc_energy_per_massoftopnuc_decaypath(
       USE_COMOVING_DENSITY_AND_PROPER_TIME ? inverse_lorentz_factor_min : 1., 1.);
@@ -3073,6 +3078,7 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
   double energy_sum_before_split = 0.;
   for (int pellet_index = 0; pellet_index < npellets; pellet_index++) {
     Packet pkt{};
+    get_rngstate(pkt).seed64(pellet_index);
     decay::setup_radioactive_pellet(1., nonemptymgi, pkt, energy_per_massoftopnuc_upper_limits);
     energy_sum += pkt.e_cmf;
     if (pkt.tdecay < t_split) {
@@ -3083,6 +3089,7 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
   check_close(energy_sum_before_split / energy_sum, expected_energy_fraction_before_split, 0.02,
               "the pellets release the decay energy at the correct times");
   globals::tmax = initial_tmax;
+  grid::set_modelinitnucmassfrac(mgi, nucindex_ni56, initial_ni56_massfrac);
 }
 
 // The NLTE solver, the thermal balance, and the cooling list must give the known solution of thermodynamic

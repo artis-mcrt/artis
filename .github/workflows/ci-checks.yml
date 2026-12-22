@@ -195,10 +195,16 @@ jobs:
               run: |
                   rm -f artisoptions.h
                   relativistic_options='(USE_RELATIVISTIC_DOPPLER_SHIFT|USE_COMOVING_DENSITY_AND_PROPER_TIME|RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH)'
-                  sed -E "s/$relativistic_options = false;/\1 = true;/" artisoptions_nltenebular.h > artisoptions.h
-                  test "$(grep -cE "$relativistic_options = true;" artisoptions.h)" -eq 3
-                  make OPTIMIZE=OFF -j$(nproc) unittests
-                  ./unittests
+                  # each value of UNIFORM_PELLET_ENERGIES selects a different method for the decay times of the pellets
+                  for uniform_pellet_energies in true false; do
+                      sed -E -e "s/$relativistic_options = false;/\1 = true;/" \
+                          -e "s/(UNIFORM_PELLET_ENERGIES) = true;/\1 = $uniform_pellet_energies;/" \
+                          artisoptions_nltenebular.h > artisoptions.h
+                      test "$(grep -cE "$relativistic_options = true;" artisoptions.h)" -eq 3
+                      grep "UNIFORM_PELLET_ENERGIES = $uniform_pellet_energies;" artisoptions.h
+                      make OPTIMIZE=OFF -j$(nproc) unittests
+                      ./unittests
+                  done
 
             - name: Compile nebular mode OPENMP=ON
               if: matrix.compiler.extrabuilds

@@ -334,7 +334,7 @@ void write_deposition_file() {
       MPI_Allreduce_safe(*power, MPI_SUM, MPI_COMM_WORLD);
     }
   } else {
-    // all cells have the same decay time, so the nuclide mass totals give the powers of all cells
+    // all cells have the same proper time, so the nuclide mass totals give the powers of all cells
     add_analytic_powers(totmassnuclide_gridded, 1.);
   }
 

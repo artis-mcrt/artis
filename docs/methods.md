@@ -98,13 +98,17 @@ $$
 
 These quantities then change:
 
-- Each mass density and each number density is a factor $\gamma$ lower, and thus also each opacity.
+- Each mass density and each number density is a factor $\gamma$ lower. All opacities and rates use these densities.
 - The Sobolev optical depth of a line has the time $t / \gamma$.
 - The adiabatic cooling is $C_\mathrm{ad} = 3 p \gamma / t$.
 - The time terms of the NLTE solver and of the thermal balance have the interval $\Delta t / \gamma$. The estimators
   of the radiation field keep $V \, \Delta t$, because this product has the same value in both frames.
-- The decays have the time $(t - t_\mathrm{model}) / \gamma$ since the time of the model.
+- The decays have the time $(t - t_\mathrm{model}) / \gamma$ since the snapshot time.
 - The collisional energy loss of the decay particles has the comoving density and the proper time.
+- The gamma-ray optical depth of the `WOLLAEGER` and the `GUTTMAN` schemes has the comoving density and the Doppler
+  factor.
+
+The masses do not change, so the energy of the pellets keeps the density $\rho(t_\mathrm{min})$ of the rest frame.
 
 The option needs [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift) true. Without it, the
 build stops.

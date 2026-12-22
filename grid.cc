@@ -551,8 +551,8 @@ void assign_initial_temperatures() {
   int cells_below_mintemp = 0;
   int cells_above_maxtemp = 0;
 
-  // the Bateman factors depend only on the decay path and time, so compute them once and apply them to every
-  // cell's initial abundances, unless each cell has its own proper time
+  // The Bateman factors depend only on the decay path and the time, so one set applies to the initial abundances of all
+  // cells. With USE_COMOVING_DENSITY_AND_PROPER_TIME, each cell has its own proper time and its own set.
   std::vector<double> endecay_per_massoftopnuc;
   if constexpr (!USE_COMOVING_DENSITY_AND_PROPER_TIME) {
     endecay_per_massoftopnuc = decay::calc_energy_per_massoftopnuc_decaypath_withexpansion(ts0_tmid, 1.);

@@ -211,8 +211,8 @@ void update_bfestimators(const ptrdiff_t nonemptymgi, const double distance_e_cm
                          const Phixslist& phixslist) {
   assert_testmodeonly(DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value());
 
-  // The photoionisation rate coefficient is a comoving-frame volume estimator, the same as J. The caller applies the
-  // Doppler factor of RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH to distance_e_cmf.
+  // The photoionisation rate coefficient is a comoving-frame path-length estimator, the same as J. The caller applies
+  // the Doppler factor of RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH to distance_e_cmf.
   const double distance_e_cmf_over_nu = distance_e_cmf / nu_cmf;
 
   // The packet has propagated since the phixslist was built, so nu_cmf has drifted (downwards) from the value the

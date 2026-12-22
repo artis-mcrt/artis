@@ -575,7 +575,7 @@ auto sample_decaytime(const int decaypathindex, const double tdecaymin, const do
   return tdecay;
 }
 
-// Get the total decay power per mass [erg/s/g] for a given decaypath, as the comoving energy per proper time
+// Get the total decay power per mass [erg/s/g] for a given decaypath, as the comoving energy per proper time.
 // We only count the power from the last decay in the chain to avoid double counting of decay energy (all sub paths are
 // handled separately)
 [[nodiscard]] auto get_decaypath_power_per_ejectamass(const int decaypathindex, const int nonemptymgi,
@@ -1257,8 +1257,8 @@ auto calc_energy_per_massoftopnuc_decaypath(const double inverse_lorentz_factor_
         decaypathindex, fdecayed_tmin[decaypathindex], fdecayed_tmax[decaypathindex]);
   }
   if constexpr (!USE_COMOVING_DENSITY_AND_PROPER_TIME) {
-    // The Bateman sum is expensive, and sample_decaytime() gets the same two values for every packet. Fill the
-    // cache here, because this function runs once and immediately before packet_init() places the pellets.
+    // The Bateman sum is expensive, and sample_decaytime() gets the same two values for every packet. packet_init()
+    // calls this function immediately before it places the pellets, so fill the cache here.
     decaypath_fdecayed_tmin = std::move(fdecayed_tmin);
     decaypath_fdecayed_tmax = std::move(fdecayed_tmax);
   }
@@ -1413,57 +1413,43 @@ void calc_cell_nuc_massfracs(const int nonemptymgi, const NucMassFracCoeffs& nuc
   }
 }
 
-// Update the element mass fractions from the decayed nuclide abundances for a contiguous range of cells,
-// evaluated at the time the shared coefficients were computed for (calc_nuc_massfrac_coeffs)
-void update_abundances(const int nonemptymgi_start, const int nonemptymgi_count,
-                       const NucMassFracCoeffs& nuc_massfrac_coeffs) {
+// Update the element mass fractions of a cell from the decayed nuclide abundances, at the time of the coefficients of
+// calc_nuc_massfrac_coeffs()
+void update_abundances(const int nonemptymgi, const NucMassFracCoeffs& nuc_massfrac_coeffs) {
   const auto num_nuclides = std::ssize(nuclides);
   const auto nelements = get_nelements();
 
-  // map each nuclide to its element in the simulation (or -1)
-  auto nuc_elementindex = std::vector<int>(num_nuclides);
+  // thread_local lets us reuse these allocations for every cell on each CPU thread
+  THREADLOCALONHOST auto massfracs = std::vector<double>(num_nuclides);
+  calc_cell_nuc_massfracs(nonemptymgi, nuc_massfrac_coeffs, massfracs);
+
+  // the mass fraction sums of radioactive isotopes, and stable nuclei coming from other decays, for each element
+  THREADLOCALONHOST auto elem_isomassfracsum = std::vector<double>(nelements);
+  THREADLOCALONHOST auto elem_isomassfrac_on_nucmass_sum = std::vector<double>(nelements);
+  std::ranges::fill(elem_isomassfracsum, 0.);
+  std::ranges::fill(elem_isomassfrac_on_nucmass_sum, 0.);
+
   for (int nucindex = 0; nucindex < num_nuclides; nucindex++) {
-    nuc_elementindex[nucindex] = get_elementindex(get_nuc_z(nucindex));
+    const int element = get_elementindex(get_nuc_z(nucindex));
+    if (element >= 0) {
+      elem_isomassfracsum[element] += massfracs[nucindex];
+      elem_isomassfrac_on_nucmass_sum[element] += massfracs[nucindex] / nucmass(nucindex);
+    }
   }
 
-#ifdef _OPENMP
-#pragma omp parallel for
-#endif
-  for (int nonemptymgi = nonemptymgi_start; nonemptymgi < (nonemptymgi_start + nonemptymgi_count); nonemptymgi++) {
-    // thread_local lets us reuse these allocations for every cell on each CPU thread
-    THREADLOCALONHOST auto massfracs = std::vector<double>(num_nuclides);
-    calc_cell_nuc_massfracs(nonemptymgi, nuc_massfrac_coeffs, massfracs);
+  for (int element = 0; element < nelements; element++) {
+    const double otherstablemassfrac = grid::get_elem_untrackedstable_initmassfrac(nonemptymgi, element);
+    const double isomassfracsum = elem_isomassfracsum[element] + otherstablemassfrac;
+    const double isomassfrac_on_nucmass_sum = elem_isomassfrac_on_nucmass_sum[element] +
+                                              (otherstablemassfrac / globals::elements[element].initstablemeannucmass);
 
-    // the mass fraction sums of radioactive isotopes, and stable nuclei coming from other decays, for each element
-    THREADLOCALONHOST auto elem_isomassfracsum = std::vector<double>(nelements);
-    THREADLOCALONHOST auto elem_isomassfrac_on_nucmass_sum = std::vector<double>(nelements);
-    std::ranges::fill(elem_isomassfracsum, 0.);
-    std::ranges::fill(elem_isomassfrac_on_nucmass_sum, 0.);
-
-    for (int nucindex = 0; nucindex < num_nuclides; nucindex++) {
-      const int element = nuc_elementindex[nucindex];
-      if (element >= 0) {
-        elem_isomassfracsum[element] += massfracs[nucindex];
-        elem_isomassfrac_on_nucmass_sum[element] += massfracs[nucindex] / nucmass(nucindex);
-      }
-    }
-
-    for (int element = 0; element < nelements; element++) {
-      const double otherstablemassfrac = grid::get_elem_untrackedstable_initmassfrac(nonemptymgi, element);
-      const double isomassfracsum = elem_isomassfracsum[element] + otherstablemassfrac;
-      const double isomassfrac_on_nucmass_sum =
-          elem_isomassfrac_on_nucmass_sum[element] +
-          (otherstablemassfrac / globals::elements[element].initstablemeannucmass);
-
-      grid::set_elem_massfrac(nonemptymgi, element, static_cast<float>(isomassfracsum));
-      const auto meanweight = static_cast<float>(isomassfracsum / isomassfrac_on_nucmass_sum);
-      grid::set_element_meanweight(nonemptymgi, element,
-                                   (std::isfinite(meanweight) && meanweight > 0.)
-                                       ? meanweight
-                                       : globals::elements[element].initstablemeannucmass);
-    }
-    // note: the caller must call grid::set_nnetot() for each cell after the cell densities have been updated
+    grid::set_elem_massfrac(nonemptymgi, element, static_cast<float>(isomassfracsum));
+    const auto meanweight = static_cast<float>(isomassfracsum / isomassfrac_on_nucmass_sum);
+    grid::set_element_meanweight(
+        nonemptymgi, element,
+        (std::isfinite(meanweight) && meanweight > 0.) ? meanweight : globals::elements[element].initstablemeannucmass);
   }
+  // note: the caller must call grid::set_nnetot() for each cell after the cell densities have been updated
 }
 
 // the decay chain contribution of each decaypath's chain-top nuclide to the chain-end nuclide (and to He4 from
