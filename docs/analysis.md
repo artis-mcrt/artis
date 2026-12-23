@@ -15,8 +15,6 @@ artistools logsummary --ranks all <model folder>
 
 `describe` gives the grid, the {term}`timesteps <timestep>`, and the options of the run.
 It also names the command that reads each output file.
-Some versions report `No ion has the ion stage 0` for an element with no ions in `compositiondata.txt`.
-In that case, use the [Quickstart commands](quickstart.md#4-look-at-the-results) to examine the model and the timesteps.
 
 `check` gives one row for each check of the results. A warning or an error gives an exit status of 1.
 The row `log messages` counts the messages of {term}`rank` 0.

@@ -36,7 +36,8 @@ tools check the assertions of the test mode. Use the clangd language server to e
 ## A new source file
 
 The Makefile compiles every `.cc` file of the variable `common_files` into the three programs. Add a new source file
-to it, because the Makefile finds no file automatically. [Code map](codemap.md) names the purpose of each file.
+to it, because the Makefile finds no file automatically. [Code map](codemap.md) names the purpose of each `.cc`
+file and of each header that has no `.cc` file.
 
 ## Linting and formatting
 
@@ -131,7 +132,7 @@ A new make option needs these changes:
 - a suffix of `BUILD_DIR` in the Makefile, if the option changes `CXXFLAGS`;
 - an entry in the `foreach` list of the Makefile, if the values of the option are `ON` and `OFF`;
 - the name of the option in `MAKE_OPTION_NAMES` of the Makefile;
-- a fixed value in the `make` command of `tests/runtest.sh`;
+- a fixed value in the `make` command of `tests/runtest.sh`, if the option can change the build of a test;
 - a line in the help text of the Makefile, and a row in the table of [Make options](makeoptions.md).
 
 Without the suffix, two values of the option share one build folder, and make can then link objects that it compiled

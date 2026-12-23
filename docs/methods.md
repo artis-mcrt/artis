@@ -198,11 +198,11 @@ $\sum_i n_i = n_\mathrm{element}$ replaces the first equation of the set. The GT
 Each ion has a ground level and a number of excited levels in full NLTE. An ion with more levels above
 them also has one {term}`superlevel` for those levels. An autoionising level is not in the superlevel, and it keeps its own
 row in the matrix. The cell repeats the solutions of the populations, of T_e, and of the
-non-thermal electrons until T_e and the electron density change by less than a tolerance. With
+non-thermal electrons until the changes of T_e and of the electron density are at or below a tolerance. With
 [NLTE_TE_NNE_USE_ANDERSON_ACCEL](options.md#nlte_te_nne_use_anderson_accel) or
 [ENABLE_CHARGE_TRANSFER_REACTIONS](options.md#enable_charge_transfer_reactions), the iteration also tests the change of
-the populations of the significant ions. With the acceleration, it also needs an estimate of the remaining error below
-the tolerance.
+the populations of the significant ions. With the acceleration, it also needs an estimate of the remaining error at or
+below the tolerance.
 
 The usual limit is [NLTE_TE_NNE_MAXITER](options.md#nlte_te_nne_maxiter) + 1 passes. With the Spencer-Fano solver and
 [COLLISIONAL_HEATING_FROM_LEVELPOPS](options.md#collisional_heating_from_levelpops), a new fallback to {term}`LTE`
@@ -262,8 +262,11 @@ LTE. The log of the rank has a warning for each fallback to LTE.
       doi:10.1145/321296.321305;
     - the time term: Pognan, Jerkstrand & Grumer (2022), MNRAS, 510, 3806-3837, equations 8 and 17,
       doi:10.1093/mnras/stab3674;
-    - the charge transfer reactions: Kingdon & Ferland (1996), ApJS, 106, 205-211, doi:10.1086/192335 and Butler &
-      Dalgarno (1980), ApJ, 241, 838-843, doi:10.1086/158395.
+    - the fits of the charge transfer rates: Kingdon & Ferland (1996), ApJS, 106, 205-211, doi:10.1086/192335,
+      Arnaud & Rothenflug (1985), A&AS, 60, 425-457, bibcode 1985A&AS...60..425A, and Sterling & Stancil (2011), A&A,
+      535, A117, doi:10.1051/0004-6361/201117584;
+    - the estimate of the other charge transfer rates: Butler & Dalgarno (1980), ApJ, 241, 838-843,
+      doi:10.1086/158395.
 
 ### The thermal balance
 
@@ -511,7 +514,7 @@ the gamma-ray line tables of some nuclides. [Input files](inputfiles.md#the-gamm
 nuclide without a table gets. The decay particles deposit their energy in one of three ways:
 
 - They deposit all of their energy at once.
-- The code transports them, and they lose their energy over time.
+- They stay in the gas of their cell and lose their energy over time, at a rate that depends on the density of the cell.
 - With an analytic {term}`thermalisation` efficiency, a packet of particles deposits its energy at once with the probability
   of that efficiency. If not, the packet escapes and deposits nothing.
 
@@ -523,13 +526,13 @@ the positrons goes to the non-thermal electrons (see [the non-thermal electrons]
 
 - Options: [PARTICLE_THERMALISATION_SCHEME](options.md#particle_thermalisation_scheme) selects the method:
     - `INSTANTFULLDEPOSITION` deposits the energy at once.
-    - `TIMEDEPENDENT` transports the particles with the Monte Carlo method.
+    - `TIMEDEPENDENT` keeps the particles in the gas of their cell, and they lose their energy over time by collisions.
     - `TIMEDEPENDENT_WITH_ADIABATIC_LOSS` adds the adiabatic loss of the kinetic energy to the collisional loss. Only
       the collisional share of the lost energy heats the gas.
     - `TIMEDEPENDENT_WITH_ADIABATIC_LOSS_ULTRARELATIVISTICLIMIT` uses the rate E/t for the adiabatic loss. The
-      kilonova preset selects this value.
-    - `TIMEDEPENDENTWITHGAMMAPRODUCTS` also transports the electrons and the positrons that the interactions of the
-      gamma rays make.
+      `kilonova_lte` preset selects this value.
+    - `TIMEDEPENDENTWITHGAMMAPRODUCTS` is the same as `TIMEDEPENDENT`, and it also gives this gradual energy loss to
+      the electrons and the positrons that the interactions of the gamma rays make.
     - `BARNES` and `WOLLAEGER` use an analytic thermalisation efficiency.
 - References:
     - the decays and the time-dependent thermalisation: Shingles et al. (2023), ApJL, 954, L41,
@@ -628,7 +631,8 @@ not become a k-packet. With the remaining probability, the packet scatters and k
     - the {term}`expansion opacity`: Eastman & Pinto (1993), ApJ, 412, 731-751, doi:10.1086/172957;
     - the line-binned opacity: Fontes, Fryer, Hungerford, Wollaeger & Korobkin (2020), MNRAS, 493, 4143-4171,
       doi:10.1093/mnras/staa485;
-    - these modes in ARTIS: Shingles et al. (in prep).
+    - these modes in ARTIS, with a thermalisation probability of 1: Shingles et al. (2026), submitted to MNRAS,
+      arXiv:2611.24627.
 
 ## The limits of the method
 

@@ -26,7 +26,9 @@ mymodel/                              the model folder
 └── job_from_ts0008/                  the job folder of the second job
 ```
 
-During a run, the model folder also holds the restart files `gridsave_ts*.tmp` and `packets_*_ts*.tmp`.
+During a run, the model folder also holds the restart files `gridsave_ts*.tmp` and `packets_*_ts*.tmp`. A run with
+`VPKT_ON` adds restart files of the virtual packets (see
+[The files of the whole simulation](#the-files-of-the-whole-simulation)).
 
 A build with libzstd writes each `.out` file zstd compressed, e.g. `spec.out.zst`, so that no separate compression
 step is necessary. The logs, `input.toml`, and the restart files stay plain.
@@ -270,7 +272,7 @@ above zero in the cell:
 | `populations` | The number density of each ion stage [cm^-3]. `SUM` is the number density of the element. Then each nuclide of the element has its number density, and `<element>_otherstable` is the density of the stable nuclides that `model.txt` does not give. |
 | `gamma_R` | The photoionisation rate coefficient of each ion stage [1/s]. This line, `gamma_R_integral`, and `gamma_NT` have no value for the highest ion stage of the element. |
 | `gamma_R_integral` | The same coefficient from the radiation field model, without the bound-free estimators. Only a run with `DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP` has this line. |
-| `gamma_NT` | The non-thermal ionisation rate coefficient [1/s]. Only a run with a non-thermal solver has this line. |
+| `gamma_NT` | The non-thermal ionisation rate coefficient [1/s]. Only a run with an `NT_SCHEME` other than `NT_OFF` has this line. |
 | `corrphotoionrenorm` | The renormalisation factor of the tabulated photoionisation coefficient of each ion stage. Only a run with `USE_LUT_PHOTOION` has this line. |
 | `gammaestimator` | The ionisation rate of each ion stage, divided by the population of its ground level [1/s]. Only a run with `USE_LUT_PHOTOION` has this line. This line and `corrphotoionrenorm` hold only the ion stages with a photoionisation from the ground level, and they have no value for the highest ion stage. |
 | `heating_bf`, `heating_coll`, `heating_ff`, `cooling_ff`, `cooling_fb`, `cooling_coll` | The heating and the cooling rate of each ion [erg/s/cm^3]. Only a run with `WRITE_ION_HEATING_COOLING_RATES` has these lines. A cell with no thermal balance in the grid update has none of them. This is a cell in an LTE timestep, a cell with the grey opacity, and each cell in the first timestep of a job. `heating_bf` and `cooling_fb` have no value for the highest ion stage. `heating_coll` also needs `COLLISIONAL_HEATING_FROM_LEVELPOPS`. |

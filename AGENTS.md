@@ -90,8 +90,8 @@ compatible with C++23. The Makefile builds three programs from the same sources:
 
 ## Repository layout
 
-`docs/codemap.md` names the purpose of each source file. The file names do not
-show these points:
+`docs/codemap.md` names the purpose of each `.cc` file and of each header that has
+no `.cc` file. The file names do not show these points:
 
 - The Makefile compiles every `.cc` file of the variable `common_files` into all
   three programs. Add a new source file to it, because the Makefile finds no

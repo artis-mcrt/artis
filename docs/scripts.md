@@ -38,8 +38,11 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
 - `clean.sh` removes the previous output and restart files from the model folder. It restores `input.toml` if `input-newrun.toml` exists.
   Check the [names it removes](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one) before use.
 - `sumcorehoursslurm.py`: calculate the summed core hours of all jobs from the Slurm job output files.
-- `make_options_docs.py`: write the [Compile-time options](options.md) page from `artisoptions_doc.md` and the {term}`presets <preset>`.
+- `make_options_docs.py`: write the [Compile-time options](options.md) page from `artisoptions_doc.md` and the
+  {term}`presets <preset>`. The script also writes the comparison table of [Option presets](presets.md).
 - `check_docs.py`: compare the make options, the quoted log messages, and the `input.toml` table of `docs/` with the
   source.
 - `convert_input_txt.py`: write `input.toml` from the `input.txt` of a version of ARTIS before December 2026, and add
   `.converted` to the name of the old file (see [Input files](inputfiles.md#inputtoml)).
+- `text_only_change.py`: tell CI if a branch changes only text files. CI then runs no simulation (see
+  [Testing](testing.md)).

@@ -30,7 +30,7 @@ The diagram gives the changes of the packet type. A gamma packet and an r-packet
 ```{mermaid}
 flowchart TD
     pellet["pellet"] -->|"decay"| gamma["gamma packet"]
-    pellet -->|"decay, with transport"| particle["packet of positrons, electrons, or alpha particles"]
+    pellet -->|"decay, time-dependent energy loss"| particle["packet of positrons, electrons, or alpha particles"]
     pellet -->|"decay, instant deposition"| deposited["deposited energy"]
     gamma -->|"Compton, photoelectric, pair production"| deposited
     gamma -->|"Compton scattering, pair annihilation"| gamma
