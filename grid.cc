@@ -1316,25 +1316,27 @@ void init_grid() {
       }
     }
 
-    // the trapped radiation energy has the same volume error
-    double tot_initenergyq_mapped = tot_initenergyq_blanked;
-    for (int nonemptymgi = 0; nonemptymgi < get_nonempty_npts_model(); nonemptymgi++) {
-      const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
-      tot_initenergyq_mapped += get_initenergyq(mgi) * get_rho_tmin(mgi) * get_modelcell_assocvolume_tmin(mgi);
-    }
-    if (tot_initenergyq_mapped > 0.) {
-      const double ratio = tot_initenergyq_input / tot_initenergyq_mapped;
-      printlnlog("The mapping multiplies the q energy of each cell by {:g} to keep the total of the model {:g} [erg]",
-                 ratio, tot_initenergyq_input);
+    if constexpr (INITIAL_PACKETS_ON) {
+      // the trapped radiation energy has the same volume error
+      double tot_initenergyq_mapped = tot_initenergyq_blanked;
       for (int nonemptymgi = 0; nonemptymgi < get_nonempty_npts_model(); nonemptymgi++) {
         const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
-        modelgrid_input[mgi].initenergyq = static_cast<float>(get_initenergyq(mgi) * ratio);
+        tot_initenergyq_mapped += get_initenergyq(mgi) * get_rho_tmin(mgi) * get_modelcell_assocvolume_tmin(mgi);
       }
-    } else if (tot_initenergyq_input > 0.) {
-      fatal_crash(
-          "init_grid: the mapping to the propagation grid gives no cell with q energy, but the model has {:g} [erg]. "
-          "Use a finer grid.",
-          tot_initenergyq_input);
+      if (tot_initenergyq_mapped > 0.) {
+        const double ratio = tot_initenergyq_input / tot_initenergyq_mapped;
+        printlnlog("The mapping multiplies the q energy of each cell by {:g} to keep the total of the model {:g} [erg]",
+                   ratio, tot_initenergyq_input);
+        for (int nonemptymgi = 0; nonemptymgi < get_nonempty_npts_model(); nonemptymgi++) {
+          const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
+          modelgrid_input[mgi].initenergyq = static_cast<float>(get_initenergyq(mgi) * ratio);
+        }
+      } else if (tot_initenergyq_input > 0.) {
+        fatal_crash(
+            "init_grid: the mapping to the propagation grid gives no cell with q energy, but the model has {:g} [erg]. "
+            "Use a finer grid.",
+            tot_initenergyq_input);
+      }
     }
   }
 
