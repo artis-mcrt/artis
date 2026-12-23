@@ -4,13 +4,13 @@ Thank you for your interest in ARTIS. This page gives the steps of a change. The
 [documentation site](https://artis-mcrt.readthedocs.io/) describes the code, and
 [Development setup](https://artis-mcrt.readthedocs.io/en/latest/development.html) gives the tools.
 
-No one is employed specifically to maintain ARTIS. The developers improve the code when their own research needs it,
-so an answer can take time.
+No one is employed specifically to maintain ARTIS. The developers improve the code when their own research needs it.
+They accept a pull request sometimes, and they do not promise an answer.
 
 ## Before you start
 
-- Open an [issue](https://github.com/artis-mcrt/artis/issues) for a large change. The maintainers then say whether it
-  fits the code.
+- Search the open [pull requests](https://github.com/artis-mcrt/artis/pulls) and the open
+  [issues](https://github.com/artis-mcrt/artis/issues) for work on the same subject.
 - Make one pull request for one work item. Do not put an unrelated fix in the same request.
 
 ## Make the change
@@ -56,8 +56,9 @@ reproducible results, and the portability to GPUs.
   gh workflow run updatechecksums.yml -f branch=<branch>
   ```
 
-  The workflow needs write access to the repository, and the branch must be in `artis-mcrt/artis`. Ask a maintainer
-  when you have neither. [Testing](https://artis-mcrt.readthedocs.io/en/latest/testing.html#new-reference-checksums)
+  The workflow needs write access to the repository, and the branch must be in `artis-mcrt/artis`. Without
+  that access, do not change the stored checksums. The text of the pull request then names the tests that change.
+  [Testing](https://artis-mcrt.readthedocs.io/en/latest/testing.html#new-reference-checksums)
   gives the checks before and after the workflow.
 - If your pull request changes `docs/` or `artisoptions_doc.md`, start its text with this line and put the number of
   the pull request in both places. Read the Docs builds this preview for each pull request.

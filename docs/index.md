@@ -83,8 +83,9 @@ specific features:
 - Alpha, beta, and fission decay, and time-dependent particle thermalisation for kilonovae:
   [Shingles et al. (2023), ApJL, 954, L41,
   doi:10.3847/2041-8213/acf29a](https://ui.adsabs.harvard.edu/abs/2023ApJ...954L..41S/abstract)
-- Expansion opacities and parameterised scattering/thermalisation ratio (instead of default line-by-line opacity and
-  macroatom): Shingles et al. (in prep)
+- Expansion opacities, line-binned opacities, and thermalisation of the absorbed line radiation (instead of the default
+  line-by-line opacity and macroatom): [Shingles et al. (2026), submitted to MNRAS,
+  arXiv:2611.24627](https://arxiv.org/abs/2611.24627)
 
 ## Source code availability and license
 

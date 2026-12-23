@@ -1560,6 +1560,12 @@ auto read_compositiondata() -> std::vector<int> {
           "{} + 1",
           element, nions_readin[element], uppermost_ionstage, lowermost_ionstage);
     }
+    if (nions_readin[element] > 0 && (lowermost_ionstage < 1 || uppermost_ionstage > atomicnumber + 1)) {
+      fatal_crash(
+          "compositiondata.txt element {} has the ionstages {} to {}, but they must be in the range from 1 (neutral) "
+          "to {} (the bare nucleus)",
+          element, lowermost_ionstage, uppermost_ionstage, atomicnumber + 1);
+    }
     if (!(uniformabundance >= 0)) {
       fatal_crash("compositiondata.txt element {} has the abundance {:g}, but it must be 0 or more", element,
                   uniformabundance);

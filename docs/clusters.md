@@ -266,7 +266,8 @@ and other files.
 
 ## Port the job scripts to a new cluster
 
-The scripts of `scripts/` name the modules and the partitions of four clusters. For a different cluster, copy
+The scripts of `scripts/` hold the partitions and the compiler setup of four clusters. Three of them load modules, and
+the scripts of Virgo use spack and pixi. For a different cluster, copy
 `scripts/artis-cosma8.sh` to a new file, e.g. `scripts/artis-mycluster.sh`. Change these lines of the copy:
 
 - the `#SBATCH` lines of these values, unless the variables of [Submit the job](#submit-the-job) set them:

@@ -135,8 +135,8 @@ Two values of the preset are important for the timesteps of the next section:
 
 ## 5. Set the timesteps
 
-`input.txt` comes from the test, which runs 8 of 10 timesteps. Change three lines, so that the run has 50 timesteps
-from 170 to 250 days and runs all of them:
+`input.txt` comes from the first job of the test, which runs 8 of 10 timesteps. Change three lines, so that
+the run has 50 timesteps from 170 to 250 days and runs all of them:
 
 ```text
 50                       #  1: ntimesteps: number of timesteps

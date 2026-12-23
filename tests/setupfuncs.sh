@@ -1,5 +1,6 @@
 # Helpers for the setup scripts of the end-to-end tests. The setup scripts source this file.
-# CI sources the setup scripts from bash, and a local run uses zsh, so the file must work in both.
+# tests/runtest.sh and CI source the setup scripts from bash. A setup script that you start directly runs in zsh, so
+# the file must work in both shells.
 
 # The release that supplies the atomic data archives. The cache keys of ci.yml hold the hash of
 # atomic_data_release.txt, so a new tag gives a new cache.

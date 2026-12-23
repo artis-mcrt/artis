@@ -40,6 +40,26 @@ source is in the repository root. A comment at the top of each `.cc` file descri
 | `stats.cc` | The counters of the packet events. |
 | `mpi_logging.cc` | The log files. |
 
+## The headers without a `.cc` file
+
+Each other header declares the interface of the `.cc` file with the same name.
+
+| File | Purpose |
+| --- | --- |
+| `anderson.h` | The Anderson acceleration of the iteration of the NLTE populations, T_e, and nne. |
+| `atomic.h` | The access functions for the elements, the ions, the levels, the transitions, and the photoionisation cross-sections. |
+| `constants.h` | The physical constants, the unit conversions, and low-level helpers. |
+| `gausskronrod.h` | The adaptive Gauss-Kronrod quadrature from Boost.Math. |
+| `globals.h` | The global state of the simulation. |
+| `grid_internal.h` | The state and the helper functions that the three grid files share. |
+| `inputfilestream.h` | The input file streams, for plain and for zstd compressed files. |
+| `integrator.h` | The numerical integrators of the rate coefficient integrals. |
+| `outputfilestream.h` | The output file streams, for plain and for zstd compressed files. |
+| `random.h` | The random number generator. |
+| `toms748.h` | The root finder from Boost.Math. |
+| `vectors.h` | The geometry of the 3-vectors, the Doppler factors, and the frame transformations. |
+| `version.h` | The git metadata and the build options. The Makefile writes their definitions into `version.cc`. |
+
 ## The sequence of one timestep
 
 `do_timestep()` in `sn3d.cc` calls these functions:
