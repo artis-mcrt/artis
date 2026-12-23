@@ -9,7 +9,7 @@ jobs:
             pull-requests: write
         timeout-minutes: 10
         runs-on: ubuntu-26.04-arm
-        if: github.event.pull_request.user.login == 'dependabot[bot]' || github.event.pull_request.user.login == 'pre-commit-ci[bot]'
+        if: github.event.pull_request.user.login == 'dependabot[bot]'
         steps:
             - name: Enable auto-merge for Dependabot PRs
               run: gh pr merge --squash --auto "$PR_URL"
