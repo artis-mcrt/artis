@@ -85,46 +85,27 @@ compatible with C++23. The Makefile builds three programs from the same sources:
 - `sn3d`: the main simulation. It does the radiative transfer over a sequence
   of timesteps.
 - `exspec`: it combines the packet files into spectra and light curves.
-- `unittests`: the unit tests. They cover the numeric and the parsing helpers,
-  and also some physics functions, e.g. the Compton cross-section and the
-  triangular solve of the Spencer-Fano matrix.
+- `unittests`: the unit tests of the numeric and the parsing helpers, and of some
+  physics functions.
 
 ## Repository layout
 
-- `*.cc` and `*.h` in the repository root: all of the C++ source. `sn3d.cc`,
-  `exspec.cc`, and `unittests.cc` contain the three `main()` functions. The
-  Makefile compiles every other `.cc` file into all three programs. That list
-  is the variable `common_files` in the Makefile. Add a new source file to it,
-  because the Makefile finds no file automatically.
-- `artisoptions_*.h`: the presets of the compile-time options. The build needs
-  an `artisoptions.h` in the repository root. That file is gitignored and is
-  normally a symlink to one preset. `artisoptions_doc.md` documents the options
-  in a single fenced C++ block.
-- `data/`: the physics data that comes with the code, e.g. the decay data and
-  the gamma spectra.
-- `docs/`: the pages of the documentation site. They are MyST Markdown, and
-  Read the Docs builds them with Sphinx (`docs/conf.py` and
-  `.readthedocs.yaml`). `docs/options.md` and the comparison table of
-  `docs/presets.md` are generated, so change `artisoptions_doc.md` instead.
-  `scripts/make_options_docs.py` writes them, and a pre-commit hook runs that
-  script. `scripts/check_docs.py` compares the make options, the quoted log
-  messages, and the `input.txt` table of `docs/` with the source. README.md keeps the overview
-  and links to the site.
-- `tests/`: the end-to-end tests. `runtest.sh` runs one test from its setup
-  script (`setup_*.sh`) and its input folder (`*_inputfiles/`).
-- `scripts/`: the job scripts for HPC clusters and some helper tools.
-- `third_party/`: a pruned copy of Eigen (see `third_party/eigenversion.txt`).
-  Do not edit it and do not lint it.
-- `pixi.toml`: a conda-forge environment with gcc. The MPI library comes from
-  the system. `pixi run make` is the quickest way to get a toolchain that
-  works.
+`docs/codemap.md` names the purpose of each `.cc` file and of each header that has
+no `.cc` file. The file names do not show these points:
 
-`CONTRIBUTING.md` gives the steps of a change for a human contributor, in a
-shorter form than this file. It also names when to open an issue first, and it
-says that a pull request from a fork gets no automatic run.
-`.github/pull_request_template.md`
-is the template of a pull request, and `.github/ISSUE_TEMPLATE/` holds the
-form to report a defect.
+- The Makefile compiles every `.cc` file of the variable `common_files` into all
+  three programs. Add a new source file to it, because the Makefile finds no
+  file automatically.
+- The build needs an `artisoptions.h` in the repository root. That file is
+  gitignored and is normally a symlink to one preset `artisoptions_*.h`.
+- `docs/options.md` and the comparison table of `docs/presets.md` are
+  generated, so change `artisoptions_doc.md` instead. It documents the options
+  in a single fenced C++ block. `scripts/make_options_docs.py` writes the
+  generated pages, and a pre-commit hook runs that script.
+- `third_party/` holds a pruned copy of Eigen. Do not edit it and do not lint
+  it.
+- `pixi run make` is the quickest way to get a toolchain that works. The MPI
+  library comes from the system.
 
 ## Build
 
@@ -142,9 +123,8 @@ Symlink the preset instead of a copy. The symlink keeps `artisoptions.h`
 correct when the preset changes, e.g. after a change of branch.
 
 `docs/makeoptions.md` lists the make options, and the Makefile is the
-authority. `make OPTIMIZE=OFF` is the quickest test that everything compiles. The other targets
-are `sn3d`, `exspec`, `unittests`, `check` (clang-tidy), `compile_commands.json`, `sn3dwhole`, `clean`, and `help`. `make help` prints
-one line for each target and each make option, and it needs no `artisoptions.h` and no compiler.
+authority. `make OPTIMIZE=OFF` is the quickest test that everything compiles.
+`make help` prints one line for each target and each make option.
 
 `make` puts the objects in `build/<configuration>/` and makes a symlink in the
 repository root to each program that it builds. The default target builds
@@ -161,233 +141,136 @@ Points that surprise a new agent:
 - Each option adds a suffix to the name of the build folder, so different
   option sets coexist. `GCCTOOLCHAIN` is the exception. A new option that
   changes `CXXFLAGS` must also add a suffix to `BUILD_DIR`.
-- The name of the build folder holds `_options` and a checksum of the
-  content of `artisoptions.h`, so the builds of different presets coexist.
-  Only the `_pgo` suffix of `PGO` comes after it. A
-  change of the preset or of an option value compiles all objects in a new
-  build folder, and a change back to an earlier content compiles nothing. The
-  timestamp of `artisoptions.h` has no effect, so a symlink and a copy give the
-  same build folder. Each edit of an option keeps the build folder of the old value,
-  and `make clean` removes all build folders.
+- The name of the build folder holds a checksum of the content of
+  `artisoptions.h`, so the builds of different presets coexist. A change of the
+  preset or of an option value compiles all objects in a new build folder. A
+  change back to an earlier content compiles nothing. `make clean` removes all
+  build folders.
 - The Makefile decides how the options interact, e.g. `REPRODUCIBLE=ON` with
   `FASTMATH`, and `OPENMP=ON` with `STDPAR=ON`. Read the Makefile for the rule.
-- The build uses `-Werror` for all compilers except nvc++.
 - The Makefile probes for libzstd with pkg-config and a link test, and adds
   `-DUSE_ZSTD` and the `_zstd` suffix of the build folder when it finds the
   library. `ZSTD=OFF` skips the probe. Code that needs `<zstd.h>` goes inside
   `#ifdef USE_ZSTD`.
-- clang adds `-Wunsafe-buffer-usage`, which gcc does not have. A build that is
-  clean with gcc can still fail with clang.
+- The build uses `-Werror` for all compilers except nvc++. clang adds
+  `-Wunsafe-buffer-usage`, so a build that is clean with gcc can still fail with
+  clang.
 - `TESTMODE=ON` adds the sanitizers, the extra assertions, and the hardened
   modes of the standard library. A run then needs
   `ASAN_OPTIONS=detect_stack_use_after_return=1:detect_leaks=0` and, for Open
   MPI, `OMPI_MCA_memory=^patcher`. `tests/runtest.sh` sets both when
   `TESTMODE=ON` is in the environment.
-- `GCCTOOLCHAIN` selects the gcc toolchain of nvc++. The Makefile has fallbacks
-  for some known hosts, so this option is not always necessary. CI sets it in
-  the environment.
 - The Makefile writes `version.cc` into the build folder from the git metadata,
-  from `artisoptions.h` and its symlink target, and from the compiler, but only
-  when the content changes. The file also holds the lines of the symlink target
-  that differ from the git commit HEAD, or from the preset that the symlink
-  `artisoptions_base.h` next to an untracked target names. `sn3d` and
-  `exspec` log these strings. `version.h` is a tracked file that declares the
-  strings. Keep the definitions in `version.cc`.
-  The git metadata changes at almost every git operation, so a definition in
-  the header makes `sn3d.cc` and `exspec.cc` compile again each time.
+  the options, and the compiler. `version.h` is a tracked file that declares the
+  strings. Keep the definitions in `version.cc`. The git metadata changes at
+  almost every git operation, so a definition in the header makes `sn3d.cc` and
+  `exspec.cc` compile again each time.
 
 ## Tests
 
 `make OPTIMIZE=OFF unittests && ./unittests` builds and runs `unittests.cc`.
-The `OPTIMIZE=OFF` build folder already holds the objects of the compile test,
-so only `unittests.cc` compiles again. The harness is hand-written, so there is
-no gtest and no catch. Read `unittests.cc` to see if it calls a function that
-you changed. The `constexpr` helpers also have `static_assert` checks next to
-their definitions.
+The harness is hand-written, so there is no gtest and no catch. Read
+`unittests.cc` to see if it calls a function that you changed. The `constexpr`
+helpers also have `static_assert` checks next to their definitions.
 
-The main coverage is the end-to-end tests in `tests/`. Each test does a new run
-and then a resume run, and then post-processes the packets with `exspec`.
-Continuous integration (CI) compares md5 checksums of the output files with the
-reference files in `tests/<testname>_inputfiles/`. Each test has two of them:
-`results_md5_job0.txt` and `results_md5_final.txt`. CI is the test bed. Commit
-and push early, and let CI run the full matrix.
+The main coverage is the end-to-end tests in `tests/`. `docs/testing.md`
+describes their steps, the checksums, and the parts of a new test. Read it
+before you change a test, examine a failure, or write new checksums. CI is the
+test bed. Commit and push early, and let CI run the full matrix.
 
-To repeat one test locally, run `tests/runtest.sh <testname>`. The test job in
-`.github/workflows/ci.yml` calls the same script for each step. Use
-`nebular_1d_3dgrid` as the default test. It
-builds the nebular preset with the NLTE populations, the non-thermal solver,
-and the detailed bound-free estimators on a 3D grid, so it covers the physics
-that most changes touch. The `kilonova_1d` test is faster, but it uses the LTE
-preset. The setup script downloads about 15 MB of atomic data from a GitHub
-release, so this step needs the network. The script keeps the archive in
-`tests/`, and a later run of the script uses that copy.
+To repeat one test locally, run `tests/runtest.sh <testname>`. Use
+`nebular_1d_3dgrid` as the default test. It builds the nebular preset with the
+NLTE populations, the non-thermal solver, and the detailed bound-free estimators
+on a 3D grid, so it covers the physics that most changes touch. The
+`kilonova_1d` test is faster, but it uses the LTE preset. The setup script
+downloads about 15 MB of atomic data, so this step needs the network.
 
-`tests/runtest.sh --help` lists the steps of a test in their order, and the
-names of the tests. Read a step in the script before you change it or examine
-its failure. These points are important for an agent:
+These points are important for an agent:
 
-- The script continues after a checksum step that finds different checksums.
-  At the end, it lists the files that differ.
-- To run only one step, give its name as the second argument.
+- `tests/runtest.sh --help` lists the steps. To run only one step, give its name
+  as the second argument.
 - Run `checksums_job0` only directly after `job0`. The resume run changes the
   output files.
 - During the `build` step, `artisoptions.h` of the repository root is a symlink
   to the options of the test. Start no other build at that time. After the
   step, the `sn3d` and `exspec` symlinks of the repository root point to the
   build of the test.
-
-Change a step of a test in `tests/runtest.sh`, not in `ci.yml`. The test job
-of the workflow adds only the marker files for `updatechecksums.yml`, the
-comparison with a simulation in one job, and the steps that show or upload the
-results. The `OPENMP=ON` and `STDPAR=ON` jobs have their own steps.
-
-CI builds with libzstd, so the output files are `.zst`. The checksum steps of
-`tests/runtest.sh` pipe each output file through `zstdcat` and `md5sum` and
-write the checksum under the plain name. `results_md5_job0.txt` holds the files of the
-first job, and `results_md5_final.txt` the files of the resume run and of
-`exspec`. The log files stay outside both sets, because their names do not match.
-CI also compares the lists of file names, so a missing or an extra output file
-is an error.
-
-CI makes the reference checksums on an arm64 runner with g++-16. A local build
-with `REPRODUCIBLE=ON` can give the same checksums on a different CPU type and
-with a different gcc version, but no test covers that. Examine a local mismatch
-as a real change of the results first. Let CI give the decision.
+- Change a step of a test in `tests/runtest.sh`, not in `ci.yml`. The steps with
+  artistools stay in `ci.yml`, so `tests/runtest.sh` does not need artistools.
+- CI also compares the lists of file names, so a missing or an extra output file
+  is an error.
+- Examine a local mismatch as a real change of the results first. Let CI give
+  the decision, because CI makes the reference checksums on arm64 with g++-16.
 
 A change that must not alter the results must give identical checksums in CI.
 For such a change, a checksum mismatch is an error in the change. Find and
 correct the cause. Do not regenerate the checksums.
 
 If a change alters the numerical results for a good reason, regenerate the
-stored checksums yourself with the `updatechecksums.yml` workflow. This needs
-write access to the repository, and the branch must be in `artis-mcrt/artis`.
-Without these, ask a maintainer to start the workflow. Do not start the workflow
-if all of the CI tests pass. The stored checksums are then correct.
-
-1. Wait until the CI run of the head commit is complete.
-2. Make sure that each failed test job failed only at a checksum step, with no
-   crash and no failed assertion.
-3. Make sure that only the tests that the change must affect have different
-   checksums.
-4. Start the workflow with the branch of the pull request as the input. Without
-   `--ref`, `gh` runs the reviewed version of the workflow on `main`. The
-   workflow gets a token with write access, so it runs only from `main`. The
-   first command prints the URL of the new run, and the URL ends with the run
-   ID. The second command waits until the run is complete and fails if the run
-   fails.
-
-   ```sh
-   gh workflow run updatechecksums.yml -f branch=<branch>
-   gh run watch <run ID> --exit-status
-   ```
-
-5. If the run fails, read its log and correct the cause.
-6. Read the log of the workflow. Make sure that it selected the artifact of the
-   head commit.
-7. Make sure that the CI run of the commit with the new checksums passes.
-
-The workflow takes the checksums from the nearest commit in the history of the
-branch head that has a complete artifact, and it pushes a commit with them. A
-crash or a failed assertion in a test job leaves the artifact incomplete. The
-workflow then takes an older commit and gives only a warning. An older commit is
-correct only if the later commits do not change the results.
+stored checksums yourself with the `updatechecksums.yml` workflow. Obey each
+step of "New reference checksums" in `docs/testing.md`. Do not start the
+workflow if all of the CI tests pass, or if a test job failed with a crash or a
+failed assertion. After a crash, the workflow takes the checksums of an older
+commit and gives only a warning.
 
 Say in the commit message and in the pull request that you expect the results to
 change. Name the tests that change.
 
-A new end-to-end test must run in CI in about ten minutes or less. Every push
-runs the full matrix.
+A new end-to-end test must run in CI in about ten minutes or less.
 
 ## Continuous integration
 
-The workflows in `.github/workflows/`:
+The files in `.github/workflows/` describe each workflow. These points are
+important for a change of the code:
 
-- `ci.yml` runs each model of its `testname` matrix on arm64, and compares the
-  checksums. For `nebular_1d_3dgrid`, it also runs all the timesteps in one
-  job and compares the outputs with the outputs of the two jobs. Two more jobs
-  run one model with `OPENMP=ON` and with `STDPAR=ON`. These two jobs compare
-  no checksums (see "Reproducible results"). In the merge queue, one more job
-  fails in seconds if the merge group has other checksums than the pull
-  request for a test that the pull request changes. The checksums of the
-  combined code are then unknown, so the pull request must merge `main` and get
-  new checksums. The merge queue removes the pull request only if this job is
-  a required check.
-- `cislowtestmode.yml` calls `ci.yml` again with `TESTMODE=ON`. The sanitizers
-  and the extra assertions make this run slow, so `ci.yml` gives it a longer
-  timeout. This workflow does not enforce the checksums, because both checksum
-  steps then continue after an error. It skips the tests that the `exclude`
-  list of the `ci.yml` matrix names, because other tests reach their code.
-- `ci-checks.yml` runs the pre-commit hooks, clang-tidy, and cppcheck, and it
-  builds the documentation site with `-W`, so a broken cross-reference stops
-  the job. It then compiles the code with each compiler of its matrix, and on macOS, with
-  hipcc, and with nvc++. The GPU compilers build the classic and the nebular
-  presets with `STDPAR=ON GPU=ON`. The matrix entries with `extrabuilds: true`
-  and the macOS job also do the OpenMP builds, the STDPAR builds, and the
-  builds of the remaining presets. The options and the `if` conditions of these
-  steps say which compiler skips a build and which build uses `OPTIMIZE=OFF`.
-  The gcc and the clang jobs also build and run the unit tests, for the classic
-  and for the nebular preset.
-- `updatechecksums.yml` writes the reference checksums of a branch (see
-  "Tests"). It runs only from `main`, and it takes the branch as an input.
-- `depapprove.yml` enables auto-merge for the pull requests of Dependabot and
-  of pre-commit-ci.
-- `labeler.yml` labels each pull request from the paths of its changed files.
-  The rules are in `.github/labeler.yml`. For example, `checksums changed`
-  shows a change of the stored checksums, and `no C++ changes` shows that no
-  C++ file changes.
-  The workflow removes a label when its rule no longer matches.
-- `copilot-setup-steps.yml` runs when you change that file, or when you start
-  it by hand.
-- `linkcheck.yml` builds the site with the `linkcheck` builder once each week.
-  `linkcheck_ignore` of `docs/conf.py` holds the pages that give the status 405
-  to an automated request.
+- CI compiles the code with gcc, clang, nvc++, hipcc, and Apple Clang, and also
+  with `GPU=ON`. Your code must compile with each of them.
+- A new compile-time option must go into every `artisoptions_*.h` preset,
+  because CI finds the presets with a glob.
+- `cislowtestmode.yml` runs the tests with `TESTMODE=ON` and does not enforce the
+  checksums. The `OPENMP=ON` and `STDPAR=ON` jobs compare no checksums (see
+  "Reproducible results").
+- If the merge queue has other checksums than the pull request, merge `main` and
+  get new checksums.
+- CI reads output files of each test with artistools (see "Input and output
+  files"). `tests/artistools_requirement.txt` can name a branch of artistools,
+  but the merge queue accepts only a release.
 
-The first three run on each push, except on a `classic*` branch. Your code
-must therefore compile with each of these compilers, and also on the paths for
-`GPU=ON`. A new compile-time option must go into every `artisoptions_*.h`
-preset, because CI finds the presets with a glob.
+These points are important for a change of a workflow:
 
-CI also installs the artistools Python package and plots the output of each
-test (see "Input and output files").
+- A branch that changes only text files runs no simulation.
+  `scripts/text_only_change.py` holds the allowlist. Add a path to it only if no
+  build and no end-to-end test reads the file.
+- Give each new step of the test job the condition on `TEXT_ONLY_CHANGE`. A
+  `paths` filter or a job-level condition leaves the required check of a matrix
+  job pending, and the pull request then cannot merge.
+- Install the apt packages with `.github/apt_install.sh`. It sets a time limit
+  and tries again, because a mirror can be very slow.
+- `updatechecksums.yml` and `depapprove.yml` have write access. Keep
+  `updatechecksums.yml` on `main` only.
 
 ## Linting and formatting
 
-- clang-format uses a Google-based style with a limit of 120 columns
-  (`.clang-format`). It applies to all C++ files except `third_party/`.
-- clang-tidy has a long list of checks (`.clang-tidy`) and makes almost every
-  diagnostic an error. Make the compile database with the Makefile, then name
-  the files that you changed:
+`docs/development.md` describes the tools and their settings. Run
+`prek run --all-files` for the pre-commit hooks. CI stops on any diagnostic of
+clang-tidy or cppcheck. For clang-tidy, name the files that you changed:
 
-  ```sh
-  make TESTMODE=ON compile_commands.json
-  run-clang-tidy grid.cc
-  ```
+```sh
+make TESTMODE=ON compile_commands.json
+run-clang-tidy grid.cc
+```
 
-  Each build of a program and the `make` pre-commit hook also write the
-  database. The recipe needs python3 and replaces the file only when the
-  content changes. A host without python3 gets a message and a normal build.
-  The database always has the flags of `TESTMODE=ON`, also when the build does
-  not, so that clangd and clang-tidy examine the body of each
-  `assert_testmodeonly()`. `make TESTMODE=ON check` runs the same check as CI
-  over all three programs and takes many minutes. Never make the database with
-  `compiledb`, because it drops `mpicxx` from each command and every diagnostic
-  is then false.
-- cppcheck runs in CI and stops the job on an error. Read the command in
-  `ci-checks.yml`: it excludes `third_party`, and it suppresses some message
-  types that the code does not correct. Write a suppression as an inline
-  `// cppcheck-suppress <id>` comment. That comment works because the command
-  has `--inline-suppr`.
-- The pre-commit hooks (`.pre-commit-config.yaml`, run with `prek`) apply
-  clang-format, more than a dozen whitespace and file checks, the two
-  documentation scripts, and a `make OPTIMIZE=OFF` compile. `prek run --all-files` runs all of them. CI runs
-  the same hooks but skips the compile. One check finds a destroyed symlink,
-  which is important here: `CLAUDE.md` is a symlink to `AGENTS.md`.
-- The Python scripts in `scripts/` get the checks of artistools: ruff with all
-  rules, pyrefly with the strict preset, and ty. `scripts/ruff.toml`,
-  `scripts/pyrefly.toml`, and `scripts/ty.toml` hold the settings. Keep them
-  equal to `pyproject.toml` of artistools. The scripts use only the standard
-  library. Add a new dependency of a script to the `additional_dependencies`
-  of both type-check hooks, so that the checkers can resolve its imports.
+- The compile database always has the flags of `TESTMODE=ON`, so that clangd and
+  clang-tidy examine the body of each `assert_testmodeonly()`.
+- Never make the database with `compiledb`, because it drops `mpicxx` from each
+  command and every diagnostic is then false.
+- Write a cppcheck suppression as an inline `// cppcheck-suppress <id>` comment.
+  A suppression that matches no message is an error.
+- `CLAUDE.md` is a symlink to `AGENTS.md`. A pre-commit hook finds a destroyed
+  symlink.
+- The scripts in `scripts/` use only the standard library. Keep the settings in
+  `scripts/*.toml` equal to `pyproject.toml` of artistools. Add a new dependency
+  of a script to the `additional_dependencies` of both type-check hooks.
 
 ## Code conventions
 
@@ -581,8 +464,12 @@ The code must compile with nvc++ and with hipcc, also with `STDPAR=ON GPU=ON`.
 
 - The artistools Python package reads the output files. Do not change their
   formats. Do not make them optional. `linelist.out` must stay
-  byte-compatible. CI plots each test with artistools, so a change of a format
-  fails CI there.
+  byte-compatible. CI reads these files with artistools, so a change of their
+  format fails CI there:
+  - the estimator files and `deposition.out` of each test;
+  - the NLTE files and the radiation field files of the tests that write them;
+  - the files that the plot steps of `ci.yml` read, e.g. the packet files and
+    `linelist.out`.
 - The numeric values of some enumerations are also part of that interface, e.g.
   `packet_type`, `absorption_type`, and the `EMTYPE_*` constants in `packet.h`.
   Do not renumber them.
@@ -697,8 +584,10 @@ Do the text edits first. They can make a finished compile out of date.
 1. Add a new compile-time option to every `artisoptions_*.h` preset and to
    `artisoptions_doc.md`. Put it under the same heading and at the same
    position in each file. Then run `scripts/make_options_docs.py`, which writes
-   `docs/options.md` again. The pre-commit hook runs the script and stops when
-   a preset holds an option that `artisoptions_doc.md` does not describe.
+   `docs/options.md` again. The pre-commit hook runs the script. The script
+   stops when a preset declares an option that `artisoptions_doc.md` does not
+   describe. It also stops when the type or the parameter list of an option
+   differs between a preset and `artisoptions_doc.md`.
 2. Search `tests/setup_*.sh`, `.github/workflows/ci.yml`, and `docs/` for the
    name of an option that you renamed or removed, or whose type or form you
    changed. The test files change options with `setoption` from

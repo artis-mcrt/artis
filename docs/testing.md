@@ -12,6 +12,19 @@ make unittests && ./unittests
 Continuous integration (CI) runs them for the classic and the {term}`NLTE` nebular {term}`presets <preset>`. The
 harness is hand-written, so there is no gtest and no catch.
 
+The last tests write a small model atom and a model with one cell into a temporary folder, and run the initialisation
+of `sn3d`. The cell has a Planck radiation field with T_R = T_e and a dilution factor W = 1. In this thermodynamic
+equilibrium, the tests compare these results with the known solution:
+
+- the Saha-Boltzmann populations of the {term}`LTE` solver;
+- the detailed balance of each rate and its inverse rate;
+- the bound-free heating and the free-bound cooling of each ion;
+- the sum of the cooling processes of the k-packets;
+- the populations of the NLTE solver, which must be the Saha-Boltzmann populations.
+
+The classic preset has no NLTE levels and uses the bound-free heating estimators. For that preset, the tests skip the
+check of the bound-free heating and the check of the NLTE solver.
+
 ## The end-to-end tests
 
 The `tests` folder holds small end-to-end test models. `tests/runtest.sh` runs one of them:
@@ -79,11 +92,20 @@ change that must not alter the results, a mismatch in CI is an error in the chan
 
 ## Continuous integration
 
-CI runs on every push, except on a branch whose name starts with `classic`. It builds with `REPRODUCIBLE=ON ZSTD=ON FASTMATH=OFF MAX_NODE_SIZE=2` and compares md5 checksums of the
+CI runs on every push, except on a branch whose name starts with `classic`. For a branch that changes only text files,
+e.g. the pages of `docs/`, the tests run no simulation. `ci.yml` finds such a branch from the files that changed since
+its merge base on `main`, and `scripts/text_only_change.py` holds the list of the text files. The required checks of the
+tests then pass in seconds. The merge queue and `main` always run the simulations.
+
+CI builds with `REPRODUCIBLE=ON ZSTD=ON FASTMATH=OFF MAX_NODE_SIZE=2` and compares md5 checksums of the
 output files with the reference checksums in the `tests/*_inputfiles` folders. It also compiles every
 `artisoptions_*.h` preset with gcc and clang, and the classic and the NLTE nebular presets additionally with Apple
-Clang, nvc++, and hipcc, including the GPU code paths. CI installs artistools and plots the output of each test, so a
-change of an output format fails CI there.
+Clang, nvc++, and hipcc, including the GPU code paths. CI installs artistools. It reads the estimator files and
+`deposition.out` of each test, and the NLTE and radiation field files of the tests that write them. It also plots the
+light curves, and the spectra of most tests. A change of the format of these files fails CI there.
+
+CI installs the artistools requirement of `tests/artistools_requirement.txt`. A pull request can set it to a branch of
+artistools, but the merge queue accepts only a release.
 
 Once each week, a separate workflow builds the site with the `linkcheck` builder of Sphinx and tests every link.
 
@@ -161,8 +183,13 @@ The plot steps of `ci.yml` also select a time from the start of the test name, e
 stops with an error if this time is outside the valid time range of the test. Make sure that the time of each plot
 step is in the valid time range of the new test.
 
+Each step of the test jobs in `ci.yml` has a condition on `TEXT_ONLY_CHANGE`, so a branch that changes only text files
+runs no simulation. Give each new step of these jobs, e.g. a cache step or a plot step, the condition
+`env.TEXT_ONLY_CHANGE != 'true'`.
+
 `tests/runtest.sh` finds the test from its setup script. Commit the test with no reference checksums. A checksum step
 without a reference file compares nothing and gives a warning. After the first complete CI run, the "Update checksums"
 workflow writes the reference checksums.
 
-A new test must run in CI in about ten minutes or less. Every push runs the full matrix.
+A new test must run in CI in about ten minutes or less. Each push runs the full matrix, except for a branch that changes
+only text files.

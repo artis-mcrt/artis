@@ -75,15 +75,16 @@ constexpr bool FORCE_SPHERICAL_ESCAPE_SURFACE;
 // including the stable component, instead of the mass in compositiondata.txt.
 constexpr bool USE_CALCULATED_MEANATOMICWEIGHT;
 
-// Multiply these rates by the clumping factor of the cell:
+// Include the clumping of the gas in a cell in the rates of the collisions, the recombination, the charge transfer, and
+// the free-free processes. The code multiplies these rates by the clumping factor of the cell:
 // - collisional excitation, de-excitation, ionisation, and recombination;
-// - radiative and stimulated recombination, and collisional capture;
+// - radiative and stimulated recombination, and dielectronic capture;
 // - free-free heating and cooling, and bound-free cooling;
 // - the charge transfer reactions;
 // - the photoionisation equilibrium of the elements without NLTE levels. The Saha balance is unaffected.
 // With USE_LUT_PHOTOION, the stimulated recombination correction inside the tabulated photoionisation
 // coefficients cannot include the clumping factor of the cell. The stimulated recombination then gets the factor
-// through the direct bound-free integrals and through the departure ratios of the packet opacity.
+// only through the departure ratios of the packet opacity.
 constexpr bool USE_MICROCLUMPING;
 
 // The clumping factor of a cell from the time and the radial velocity. The code passes
@@ -104,6 +105,42 @@ constexpr bool PHIXS_CLASSIC_NO_INTERPOLATION;
 // The number of temperature points of the rate coefficient tables, spaced in log T between MINTEMP and MAXTEMP.
 constexpr int RATECOEFF_TABLESIZE;
 
+// Select the quadrature of the rate coefficient integrals over the frequency range of a photoionisation
+// cross-section table. The option applies to the integrals of these coefficients:
+// - the spontaneous recombination coefficient;
+// - the bound-free cooling coefficient;
+// - the photoionisation coefficient;
+// - the bound-free heating coefficient.
+// The values of the option select these quadratures:
+// - false: adaptive 61-point Gauss-Kronrod quadrature over the frequency range of the integral. The quadrature
+//   compares its error estimate with a tolerance on the scale of the frequency interval in Hz, so it never divides
+//   the interval. A table has NPHIXSPOINTS table points, usually more than 61, so the quadrature does not resolve
+//   the structure of the cross section. For the Fe I ground state of a test data set with 500 table points in each
+//   table, the spontaneous recombination coefficient is 9% too low at 10000 K.
+// - true: the composite Simpson rule with a sample at each table point and at the middle of each table interval.
+//   The integral over a table interval from nu_a to nu_b is (nu_b - nu_a) / 6 * (f(nu_a) + 4 f(nu_mid) + f(nu_b)).
+//   Here f is the integrand, and nu_mid is the middle of the interval. The rule needs about 16 times more
+//   evaluations of the integrand for 500 table points.
+//
+// The frequency range of each integral starts at the threshold frequency nu_edge and ends at the last table point.
+// For a phixsdata.txt file without phixsdata_v2.txt, it ends at 10 times nu_edge.
+//
+// The Simpson rule is accurate only when the Boltzmann factor of the integrand changes little in one table
+// interval. Let x = h delta_nu / (k T), where delta_nu is the width of a table interval. For the Fe IV ground
+// state of the same data set, x is 1.1 at 6000 K and 3.2 at 2000 K. At 6000 K, the spontaneous recombination
+// coefficient of each continuum is within 0.05% of the sum of one Gauss-Kronrod quadrature for each table
+// interval. At 2000 K, the spontaneous recombination coefficient of Fe IV is 2.7% too high, and its bound-free
+// cooling coefficient is 6.9% too low. The Gauss-Kronrod quadrature of false has errors of 0.15% and 0.8% there.
+//
+// With PHIXS_CLASSIC_NO_INTERPOLATION, the cross section is a step function with a step at each table point. The
+// error of the Simpson rule is then up to 33% for the same data set. The rounding of each sample position selects
+// the value at a step, so the result can also change by some percent between compilers and CPUs.
+//
+// A GPU build uses the Simpson rule for both values. For false, it has 2 * NPHIXSPOINTS + 1 equally spaced samples,
+// and most of them do not lie on a table point. Neither quadrature has a break point at an edge of a radiation
+// field bin, so the integrals with the binned radiation field keep an error from the steps of the field.
+constexpr bool RATECOEFF_INTEGRALS_USE_SIMPSON_RULE;
+
 // The limits [K] of T_e, T_J, the initial temperature, and the T_R of the whole spectrum. The code clamps them
 // into this range. The rate coefficient tables cover this range, and the accelerator rejects a step outside it.
 // The bins of the radiation field have their own T_R limits in radfield.cc.
@@ -114,8 +151,9 @@ constexpr double MAXTEMP;
 // recombrates.txt, if that file exists.
 constexpr double RECOMBCALIBRATION_T_ELEC;
 
-// The lower bound of the level populations, the ion populations, and the electron density nne [cm^-3]. A level
-// population from the NLTE solver has no lower bound, and an absent element has zero population.
+// The lower bound of the level populations and the ion populations [cm^-3]. A level population from the NLTE solver
+// has no lower bound, and an absent element has zero population. The lower bound of the electron density nne is the
+// larger value of MINPOP and the smallest normal 32-bit float, which is approximately 1.18e-38 (MINNNE in ltepop.h).
 constexpr double MINPOP;
 
 // --- Ionisation and excitation ---
@@ -143,8 +181,9 @@ constexpr bool FORCE_SAHA_ION_BALANCE(int element_z);
 
 // The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. The first pass is iteration 0, so a
 // cell makes at most NLTE_TE_NNE_MAXITER + 1 passes. With NT_SPENCERFANO and COLLISIONAL_HEATING_FROM_LEVELPOPS, a
-// cell makes one more pass when an element falls back to LTE in the last pass. That pass removes the element from the
-// excitation list of the Spencer-Fano solution. The cell makes at most one extra pass for each element.
+// cell makes one more pass when an element falls back to LTE or leaves the LTE fallback in the last pass. That pass
+// makes the excitation list of the Spencer-Fano solution again, because the list holds no transition of an element in
+// the LTE fallback. The number of extra passes cannot exceed the number of elements.
 constexpr int NLTE_TE_NNE_MAXITER;
 
 // Anderson acceleration (Anderson 1965, Journal of the ACM, 12, 547-560, doi:10.1145/321296.321305) of the
@@ -162,12 +201,16 @@ constexpr int NLTE_TE_NNE_MAXITER;
 // the state is then different. A new non-thermal solution also clears the history. The loop rejects five kinds
 // of step:
 // - a step outside [MINTEMP, MAXTEMP];
-// - a step with an electron density below MINPOP;
+// - a step with an electron density below its lower bound (see MINPOP);
 // - a step with an electron density above the total electron density of the cell;
 // - a step with an ion population below MINPOP or above the population of its element;
 // - a step away from the map output that is larger than twice the residual.
 // The convergence test comes before the injection, so a converged cell keeps the output of a plain pass. A cell
-// that reaches NLTE_TE_NNE_MAXITER also ends with a plain pass.
+// that reaches NLTE_TE_NNE_MAXITER also ends with a plain pass. A pass with a new non-thermal solution (see
+// SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF) makes no injection. If nne per ion differs by more than
+// NLTE_TE_NNE_RELTOL from that of the previous non-thermal solution of the timestep, the loop does not stop before
+// the NLTE solutions of that pass. These NLTE solutions are the first with the new non-thermal solution. If the
+// test before them passed, the loop tests the convergence again after them, as it does without the acceleration.
 constexpr bool NLTE_TE_NNE_USE_ANDERSON_ACCEL;
 
 // The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. Without the acceleration, the
@@ -177,7 +220,9 @@ constexpr bool NLTE_TE_NNE_USE_ANDERSON_ACCEL;
 // The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value,
 // limited to [0.5, 0.95]. The first sample after a reset uses rho = 0.5. T_e and nne each get an estimate, and
 // the larger one counts. A pass with a changed map skips the estimate. With the charge transfer reactions or
-// the acceleration, the same value is the tolerance of the ion population test.
+// the acceleration, the same value is the tolerance of the ion population test. With the acceleration, it is also
+// the limit for the difference of nne per ion between two non-thermal solutions (see
+// NLTE_TE_NNE_USE_ANDERSON_ACCEL).
 constexpr double NLTE_TE_NNE_RELTOL;
 
 // Solve the NLTE rate matrix with the Grassmann-Taksar-Heyman (GTH) state elimination (Grassmann, Taksar & Heyman 1985,
@@ -219,7 +264,7 @@ constexpr bool NLTE_USE_GTH_SOLVER;
 // gives c_heatcapacity and the k-packet energy factor of each cell.
 constexpr std::optional<int> NLTE_TIME_DEPENDENT_FIRST_TIMESTEP;
 
-// Reject an NLTE solution with one of these faults:
+// Reject an NLTE solution that is not physical. Each of these faults rejects the solution:
 // - a population that is not finite;
 // - a ground population below MINPOP;
 // - a population below -MINPOP;
@@ -244,8 +289,15 @@ constexpr float STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING;
 constexpr std::optional<double> NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION;
 
 // Include the charge transfer reactions in the NLTE population solver. The published fits come from
-// data/chargetransfer.txt, which holds reactions with hydrogen and helium (Kingdon & Ferland 1996, ApJS, 106, 205-211,
-// doi:10.1086/192335). The code estimates the other electron
+// data/chargetransfer.txt, which names the source of each reaction:
+// - the reactions with hydrogen from the Cloudy data files: Kingdon & Ferland (1996), ApJS, 106, 205-211,
+//   doi:10.1086/192335, with the later updates of Cloudy;
+// - the reactions of Ge, Se, Br, Kr, Rb, and Xe with hydrogen: Sterling & Stancil (2011), A&A, 535, A117,
+//   doi:10.1051/0004-6361/201117584;
+// - the recombination with neutral helium: Arnaud & Rothenflug (1985), A&AS, 60, 425-457, bibcode
+//   1985A&AS...60..425A.
+//
+// The code estimates the other electron
 // captures from a neutral donor at startup (see chargetransfer.cc). A singly charged ion gets a flat rate of
 // 1e-12 cm3/s, the median of the tabulated rates, for an energy release up to 4 eV. Above 4 eV it gets the
 // radiative floor of 1e-14 cm3/s. An ion with a charge of two or more gets a multichannel Landau-Zener
@@ -395,11 +447,14 @@ constexpr NonThermalScheme NT_SCHEME;
 // points) is in nonthermal.h, and SF_EMIN and SF_EMAX (the grid limits in eV) are at the top of nonthermal.cc.
 // They apply to every preset.
 
+// The fractional change of nne per ion that gives a new Spencer-Fano solution in a later NLTE iteration of the same
+// timestep. The value 0.5 means 50 percent, and nne per ion is nne divided by the total ion density.
+//
 // From timestep num_lte_timesteps + 1, the code solves the Spencer-Fano equation at the first NLTE iteration of each
 // timestep. Before that timestep, the code uses the work function approximation.
-// A later iteration of the same timestep keeps that solution, unless nne per ion (nne divided by the total ion
-// density) changed by this fraction or more, e.g. 0.5 for 50 percent. A value of 0 gives a new solution at each
-// iteration.
+// A later iteration of the same timestep keeps that solution, unless nne per ion changed by this fraction or more. A
+// value of 0 gives a new solution at each iteration. With COLLISIONAL_HEATING_FROM_LEVELPOPS, an iteration also makes
+// a new solution after an element falls back to LTE or leaves the LTE fallback.
 // This value has an effect only with NT_SPENCERFANO.
 constexpr double SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF;
 
@@ -430,15 +485,17 @@ constexpr bool SF_AUGER_CONTRIBUTION_ON;
 
 // The thermalisation of the non-thermal particles (positrons, electrons, and alpha particles):
 // - INSTANTFULLDEPOSITION deposits the particle energy at once;
-// - TIMEDEPENDENT transports the particles with the Monte Carlo method;
+// - TIMEDEPENDENT keeps the particles in the gas of their cell, and they lose their energy over time at the
+//   collisional loss rate for the density of the cell;
 // - TIMEDEPENDENT_WITH_ADIABATIC_LOSS adds the adiabatic loss rate E (E + 2 m c^2) / ((E + m c^2) t) of the
 //   kinetic energy E to the collisional loss rate. This rate is 2E/t for a non-relativistic particle. Only the
 //   collisional share of the lost energy heats the gas;
 // - TIMEDEPENDENT_WITH_ADIABATIC_LOSS_ULTRARELATIVISTICLIMIT is the same as TIMEDEPENDENT_WITH_ADIABATIC_LOSS, but it
 //   uses the ultra-relativistic limit E/t of the adiabatic loss rate. This rate is a factor of 2 too low for a
 //   non-relativistic particle, for example an alpha particle from a radioactive decay;
-// - TIMEDEPENDENTWITHGAMMAPRODUCTS also transports the electrons and positrons from Compton scattering,
-//   photoelectric absorption, and pair production, instead of an instant deposition;
+// - TIMEDEPENDENTWITHGAMMAPRODUCTS is the same as TIMEDEPENDENT, and it also gives this gradual energy loss to the
+//   electrons and positrons from Compton scattering, photoelectric absorption, and pair production, instead of an
+//   instant deposition;
 // - BARNES and WOLLAEGER use analytic thermalisation efficiencies (Barnes, Kasen, Wu & Martínez-Pinedo 2016,
 //   ApJ, 829, 110, doi:10.3847/0004-637X/829/2/110; Wollaeger, Korobkin, Fontes, Rosswog, Even & Fryer 2018,
 //   MNRAS, 478, 3298-3334, doi:10.1093/mnras/sty1018).
@@ -546,9 +603,10 @@ constexpr bool SAMPLE_RPKT_EMISSION;
 // option.
 constexpr bool VPKT_ON;
 
-// Write a line to the file vpackets/vpackets_<rank>.out for each emission of a real packet in a thin cell whose
-// virtual packets escape in at least one observer direction of vpkt.txt. The line holds the arrival time, the
-// frequency, and the energy of the contribution to each direction. This needs VPKT_ON.
+// Write a line to the file vpackets/vpackets_<rank>.out for each emission or scattering of a real packet in a thin
+// cell whose virtual packets escape in at least one observer direction of vpkt.txt. The line starts with the emission
+// type, the true emission type, the absorption type, and the absorption frequency of the real packet. Then it holds
+// the arrival time, the frequency, and the energy of the contribution to each direction. This needs VPKT_ON.
 constexpr bool VPKT_WRITE_CONTRIBS;
 
 // --- Binned opacities ---
@@ -587,7 +645,8 @@ constexpr double LINE_BINNED_CAPPED_TAU_MAX;
 
 // --- Output files ---
 
-// Write the text of all MPI ranks into one combined file of the job folder for each of these types:
+// Write one combined file of all MPI ranks for each file type, instead of one file for each rank. The job folder then
+// holds these files:
 // - estimators_allranks.out;
 // - nlte_allranks.out;
 // - radfield_allranks.out;

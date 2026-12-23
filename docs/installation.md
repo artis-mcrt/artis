@@ -11,13 +11,14 @@
 - The OpenMP runtime library, but only for a build with `OPENMP=ON` and clang. The package is `libomp` with homebrew
   and `libomp-dev` on Debian and Ubuntu.
 
-The end-to-end tests of `tests/runtest.sh` (see [Testing](testing.md)) need more:
+The [end-to-end tests](testing.md#the-end-to-end-tests) also need these programs and libraries.
 
-- Open MPI itself, because the script gives `mpirun` options that only Open MPI accepts;
-- libzstd, which is the package `libzstd-dev` on Debian and Ubuntu, and `libzstd-devel` on Fedora;
-- the commands `zstd`, `md5sum`, `curl`, `tar`, `xz`, `python3`, `perl`, and `rsync`.
+- Open MPI. The script `tests/runtest.sh` uses `mpirun` options that only Open MPI accepts.
+- libzstd. Install `libzstd-dev` on Debian and Ubuntu or `libzstd-devel` on Fedora.
+- Python 3.11 or later as `python3`. The `exspec` step calls `scripts/mergeangleres.py` even for a 1D model.
+- The commands `zstd`, `zstdcat`, `md5sum`, `curl`, `tar`, `xz`, `perl`, and `rsync`.
 
-[uv](https://docs.astral.sh/uv/) is separate from the build. It gives artistools and runs the Python helper scripts of `scripts/`. On an HPC cluster, a module or a spack command gives the compiler and the MPI library. For the clusters that we use, the top of the Slurm script in `scripts/artis-*.sh` names the modules that work.
+[uv](https://docs.astral.sh/uv/) is separate from the build. It gives artistools and runs the Python helper scripts of `scripts/`. On an HPC cluster, a module or a spack command gives the compiler and the MPI library. For the clusters that we use, the top of the Slurm script in `scripts/artis-*.sh` holds the commands that work.
 
 With Open MPI, select the compiler with an environment variable:
 
@@ -30,7 +31,7 @@ export OMPI_CXX=g++
 Install the LLVM tools, Open MPI, and the other dependencies with homebrew:
 
 ```sh
-brew install llvm lld libomp open-mpi pkgconf zstd coreutils prek
+brew install llvm lld libomp open-mpi pkgconf zstd coreutils python prek
 ```
 
 Homebrew keeps the LLVM tools and the GNU tools of coreutils out of the standard path, so put their two folders
@@ -49,7 +50,8 @@ The homebrew LLVM gives clang, clang-format, clang-tidy, and the clangd language
 
 - The MPI library must come from the system, e.g. from a module on a cluster.
 - To use the gcc of pixi for the commands below, start `pixi shell` first.
-- If the link stops with undefined references from the MPI library, export `LDFLAGS` with `-Wl,-rpath-link` and the library folder of the MPI library. The job scripts for Leonardo and Virgo show examples.
+- If the link stops with undefined references from the MPI library, export `LDFLAGS` with `-Wl,-rpath-link`. Give it the folders of the libraries that the MPI library needs. The job scripts for Leonardo and Virgo show examples.
+  [Build in a login shell on Virgo](clusters.md#build-in-a-login-shell-on-virgo) explains the lines for Virgo.
 
 ## Parallel builds
 

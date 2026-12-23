@@ -77,8 +77,9 @@ rank
   See [Running sn3d](running.md).
 
 restart file
-  A file `gridsave_ts*.tmp` or `packets_*_ts*.tmp` that holds the state of a run at the start of a timestep. A resumed
-  run must use the binary that wrote the file.
+  A file that holds the state of a run at the start of a timestep, e.g. `gridsave_ts*.tmp` or `packets_*_ts*.tmp`. A run
+  with virtual packets writes more of these files (see [Output files](outputfiles.md#the-files-of-the-whole-simulation)).
+  A resumed run must use the binary that wrote the file.
 
 Sobolev approximation
   The approximation that a packet meets a line at one point. The expansion of the ejecta shifts the comoving frequency
@@ -104,5 +105,6 @@ virtual packet
   doi:10.1093/mnras/stv657 describe the scheme.
 
 Ye
-  The electron fraction, which is the number of electrons per baryon. `Ye.txt` or a column of `model.txt` gives it.
+  The electron fraction, which is the number of electrons per baryon. In neutral matter, it is equal to the number of
+  protons per baryon. `Ye.txt` or a column of `model.txt` gives it.
 :::

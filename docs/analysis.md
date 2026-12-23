@@ -10,12 +10,20 @@ its options.
 ```sh
 artistools describe <model folder>
 artistools check <model folder>
-artistools logsummary <model folder>
+artistools logsummary --ranks all <model folder>
 ```
 
-`describe` gives the grid, the {term}`timesteps <timestep>`, and the options of the run. It also names the command that reads each output
-file. `check` gives one row for each check of the results. `logsummary` counts each kind of warning in the logs of
-{term}`rank` 0.
+`describe` gives the grid, the {term}`timesteps <timestep>`, and the options of the run.
+It also names the command that reads each output file.
+
+`check` gives one row for each check of the results. A warning or an error gives an exit status of 1.
+The row `log messages` counts the messages of {term}`rank` 0.
+Use `logsummary --ranks 0` to see these messages by type.
+Use `logsummary --ranks all` to include the cells that other ranks update.
+
+The row `energy` compares the time integrals of the bolometric luminosity and the deposition rate.
+The check weights each quantity by time. The ratio can differ from 1 if the ejecta store substantial thermal energy
+at either end of the interval.
 
 ## Commands for each task
 
@@ -37,12 +45,17 @@ file. `check` gives one row for each check of the results. `logsummary` counts e
 | the time that each rank took | `artistools plotlogfiles <model folder>` |
 | the core hours of all jobs | `artistools corehours <model folder>` |
 
-`plotspectra` accepts only the times at which the whole model can have sent light to the observer. The row
-`arrival times` of `artistools check` gives that range. `plotnltepops` needs a run with {term}`NLTE` levels.
+By default, `plotspectra` requires the entire timestep to lie within the
+[range of arrival times](planning.md#the-time-range).
+The row `arrival times` of `artistools check` gives that range. `plotnltepops` needs a run with {term}`NLTE` levels.
 
 ## Direction-resolved results
 
-A 2D or a 3D model gives a spectrum and a light curve for each direction bin.
+A 2D or a 3D input model gives an r-packet spectrum and a light curve for each direction bin.
+A 1D input model gives only the angle average of the r-packets, even on a 3D propagation grid.
+The gamma-ray files always give the angle average. The [virtual packets](outputfiles.md#the-virtual-packet-files)
+use the directions in `vpkt.txt`.
+
 If you ran the simulation manually, [merge the direction bins](exspec.md#read-the-spectra-of-each-direction) before you plot the spectra or light curves.
 Each number after `--plotviewingangle` selects one bin.
 
@@ -60,7 +73,9 @@ artistools plotspherical <model folder>
 artistools check --frompackets <model folder>
 ```
 
-The row `packet noise` gives the largest relative noise of a timestep and the noise at the peak. For each timestep,
+The row `packet noise` gives the largest relative noise of a timestep and the noise at the peak.
+Check the time of the largest value against the row `arrival times`.
+A timestep outside that range can have very few packets. For each timestep,
 that noise is the square root of the sum of the squared packet energies, divided by the sum of the packet energies.
 The check reads the packet files, so it is slow. With packets of equal energy, 100 times more packets give 10 times
 less noise (see [Plan a simulation](planning.md#the-packets)).

@@ -1,8 +1,10 @@
-// The kilonova LTE preset: kilonovae in LTE, as Shingles et al. (2023), ApJL, 954, L41, doi:10.3847/2041-8213/acf29a
-// describes the decay and the thermalisation. The preset has the time-dependent thermalisation of the decay
+// The kilonova LTE preset: kilonovae with LTE excitation, as Shingles et al. (2023), ApJL, 954, L41,
+// doi:10.3847/2041-8213/acf29a describes the decay and the thermalisation. The ionisation has the Saha balance, except
+// for Sr, Y, and Zr, which have a balance of the ionisation and the recombination rates outside an LTE or grey update.
+// The preset has the time-dependent thermalisation of the decay
 // particles, a grey opacity from a fit to the electron fraction, the relativistic Doppler shift, and a low MINTEMP
-// for the late ejecta. The tests kilonova_1d, kilonova_2d, kilonova_2d_expansionopac,
-// kilonova_2d_barnesthermalisation, and kilonova_2d_xcomgammaphotoion use this preset.
+// for the late ejecta. The test kilonova_1d and each test with a name that starts with
+// kilonova_2d or kilonova_3dspherical use this preset.
 //
 // A compile-time options preset: symlink one of the artisoptions_*.h files to artisoptions.h to select
 // the run configuration. A copy through an existing symlink replaces the content of the tracked preset.
@@ -57,6 +59,9 @@ constexpr bool SINGLE_LEVEL_TOP_ION = false;
 constexpr bool PHIXS_CLASSIC_NO_INTERPOLATION = false;
 
 constexpr int RATECOEFF_TABLESIZE = 200;
+
+constexpr bool RATECOEFF_INTEGRALS_USE_SIMPSON_RULE = false;
+
 constexpr double MINTEMP = 500.;
 constexpr double MAXTEMP = 150000.;
 

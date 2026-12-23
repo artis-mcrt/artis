@@ -9,7 +9,7 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
 - `submit.sh`: it finds the cluster from the host name and submits the `sn3d` job script of that cluster.
 - `exspec-zip-<cluster>.sh`: the post-processing job. It runs `run-exspec-if-needed.sh` and then `exspec-after.sh`. On
   Leonardo and Virgo, `exspec-zip-<cluster>-submit.sh` submits `exspec-zip-<cluster>-slurmjob.sh`.
-- `run-exspec-if-needed.sh`: it runs `exspec` if `emission.out` is absent.
+- `run-exspec-if-needed.sh` runs `exspec` only if both `emission.out` and `emission.out.zst` are absent.
 - `exspec-after.sh`: after the last {term}`timestep` of the model, the script does these steps:
     - It removes the {term}`restart files <restart file>`.
     - It merges the direction-resolved files with `mergeangleres.py`.
@@ -38,6 +38,9 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
 - `clean.sh` removes the previous output and restart files from the model folder. It restores `input.txt` if `input-newrun.txt` exists.
   Check the [names it removes](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one) before use.
 - `sumcorehoursslurm.py`: calculate the summed core hours of all jobs from the Slurm job output files.
-- `make_options_docs.py`: write the [Compile-time options](options.md) page from `artisoptions_doc.md` and the {term}`presets <preset>`.
+- `make_options_docs.py`: write the [Compile-time options](options.md) page from `artisoptions_doc.md` and the
+  {term}`presets <preset>`. The script also writes the comparison table of [Option presets](presets.md).
 - `check_docs.py`: compare the make options, the quoted log messages, and the `input.txt` table of `docs/` with the
   source.
+- `text_only_change.py`: tell CI if a branch changes only text files. CI then runs no simulation (see
+  [Testing](testing.md)).

@@ -5,7 +5,7 @@ limits the levels of the atomic data, sets the options and the {term}`timesteps 
 plots a spectrum. Do the [Quickstart](quickstart.md) first, because it installs the compiler, the Message Passing
 Interface (MPI) library, and artistools.
 
-The simulation of this page took 75 seconds with four {term}`ranks <rank>` on a laptop (Apple M4).
+The simulation on this page took about one minute with four {term}`ranks <rank>` on an Apple M4 Pro.
 
 :::{note}
 The example uses the model and the atomic data of the `nebular_1d_3dgrid` test, so that every step runs on a laptop.
@@ -123,6 +123,8 @@ constexpr std::int64_t NUM_PACKETS = 1e7;
 ```
 
 Each of the four ranks then holds 2.5e6 packets, which take 572 MB of memory for each rank.
+Leave [GRID_TYPE_OVERRIDE](options.md#grid_type_override) empty. The example uses the spherical grid of
+`model.txt`. The test script `tests/setup_nebular_1d_3dgrid.sh` selects a Cartesian grid for the same input model.
 
 Two values of the preset are important for the timesteps of the next section:
 
@@ -133,8 +135,8 @@ Two values of the preset are important for the timesteps of the next section:
 
 ## 5. Set the timesteps
 
-`input.txt` comes from the test, which runs 8 of 10 timesteps. Change three lines, so that the run has 50 timesteps
-from 170 to 250 days and runs all of them:
+`input.txt` comes from the first job of the test, which runs 8 of 10 timesteps. Change three lines, so that
+the run has 50 timesteps from 170 to 250 days and runs all of them:
 
 ```text
 50                       #  1: ntimesteps: number of timesteps
@@ -155,7 +157,17 @@ of the optical depth is 0. [Plan a simulation](planning.md) describes each of th
 ## 6. Build and run
 
 ```sh
-cd artis && make && cd ..
+make -C artis
+mpirun -np 4 artis/sn3d -c -t 220 -t 240
+```
+
+Read the [input check](running.md#check-the-input-before-a-job) before you start the simulation.
+It lists the elements without atomic data and the cells with the largest mass fractions of these elements.
+It also shows that the model covers the spectrum at 220 days. The spectrum at 240 days needs a later stop time.
+
+Use the times from section 5 for this example. You will plot the spectrum at 220 days.
+
+```sh
 mpirun -np 4 artis/sn3d &
 tail -F output_0-0.txt
 ```
@@ -194,7 +206,7 @@ The last lines of the log give the end state and the cost of the job:
 ```text
 No need for restart
 The logs of all ranks have <count> warnings from this job.
-sn3d finished (job: pktprop ts 0 to ts 49 grid-preprop, 0.021 wallclock hours * 4 processes * 1 threads = 0.083 core hours)
+sn3d finished (job: pktprop ts 0 to ts 49 grid-preprop, 0.017 wallclock hours * 4 processes * 1 threads = 0.069 core hours)
 ```
 
 `artistools corehours .` gives the sum of the core hours of all the jobs of a model folder.
@@ -205,21 +217,17 @@ sn3d finished (job: pktprop ts 0 to ts 49 grid-preprop, 0.021 wallclock hours * 
 artistools check .
 ```
 
-The command gives one row for each check. For this run, one row has a warning:
-
-```text
-"temperature limits" warning "... over all 50 time steps, 66.7% of the values of Te are at a limit ..."
-```
-
-This check counts cells with T_e at `MINTEMP` or `MAXTEMP`. Use the temperatures and the log to
-[check the thermal balance](troubleshooting.md#warnings-of-the-temperature-limits). Plot T_e of the first cell against the timestep.
+The row `temperature limits` gives a warning. In this run, 101 of the 150 values of T_e (67.3%) are
+at `MINTEMP` or `MAXTEMP`. The check counts each of the three cells once per timestep.
+Use the temperatures and the log to [check the thermal balance](troubleshooting.md#warnings-of-the-temperature-limits).
+Plot T_e of the first cell against the timestep.
 
 ```sh
 artistools plotestimators Te -x timestep --cell 0 .
 ```
 
 :::{figure} images/nebular_te.png
-:alt: The electron temperature of cell 0 against the timestep
+:alt: The temperature of cell 0 rises from 1000 K at timestep 4 to about 8400 K at late times.
 
 The electron temperature of cell 0 at each timestep.
 :::
@@ -229,13 +237,13 @@ The curve shows the stages of the run:
 - The timesteps 0 to 3 are the LTE timesteps. T_e is at `MINTEMP` in the timesteps 1 to 4. The Spencer-Fano solver
   starts at timestep 5, which is `num_lte_timesteps` + 1.
 - T_e changes at timestep 13, when the detailed bound-free estimators start.
-- From approximately timestep 23, T_e stays between 8230 K and 8400 K.
+- T_e reaches about 8650 K at timestep 21. From timestep 27, it stays within 1% of 8450 K.
 
 The gas state of a timestep comes from the estimators of the timestep before it, so a change of the method needs some
 timesteps before the solution is stable. Use the results after that point only.
 
 Cells 1 and 2 are different. The same command with `--cell 1` and with `--cell 2` shows that cell 1 is at `MAXTEMP`
-from timestep 8 to the end, and cell 2 from timestep 5. The logs of their ranks have this warning:
+from timestep 7 to the end, and cell 2 from timestep 5. The logs of their ranks have this warning:
 
 ```text
 [warning] call_T_e_finder: heating bigger than cooling over the whole T_e range [1000,30000] in modelcell 1 (...). T_e forced to be MAXTEMP
@@ -254,18 +262,19 @@ artistools plotspectra -t 220 --emissionabsorption .
 ```
 
 :::{figure} images/nebular_emission.png
-:alt: The spectrum at 220 days with the emission of each ion
+:alt: The spectrum at 220 days has peaks near 2809 and 4705 Angstroms. Fe IV and Fe III dominate these peaks.
 
 The spectrum at 220 days. The colours above the axis give the emission of each ion, and the colours below the axis
 give the absorption of each ion.
 :::
 
-Fe III gives the strongest feature, near 4700 Angstroms. Without `--emissionabsorption`, the command draws only the
-spectrum.
+Fe IV gives most of the flux at the highest peak, near 2809 Angstroms.
+Fe III gives most of the flux at the optical peak near 4705 Angstroms.
+Without `--emissionabsorption`, the command draws only the spectrum.
 
-The row `arrival times` of `artistools check` gives the times that have light from the whole model. For this run,
-they are 182.19 to 232.07 days, although the run goes from 170 to 250 days. artistools plots only these times. The
-time of 220 days is in that range, and it is after the timestep at which T_e of cell 0 becomes stable.
+The row `arrival times` of `artistools check` gives the range from 177.04 to 239.65 days for this run.
+`plotspectra -t 220` selects timestep 33, from 219.28 to 220.97 days. The whole timestep lies inside this range.
+By then, T_e of cell 0 is stable.
 
 [Output files](outputfiles.md) lists more artistools commands.
 

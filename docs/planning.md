@@ -9,8 +9,8 @@ model. [Example: a nebular spectrum](example.md) shows the effect of some of the
 | Value | Where | What it sets |
 | --- | --- | --- |
 | `NUM_PACKETS` | `artisoptions.h` | the memory of the packets, the work of the propagation, and the noise |
-| `ntimesteps`, `tmin_days`, `tmax_days` | `input.txt`, lines `# 1:` and `# 3:` | the time grid |
-| `timestep_start`, `timestep_finish` | `input.txt`, line `# 2:` | the timesteps of this job |
+| `ntimesteps`, `tmin_days`, `tmax_days` | `input.txt`, lines `#  1:` and `#  3:` | the time grid |
+| `timestep_start`, `timestep_finish` | `input.txt`, line `#  2:` | the timesteps of this job |
 | `num_lte_timesteps` | `input.txt`, line `# 18:` | the timesteps that solve the gas state in LTE |
 | `optical_depth_is_thick`, `num_grey_timesteps` | `input.txt`, line `# 19:` | the grey treatment of the first timesteps |
 | the rank count | `mpirun -np` or the job script | the share of the packets and of the cells of each rank |
@@ -21,8 +21,10 @@ model. [Example: a nebular spectrum](example.md) shows the effect of some of the
 
 ## The packets
 
-Each {term}`rank` gets an equal share of [NUM_PACKETS](options.md#num_packets), and it keeps that share in memory for the
-whole run. The log of each rank gives the number and the memory of its packets:
+`sn3d` divides [NUM_PACKETS](options.md#num_packets) between the {term}`ranks <rank>`.
+If the division has a remainder, the first ranks each get one extra packet.
+For example, with 10 packets and 3 ranks, rank 0 gets 4 packets and the other ranks get 3 each.
+The log of each rank gives the initial count and the memory of its packets.
 
 ```text
 Simulation propagates 2500000 packets on this rank (total 1e+07 with nprocs 4)
@@ -43,7 +45,7 @@ counts each type of escaped packet, also the {term}`gamma packets <gamma packet>
 travel time also moves a packet to the timestep of its arrival:
 
 ```text
-During timestep 33 on MPI process 0, 47523 pellets decayed and 49411 packets escaped. (t=220.124 [d])
+During timestep 33 on MPI process 0, 47523 pellets decayed and 48972 packets escaped. (t=220.124 [d])
 ```
 
 `artistools check --frompackets <model folder>` adds a check of the packet noise.
@@ -78,11 +80,34 @@ The time range also sets how the packets divide over the time:
   hold at `tmin_days`. With this option, the decay times of the pellets start at the snapshot time of `model.txt`,
   and not at `tmin_days`. A pellet that decays before `tmin_days` becomes a packet of that initial energy.
 
-artistools plots only the observer times that have light from the whole model, and that range is shorter than the
-time range of the run (see [Troubleshooting](troubleshooting.md#the-results)). For the model of
-[Example: a nebular spectrum](example.md), a run from 170 to 250 days gives the range from 182.19 to 232.07 days.
-The [input check](running.md#check-the-input-before-a-job) gives this range before the run, and its option `-t` says
-if the spectrum at a time that you plan is in the range.
+For a spectrum, allow time for light to travel across the ejecta. A packet from the far side arrives later than
+a packet that escapes at the same time from the near side. The [input check](running.md#check-the-input-before-a-job)
+gives the range of arrival times that have light from the whole model.
+
+Let $v$ be the upper limit on the speed of the escape surface and $c$ the speed of packet propagation.
+For a simulation from $t_\mathrm{min}$ to $t_\mathrm{stop}$, the check uses
+
+$$
+t_\mathrm{min} (1 + v/c) \leq t_\mathrm{arrive} \leq t_\mathrm{stop} (1 - v/c).
+$$
+
+Here $t_\mathrm{stop}$ is the start of `timestep_finish`. It equals `tmax_days` only for a run that reaches the end
+of the model. The propagation grid sets $v$. Each length coordinate extends to a speed of $v_\mathrm{max}$.
+The most distant point on the grid sets the upper limit.
+
+| Propagation grid | Upper limit $v$ |
+| --- | --- |
+| Spherical | $v_\mathrm{max}$ |
+| Cylindrical | $\sqrt{2}\,v_\mathrm{max}$ |
+| Cartesian | $\sqrt{3}\,v_\mathrm{max}$ |
+
+With [FORCE_SPHERICAL_ESCAPE_SURFACE](options.md#force_spherical_escape_surface), the check also limits $v$ to
+$v_\mathrm{max} + d/t_\mathrm{min}$. Here $d$ is the diagonal of a propagation cell at $t_\mathrm{min}$.
+
+Use `sn3d -c -t <days>` to check the entire timestep of a spectrum. For example, the [Quickstart](quickstart.md)
+gives a range from 0.59 to 5.23 days. A request for 5 days selects timestep 15, from 4.47 to 5.25 days.
+The end of that timestep lies outside the range. [Troubleshooting](troubleshooting.md#the-results) explains how to
+check the range after a run.
 
 ### The first timesteps
 
@@ -160,9 +185,9 @@ Measure the cost with a short run before you ask for the full allocation:
 1. Set `timestep_finish` to a small value, so that the job stops early. Give a stop value that is after the first
    timesteps of the section above. A timestep in LTE solves no NLTE populations and no Spencer-Fano equation, so it
    does not show the time of a later timestep.
-2. Use the same number of ranks on each node as the full run. The memory of a node depends on it. Each rank holds
-   `NUM_PACKETS` divided by the total rank count, so a run with fewer ranks holds more packets in each rank. Use the
-   total rank count of the full run, or scale the `mem_usage` line of the packets.
+2. Use the same number of ranks on each node as the full run. The memory of a node depends on it.
+   With fewer ranks in total, each rank holds more packets. To find the largest packet count per rank,
+   divide `NUM_PACKETS` by the total rank count. Round the result up to the next integer.
 3. Run `sn3d`, and read the log of rank 0.
 
 The log gives these values:
@@ -183,7 +208,7 @@ The log gives these values:
 - The core hours of the job, in the last line of the log:
 
     ```text
-    sn3d finished (job: pktprop ts 0 to ts 49 grid-preprop, 0.021 wallclock hours * 4 processes * 1 threads = 0.083 core hours)
+    sn3d finished (job: pktprop ts 0 to ts 49 grid-preprop, 0.017 wallclock hours * 4 processes * 1 threads = 0.069 core hours)
     ```
 
 `artistools corehours <model folder>` sums the core hours of all the jobs of a model folder.
@@ -192,9 +217,7 @@ To continue after the short run, set `timestep_finish` in `input.txt` to the num
 again. `input.txt` already holds the start timestep and the continuation flag. The new job propagates the last
 timestep of the short run again (see [Input files](inputfiles.md)).
 
-For a run in several jobs, `sn3d -w WALLTIMELIMITHOURS` tests the remaining wall time at each timestep (see
-[Running sn3d](running.md)).
-A job then needs wall time for at least two timesteps, because `sn3d` writes the restart files from the second
-timestep of a job.
+For a run in several jobs, allow time for the first propagation and the grid update of the second timestep.
+Then `sn3d` writes new restart files and [tests the remaining wall time](running.md#a-simulation-in-several-jobs).
 
 Next: [Runs on a cluster](clusters.md).

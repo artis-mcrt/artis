@@ -282,7 +282,6 @@ auto T_e_eqn_heating_minus_cooling(const double T_e, int nonemptymgi, const doub
 // integrating the heating integrand over the cross-section's frequency range for the cell's radiation field.
 auto calculate_bfheatingcoeff(const int element, const int ion, const int level, const int phixstargetindex,
                               const int nonemptymgi) -> double {
-  double error = 0.;
   const double epsrel = 1e-3;
 
   const double E_threshold = get_phixs_threshold(element, ion, level, phixstargetindex);
@@ -296,11 +295,11 @@ auto calculate_bfheatingcoeff(const int element, const int ion, const int level,
       BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR
           ? calculate_modified_departure_ratio(nonemptymgi, element, ion, level, phixstargetindex, false)
           : 1.;
-  auto bfheating = integrator(
+  auto bfheating = ratecoeff_integrator(
       [&](const double nu) {
         return integrand_bfheatingcoeff(nu, nu_threshold, nonemptymgi, T_R, T_e, modified_departure_ratio, photoion_xs);
       },
-      nu_threshold, nu_max_phixs, epsrel, &error);
+      nu_threshold, nu_max_phixs, epsrel);
 
   bfheating *= FOURPI * get_phixsprobability(element, ion, level, phixstargetindex);
 

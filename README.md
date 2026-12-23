@@ -21,7 +21,9 @@ The full documentation is at [artis-mcrt.readthedocs.io](https://artis-mcrt.read
   - [Installation](https://artis-mcrt.readthedocs.io/en/latest/installation.html)
   - [Atomic and model data](https://artis-mcrt.readthedocs.io/en/latest/data.html)
   - [Plan a simulation](https://artis-mcrt.readthedocs.io/en/latest/planning.html)
+  - [Running sn3d](https://artis-mcrt.readthedocs.io/en/latest/running.html)
   - [Runs on a cluster](https://artis-mcrt.readthedocs.io/en/latest/clusters.html)
+  - [Post-processing with exspec](https://artis-mcrt.readthedocs.io/en/latest/exspec.html)
   - [Analyse the results](https://artis-mcrt.readthedocs.io/en/latest/analysis.html)
   - [Troubleshooting](https://artis-mcrt.readthedocs.io/en/latest/troubleshooting.html)
 - Concepts:
@@ -32,9 +34,13 @@ The full documentation is at [artis-mcrt.readthedocs.io](https://artis-mcrt.read
   - [Compile-time options](https://artis-mcrt.readthedocs.io/en/latest/options.html)
   - [Input files](https://artis-mcrt.readthedocs.io/en/latest/inputfiles.html)
   - [Output files](https://artis-mcrt.readthedocs.io/en/latest/outputfiles.html)
+  - [Make options](https://artis-mcrt.readthedocs.io/en/latest/makeoptions.html)
+  - [Bundled scripts](https://artis-mcrt.readthedocs.io/en/latest/scripts.html)
+  - [Glossary](https://artis-mcrt.readthedocs.io/en/latest/glossary.html)
 - Development:
   - [Development setup](https://artis-mcrt.readthedocs.io/en/latest/development.html)
   - [Testing](https://artis-mcrt.readthedocs.io/en/latest/testing.html)
+  - [Code map](https://artis-mcrt.readthedocs.io/en/latest/codemap.html)
 
 The links above go to the version `latest`, which describes the branch `main`. The version [stable](https://artis-mcrt.readthedocs.io/en/stable/) describes the newest release tag, and the branch `release` holds the same code ([Runs on a cluster](https://artis-mcrt.readthedocs.io/en/latest/clusters.html#which-version-to-use) says which one to use).
 
