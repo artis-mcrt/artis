@@ -50,8 +50,9 @@ constexpr T _default_seed = (std::numeric_limits<T>::max() / 2) + 1;
 // an "overall decent" default seed - doesn't have too many zeroes,
 // unlikely to accidentally match with a user-defined seed
 
-// Implementation of 32-bit splitmix adopted from MurmurHash3, based on paper by Guy L. Steele,
-// Doug Lea, and Christine H. Flood. 2014. "Fast splittable pseudorandom number generators"
+// Implementation of 32-bit splitmix adopted from MurmurHash3, based on Steele, Lea & Flood (2014),
+// "Fast splittable pseudorandom number generators", ACM SIGPLAN Notices, 49 (10), 453-472,
+// doi:10.1145/2714064.2660195
 // see http://marc-b-reynolds.github.io/shf/2017/09/27/LPRNS.html
 //     https://gee.cs.oswego.edu/dl/papers/oopsla14.pdf
 //     https://github.com/umireon/my-random-stuff/blob/e7b17f992955f4dbb02d4016682113b48b2f6ec1/xorshift/splitmix32.c

@@ -60,7 +60,7 @@ each description. Click the name of an option to read its full description.
 | [FORCE_SAHA_ION_BALANCE](#force_saha_ion_balance) | Force the Saha ionisation balance of an element. | see the option |
 | [NLTE_TE_NNE_MAXITER](#nlte_te_nne_maxiter) | The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. | every preset: `30` |
 | [NLTE_TE_NNE_USE_ANDERSON_ACCEL](#nlte_te_nne_use_anderson_accel) | Anderson acceleration (Anderson 1965, Journal of the ACM, 12, 547-560, doi:10.1145/321296.321305) of the NLTE/Te/Spencer-Fano iteration. | classic `false`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `false` |
-| [NLTE_TE_NNE_RELTOL](#nlte_te_nne_reltol) | The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. | classic `0.04`, kilonova_lte `0.01`, nltenebular `0.04`, nltephotospheric `0.04` |
+| [NLTE_TE_NNE_RELTOL](#nlte_te_nne_reltol) | The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e, nne, and the level populations that hold at least 1 % of their element. | classic `0.04`, kilonova_lte `0.01`, nltenebular `0.04`, nltephotospheric `0.04` |
 | [NLTE_USE_GTH_SOLVER](#nlte_use_gth_solver) | Solve the NLTE rate matrix with the Grassmann-Taksar-Heyman (GTH) state elimination (Grassmann, Taksar & Heyman 1985, Operations Research, 33, 1107-1116, doi:10.1287/opre.33.5.1107) instead of the LU decomposition with a normalisation row. | classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `false` |
 | [NLTE_TIME_DEPENDENT_FIRST_TIMESTEP](#nlte_time_dependent_first_timestep) | Solve the ionisation balance and the thermal balance with a time term from this timestep on, as the SUMO code does (Pognan, Jerkstrand & Grumer 2022, MNRAS, 510, 3806-3837, doi:10.1093/mnras/stab3674, eqs. 8 and 17). | every preset: no value |
 | [STRICT_POPULATION_CHECKING](#strict_population_checking) | Reject an NLTE solution that is not physical. | classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `true` |
@@ -73,7 +73,8 @@ each description. Click the name of an option to read its full description.
 
 | Option | Description | Preset values |
 | --- | --- | --- |
-| [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops) | Sum the collisional de-excitation heating from the level populations instead of the Monte Carlo estimator. | classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `true` |
+| [DEPOSITION_RATE_USE_CURRENT_DENSITY](#deposition_rate_use_current_density) | Scale the Monte Carlo deposition rate per volume to the density of the current timestep. | classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `true` |
+| [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops) | Sum the collisional heating from the level populations instead of the Monte Carlo estimator. | classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `true` |
 | [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops) | Give each line of an ion with Boltzmann level populations at T_e the heat of a two-level macro atom. | every preset: `false` |
 | [BFCOOLING_USELEVELPOPNOTIONPOP](#bfcooling_uselevelpopnotionpop) | The bound-free cooling coefficient of each (level, target) continuum is per population of the target level of the upper ion, like the spontaneous recombination coefficient alpha_sp. | classic `false`, kilonova_lte `false`, nltenebular `true`, nltephotospheric `true` |
 | [USE_ION_BFHEATING_ESTIMATORS](#use_ion_bfheating_estimators) | Store a bound-free heating estimator for each ground continuum. | classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false` |
@@ -473,7 +474,7 @@ Use the radiation temperature T_J instead of T_e in the Boltzmann factor of the 
 
 `bool FORCE_SAHA_ION_BALANCE(int element_z)`
 
-Force the Saha ionisation balance of an element. The NLTE solver replaces the ground level row of each ion above the lowest solved ion with the Saha constraint, and the elements without NLTE levels use the Saha phi function. The element then gets no charge transfer reaction, no time-dependent ionisation term, and always the LU solver.
+Force the Saha ionisation balance of an element. The NLTE solver replaces the ground level row of each ion above the lowest solved ion with the Saha constraint, and the elements without NLTE levels use the Saha phi function. The rate equations of the element then hold only the transitions inside each ion, so they have no ionisation, recombination, or charge transfer. The element also gets no time-dependent ionisation term, and always the LU solver.
 
 **Preset values:**
 
@@ -537,9 +538,9 @@ The convergence test comes before the injection, so a converged cell keeps the o
 
 `double NLTE_TE_NNE_RELTOL`
 
-The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. Without the acceleration, the loop stops when the change of each value between two passes is at or below the tolerance. With the acceleration, the loop also needs an estimate of the remaining error at or below the tolerance.
+The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e, nne, and the level populations that hold at least 1 % of their element. The loop stops when the change of each value between two passes and an estimate of the remaining error are at or below the tolerance.
 
-The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.95]. The first sample after a reset uses rho = 0.5. T_e and nne each get an estimate, and the larger one counts. A pass with a changed map skips the estimate. With the charge transfer reactions or the acceleration, the same value is the tolerance of the ion population test. With the acceleration, it is also the limit for the difference of nne per ion between two non-thermal solutions (see [NLTE_TE_NNE_USE_ANDERSON_ACCEL](#nlte_te_nne_use_anderson_accel)).
+The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.99]. A value without two samples uses rho = 0.99. The first pass of a timestep gives no sample. The largest estimate of the three values counts. The loop skips the estimate if the solved ion range of a significant ion changes in two consecutive passes. With the charge transfer reactions or the acceleration, the same value is the tolerance of the ion population test. With the acceleration, it is also the limit for the difference of nne per ion between two non-thermal solutions (see [NLTE_TE_NNE_USE_ANDERSON_ACCEL](#nlte_te_nne_use_anderson_accel)).
 
 **Preset values:** classic `0.04`, kilonova_lte `0.01`, nltenebular `0.04`, nltephotospheric `0.04`
 
@@ -557,7 +558,7 @@ Solve the NLTE rate matrix with the Grassmann-Taksar-Heyman (GTH) state eliminat
 
 Solve the ionisation balance and the thermal balance with a time term from this timestep on, as the SUMO code does (Pognan, Jerkstrand & Grumer 2022, MNRAS, 510, 3806-3837, doi:10.1093/mnras/stab3674, eqs. 8 and 17). No value keeps the statistical equilibrium and the steady-state thermal balance for the whole run. With a value, the ion populations of each NLTE element and the electron temperature of each cell with a thermal balance get a backward Euler term from the previous grid update. The excitation inside each ion stays in statistical equilibrium. A value must be zero or positive.
 
-The solver stores the ion populations as fractions of the element population and rebuilds the previous nne from these fractions and the current element densities. The expansion and the radioactive decay then add no terms, and a decay daughter atom takes the current ionisation distribution of its element. A cell without a previous solution uses the steady-state equations for one timestep. This applies to the first NLTE timestep of the cell, to the timestep after an LTE or thick timestep, and to an element that fell back to LTE.
+The solver stores the ion populations as fractions of the element population and rebuilds the previous nne from these fractions and the current element densities. The expansion and the radioactive decay then add no terms, and a decay daughter atom takes the current ionisation distribution of its element. A cell without a previous solution uses the steady-state equations for one timestep. This applies to the first NLTE timestep of the cell and to the timestep after an LTE or thick timestep. It also applies if one element of the cell fell back to LTE. All elements and the thermal balance of the cell then have no time term in the next timestep.
 
 A time-dependent timestep always uses the LU solver, because the time term breaks the generator structure that [NLTE_USE_GTH_SOLVER](#nlte_use_gth_solver) needs. Elements with [FORCE_SAHA_ION_BALANCE](#force_saha_ion_balance) and elements without NLTE levels keep their equilibrium ionisation balance. The error of the backward Euler step is first order in width/mid. Keep width/mid at 0.1 or less.
 
@@ -579,7 +580,7 @@ Reject an NLTE solution that is not physical. Each of these faults rejects the s
 
 - a population below -[MINPOP](#minpop);
 
-- a population inversion above [STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL](#strict_population_checking_inversion_factor_solver_fail).
+- a population inversion above [STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL](#strict_population_checking_inversion_factor_solver_fail) in an ion that holds more than 1e-4 of the element. An ion with a smaller share gives only a warning.
 
 Without this option, the solver replaces a negative population with the Boltzmann population. That population can be much larger, and a partition function can then overflow.
 
@@ -629,13 +630,21 @@ The reverse rates come from detailed balance. The rates enter the NLTE rate matr
 
 ## Heating and cooling
 
+### DEPOSITION_RATE_USE_CURRENT_DENSITY
+
+`bool DEPOSITION_RATE_USE_CURRENT_DENSITY`
+
+Scale the Monte Carlo deposition rate per volume to the density of the current timestep. The grid update of a timestep takes the deposition estimators of the previous timestep, and their volume is the volume at the middle of that timestep. With this option, the rate gets the factor (t_previous / t_current)^3 of the two middle times, so the energy per atom stays the same. With false (classic ARTIS), the energy per atom is too high by the inverse factor. The thermal balance, the Spencer-Fano solution, and the non-thermal ionisation rates use this rate. The option does not change the analytic deposition rates of INSTANTFULLDEPOSITION.
+
+**Preset values:** classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `true`
+
 ### COLLISIONAL_HEATING_FROM_LEVELPOPS
 
 `bool COLLISIONAL_HEATING_FROM_LEVELPOPS`
 
-Sum the collisional de-excitation heating from the level populations instead of the Monte Carlo estimator. The estimator also holds the collisional recombination heating. The sum does not. The level populations of an element without NLTE levels do not follow a non-thermal excitation, so the sum would lose the heat of its collisional de-excitation. The same applies in a cell where the last NLTE solve of an element fell back to LTE. With this option, the non-thermal excitation energy of such an element therefore goes to the heating, and its packets become k-packets.
+Sum the collisional heating from the level populations instead of the Monte Carlo estimator. The sum holds the collisional de-excitation and the collisional (three-body) recombination, as the estimator does. The level populations of an element without NLTE levels do not follow a non-thermal excitation, so the sum would lose the heat of its collisional de-excitation. The same applies in a cell where the last NLTE solve of an element fell back to LTE. With this option, the non-thermal excitation energy of such an element therefore goes to the heating, and its packets become k-packets.
 
-Level populations that are Boltzmann at T_e make the sum equal to the collisional excitation cooling. The lines of an ion with such populations therefore have no net cooling. [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops) selects a different term for these ions.
+Level populations that are Boltzmann at T_e make the de-excitation part of the sum equal to the collisional excitation cooling. The lines of an ion with such populations therefore have no net cooling. [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops) selects a different term for these ions.
 
 **Preset values:** classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `true`
 
@@ -677,7 +686,7 @@ The bound-free cooling coefficient of each (level, target) continuum is per popu
 
 `bool USE_ION_BFHEATING_ESTIMATORS`
 
-Store a bound-free heating estimator for each ground continuum. Multiply the analytic bound-free heating of each level by the ratio of the estimator to the analytic rate of the nearest ground continuum.
+Store a bound-free heating estimator for each ground continuum. Multiply the analytic bound-free heating of each level by the ratio of the estimator to the analytic rate of the nearest ground continuum. The estimator holds the heating by the packets, so it corrects the error of the radiation field model for the ground levels. An excited level gets the ratio of a continuum with a different threshold. That ratio can be too large by many orders of magnitude if the fit has a wrong slope. For example, a fit without bins can give T_R = [MINTEMP](#mintemp) in the first NLTE timestep, and T_e then becomes [MAXTEMP](#maxtemp). Without [USE_LUT_PHOTOION](#use_lut_photoion), set [MULTIBIN_RADFIELD_FIRST_TIMESTEP](#multibin_radfield_first_timestep) to the first NLTE timestep to prevent this. With [USE_LUT_PHOTOION](#use_lut_photoion), the analytic rate of the ratio uses the radiation field fit that the cell held before the grid update. Without it, the ratio uses the new fit.
 
 **Preset values:** classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false`
 
@@ -747,7 +756,7 @@ The frequency range of the regular bins [Hz], e.g. CLIGHT / (lambda[Angstrom] * 
 
 `double RADFIELDBINS_T_E_SUPERBIN_NU_MAX`
 
-The upper frequency of the T_e superbin, the last bin above [RADFIELDBINS_NU_MAX](#radfieldbins_nu_max). The temperature of this bin is the electron temperature of the cell. Only its dilution factor comes from the fit. This value has an effect only with a value of [MULTIBIN_RADFIELD_FIRST_TIMESTEP](#multibin_radfield_first_timestep).
+The upper frequency of the T_e superbin, the last bin above [RADFIELDBINS_NU_MAX](#radfieldbins_nu_max). The temperature of this bin is the electron temperature of the cell. Only its dilution factor comes from the fit. The slope of the spectrum in this bin can thus be wrong, and the bound-free heating by the photons of the bin can be wrong by a factor of 100 or more. This value has an effect only with a value of [MULTIBIN_RADFIELD_FIRST_TIMESTEP](#multibin_radfield_first_timestep).
 
 **Every preset:** `(CLIGHT / 10e-8)`
 
@@ -797,7 +806,7 @@ nltephotospheric
 
 ```c++
 {
-  // To only BF estimators for NLTE levels:
+  // select only the NLTE levels
   return level <= ION_NLEVELS_EXCITED_NLTE(element_z, ionstage);
 }
 ```
@@ -852,7 +861,7 @@ Include non-thermal excitation only from the lowest [NTEXCITATION_MAXNLEVELS_LOW
 
 `int MAX_NT_EXCITATIONS_STORED`
 
-The number of stored non-thermal excitation rates. The solver keeps the transitions with the largest deposition fractions. A transition outside the list gets no excitation rate. Its part of the deposition energy becomes k-packets, and the T_e solver counts that part as heating. This value has an effect only with NT_SPENCERFANO.
+The number of stored non-thermal excitation rates. The solver keeps the transitions with the largest deposition fractions. A transition outside the list gets no excitation rate. Its part of the deposition energy becomes k-packets, and the T_e solver counts that part as heating. The list never holds a transition of Fe V, because its small atomic data set lets the excitation empty the ground multiplet. It also holds no transition of an ion with a very small population. This value has an effect only with NT_SPENCERFANO.
 
 **Every preset:** `25000`
 
@@ -896,7 +905,7 @@ The thermalisation of the non-thermal particles (positrons, electrons, and alpha
 
 - TIMEDEPENDENTWITHGAMMAPRODUCTS is the same as TIMEDEPENDENT, and it also gives this gradual energy loss to the electrons and positrons from Compton scattering, photoelectric absorption, and pair production, instead of an instant deposition;
 
-- BARNES and WOLLAEGER use analytic thermalisation efficiencies (Barnes, Kasen, Wu & Martínez-Pinedo 2016, ApJ, 829, 110, doi:10.3847/0004-637X/829/2/110; Wollaeger, Korobkin, Fontes, Rosswog, Even & Fryer 2018, MNRAS, 478, 3298-3334, doi:10.1093/mnras/sty1018).
+- BARNES and WOLLAEGER use analytic thermalisation efficiencies (Barnes, Kasen, Wu & Martínez-Pinedo 2016, ApJ, 829, 110, doi:10.3847/0004-637X/829/2/110; Wollaeger, Korobkin, Fontes, Rosswog, Even, Fryer, Sollerman, Hungerford, van Rossum & Wollaber 2018, MNRAS, 478, 3298-3334, doi:10.1093/mnras/sty1018).
 
 **Preset values:**
 
@@ -1036,7 +1045,7 @@ The grey opacity of a thick cell:
 
 - TANAKA2020_ELECTRONFRAC: a fit to the electron fraction Y_e (Tanaka, Kato, Gaigalas & Kawaguchi 2020, MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576);
 
-- JUST2022_TEMP_LANTHANIDEFRAC: a fit to the temperature and the lanthanide fraction (Just, Kullmann, Goriely, Bauswein, Janka & Collins 2022, MNRAS, 510, 2820-2840, doi:10.1093/mnras/stab3327). The code recomputes this opacity at each timestep.
+- JUST2022_TEMP_LANTHANIDEFRAC: a fit to the temperature and the lanthanide fraction (Just, Kullmann, Goriely, Bauswein, Janka & Collins 2022, MNRAS, 510, 2820-2840, doi:10.1093/mnras/stab3327). The code recomputes this opacity at each timestep. The fraction is the sum of the mass fractions of the lanthanides and the actinides, also of the elements with no ions in compositiondata.txt.
 
 **Preset values:** classic `RpktGreyType::FEGROUP_APPROX`, kilonova_lte `RpktGreyType::TANAKA2020_ELECTRONFRAC`, nltenebular `RpktGreyType::FEGROUP_APPROX`, nltephotospheric `RpktGreyType::FEGROUP_APPROX`
 

@@ -105,7 +105,8 @@ Clang, nvc++, and hipcc, including the GPU code paths. CI installs artistools. I
 light curves, and the spectra of most tests. A change of the format of these files fails CI there.
 
 CI installs the artistools requirement of `tests/artistools_requirement.txt`. A pull request can set it to a branch of
-artistools, but the merge queue accepts only a release.
+artistools. The CI of `main` and of the merge queue accepts only a release, so change the file to a release before the
+merge.
 
 Once each week, a separate workflow builds the site with the `linkcheck` builder of Sphinx and tests every link.
 
@@ -152,6 +153,8 @@ A new test needs these parts:
 - a folder `tests/<name>_inputfiles/` with the input files of the model, e.g. `input-newrun.txt` and
   `input-resume.txt`, or with only the files that are different from the folder of another test;
 - the entry `<name>` in the `testname` matrix of `.github/workflows/ci.yml`;
+- the checks of the test in the required status checks of the ruleset of `main`, which are a setting of the repository
+  on GitHub;
 - the atomic data archive in the release that `tests/atomic_data_release.txt` names;
 - a row in the table of the tests on this page, if no row names the test.
 

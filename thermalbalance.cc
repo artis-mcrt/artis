@@ -147,11 +147,36 @@ auto get_heating_ion_coll_deexc(const int nonemptymgi, const int element, const 
   return C_deexc;
 }
 
+// Return the heating rate [erg/s/cm^3] of the collisional (three-body) recombination to the levels of one ion. This is
+// the inverse of the collisional ionisation cooling of the ion.
+auto get_heating_ion_coll_recomb(const int nonemptymgi, const int element, const int ion, const float T_e,
+                                 const float clumpednne) -> double {
+  if (ion >= get_nions(element) - 1) {
+    return 0.;
+  }
+  const int maxrecombininglevel = get_maxrecombininglevel(element, ion + 1);
+  double C_recomb = 0.;
+  for (int level = 0; level < get_nlevels_ionising(element, ion); level++) {
+    for (int phixstargetindex = 0; phixstargetindex < get_nphixstargets(element, ion, level); phixstargetindex++) {
+      const int upper = get_phixsupperlevel(element, ion, level, phixstargetindex);
+      if (upper > maxrecombininglevel) {
+        continue;
+      }
+      const double nnupper = calculate_levelpop(nonemptymgi, element, ion + 1, upper);
+      const double epsilon_trans = get_phixs_threshold(element, ion, level, phixstargetindex);
+      C_recomb +=
+          nnupper * epsilon_trans *
+          col_recombination_ratecoeff(T_e, clumpednne, element, ion + 1, level, phixstargetindex, epsilon_trans);
+    }
+  }
+  return C_recomb;
+}
+
 // Calculate the heating rates for a given cell. Results are returned via the elements of the heatingrates data
 // structure.
 void calculate_heating_rates(const int nonemptymgi, const float T_e, const float clumpednne,
                              HeatingCoolingRates& heatingcoolingrates, const std::span<const double> bfheatingcoeffs) {
-  double C_deexc = 0.;
+  double collisional_heating = 0.;
 
   double bfheating = 0.;
 
@@ -163,7 +188,8 @@ void calculate_heating_rates(const int nonemptymgi, const float T_e, const float
     const int nions = get_nions(element);
     if constexpr (COLLISIONAL_HEATING_FROM_LEVELPOPS) {
       for (int ion = 0; ion < nions; ion++) {
-        C_deexc += get_heating_ion_coll_deexc(nonemptymgi, element, ion, T_e, clumpednne);
+        collisional_heating += get_heating_ion_coll_deexc(nonemptymgi, element, ion, T_e, clumpednne) +
+                               get_heating_ion_coll_recomb(nonemptymgi, element, ion, T_e, clumpednne);
       }
     }
 
@@ -180,10 +206,9 @@ void calculate_heating_rates(const int nonemptymgi, const float T_e, const float
   }
 
   if constexpr (COLLISIONAL_HEATING_FROM_LEVELPOPS) {
-    heatingcoolingrates.heating_collisional = C_deexc;
+    heatingcoolingrates.heating_collisional = collisional_heating;
   } else {
-    // from Monte Carlo estimators, which accumulate collisional recombination heating as well as
-    // the collisional de-excitation heating that the COLLISIONAL_HEATING_FROM_LEVELPOPS branch above sums analytically
+    // the Monte Carlo estimator of the collisional de-excitation and the collisional recombination
     heatingcoolingrates.heating_collisional = globals::colheatingestimator.at(nonemptymgi);
   }
 
@@ -350,7 +375,8 @@ void calculate_ion_heating_cooling_rates(const int nonemptymgi, HeatingCoolingRa
 
     if constexpr (COLLISIONAL_HEATING_FROM_LEVELPOPS) {
       heatingcoolingrates.heating_coll_ion[uniqueionindex] =
-          get_heating_ion_coll_deexc(nonemptymgi, element, ion, T_e, clumpednne);
+          get_heating_ion_coll_deexc(nonemptymgi, element, ion, T_e, clumpednne) +
+          get_heating_ion_coll_recomb(nonemptymgi, element, ion, T_e, clumpednne);
     }
 
     const auto ioncooling = kpkt::calculate_ion_cooling_rates(nonemptymgi, element, ion);

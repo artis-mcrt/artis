@@ -198,11 +198,12 @@ $\sum_i n_i = n_\mathrm{element}$ replaces the first equation of the set. The GT
 Each ion has a ground level and a number of excited levels in full NLTE. An ion with more levels above
 them also has one {term}`superlevel` for those levels. An autoionising level is not in the superlevel, and it keeps its own
 row in the matrix. The cell repeats the solutions of the populations, of T_e, and of the
-non-thermal electrons until the changes of T_e and of the electron density are at or below a tolerance. With
+non-thermal electrons until the changes of T_e, of the electron density, and of the significant level populations are
+at or below a tolerance. A significant level holds at least 1 % of its element. An estimate of the error that remains
+must also be at or below the tolerance (see [NLTE_TE_NNE_RELTOL](options.md#nlte_te_nne_reltol)). With
 [NLTE_TE_NNE_USE_ANDERSON_ACCEL](options.md#nlte_te_nne_use_anderson_accel) or
 [ENABLE_CHARGE_TRANSFER_REACTIONS](options.md#enable_charge_transfer_reactions), the iteration also tests the change of
-the populations of the significant ions. With the acceleration, it also needs an estimate of the remaining error at or
-below the tolerance.
+the populations of the significant ions.
 
 The usual limit is [NLTE_TE_NNE_MAXITER](options.md#nlte_te_nne_maxiter) + 1 passes. With the Spencer-Fano solver and
 [COLLISIONAL_HEATING_FROM_LEVELPOPS](options.md#collisional_heating_from_levelpops), a new fallback to {term}`LTE`
@@ -299,7 +300,9 @@ $$
 H_\mathrm{dep} = f_\mathrm{heat} \, D_\mathrm{lepton} + D_\mathrm{alpha} + D_\mathrm{fission}
 $$
 
-$D$ is a deposition rate density, and $f_\mathrm{heat}$ is the heating fraction of the non-thermal solution. It
+$D$ is a deposition rate density of the Monte Carlo estimators of the previous timestep. With
+[DEPOSITION_RATE_USE_CURRENT_DENSITY](options.md#deposition_rate_use_current_density), the code scales it to the density
+of the current timestep. $f_\mathrm{heat}$ is the heating fraction of the non-thermal solution. It
 includes the excitation energy of the transitions outside the stored list
 ([MAX_NT_EXCITATIONS_STORED](options.md#max_nt_excitations_stored)), which the packets convert to k-packets. With
 [COLLISIONAL_HEATING_FROM_LEVELPOPS](options.md#collisional_heating_from_levelpops), the stored list holds no
@@ -310,8 +313,9 @@ bound-free heating (see [the radiation field model](#the-radiation-field-model))
 [COLLISIONAL_HEATING_FROM_LEVELPOPS](options.md#collisional_heating_from_levelpops), the collisional heating comes
 from a Monte Carlo estimator, which also holds the collisional recombination heating.
 
-With [COLLISIONAL_HEATING_FROM_LEVELPOPS](options.md#collisional_heating_from_levelpops), the code calculates
-collisional heating for each line. A line with upper population $n_u$ usually gives $n_u C_{ul}\Delta E$ of heating
+With [COLLISIONAL_HEATING_FROM_LEVELPOPS](options.md#collisional_heating_from_levelpops), the code calculates the
+heating by the collisional (three-body) recombination to each level from the population of the upper ion. It also
+calculates collisional heating for each line. A line with upper population $n_u$ usually gives $n_u C_{ul}\Delta E$ of heating
 per unit volume and time. $C_{ul}$ and $C_{lu}$ are the collisional rates per atom. $\Delta E$ is the energy of the
 transition. For Boltzmann populations at $T_e$, this heating exactly cancels the collisional excitation cooling
 $n_l C_{lu}\Delta E$.
@@ -389,7 +393,9 @@ $N_\mathrm{ranks}$. The estimator of $\nu J$ has the additional factor $\nu_\mat
 Outside an LTE update, a cell that used detailed transport in the previous timestep gets a dilute blackbody fit.
 The full spectrum gives the dilution factor W and the radiation temperature T_R. With the multibin model,
 the code also fits a dilute blackbody to each frequency bin. In the last bin, the code sets the temperature to the
-electron temperature of the cell and fits only the dilution factor.
+electron temperature of the cell and fits only the dilution factor. The slope of the spectrum in that bin can thus be
+wrong, and the bound-free heating by its photons can be wrong by a factor of 100 or more. This heating is usually a
+small part of the heating in a nebular model. In a photospheric model, it can change T_e by some percent.
 
 The rates of the photoionisation and of the bound-free heating use these fits. The photoionisation rate of a
 continuum with a detailed bound-free estimator is an exception (see the next section). The bound-free heating of
@@ -399,7 +405,10 @@ that continuum still uses the fits.
 sets it. The packets then add to a Monte Carlo estimator of the bound-free heating of each ground continuum. The
 code divides that estimator by the bound-free heating of the same continuum from the fits. It multiplies the
 bound-free heating of each level from the fits by this ratio of the ground continuum with the nearest threshold. If
-the heating from the fits is zero, the ratio becomes 1 and the log has a warning.
+the heating from the fits is zero, the ratio becomes 1 and the log has a warning. The fits of the ratio are the new
+fits of the grid update. With [USE_LUT_PHOTOION](options.md#use_lut_photoion), they are the fits before the grid
+update. The ratio of a poor fit can be much too large for an excited level (see
+[USE_ION_BFHEATING_ESTIMATORS](options.md#use_ion_bfheating_estimators)).
 
 A cell in an LTE timestep, or a cell that used grey opacity in the previous timestep, gets no fit. The code then
 sets T_R to the temperature of the mean intensity, and W to 1. In the first timestep of a new simulation, T_R is
@@ -474,7 +483,7 @@ $$
 - $S(E)$ is the source of electrons. It is constant over a narrow range at the top of the energy grid.
 
 The first ionisation integral holds the primary electrons that fall below $E$. The second integral holds the secondary
-electrons that start above $E$. The code writes the equation as an upper triangular matrix and solves it by
+electrons that start above $E$. An inner integral with a lower limit at or above its upper limit is zero. The code writes the equation as an upper triangular matrix and solves it by
 back-substitution. Each row is the equation at one grid energy, and each column holds the electrons of the grid
 interval above one grid energy. The code takes $L$, $\sigma_\mathrm{exc}$, and the total cross section of each shell
 at the middle of the grid interval, and $y$ of a column is at that energy. The spectrum gives the
@@ -538,8 +547,8 @@ the positrons goes to the non-thermal electrons (see [the non-thermal electrons]
     - the decays and the time-dependent thermalisation: Shingles et al. (2023), ApJL, 954, L41,
       doi:10.3847/2041-8213/acf29a;
     - the analytic efficiencies: Barnes, Kasen, Wu & Martínez-Pinedo (2016), ApJ, 829, 110,
-      doi:10.3847/0004-637X/829/2/110 and Wollaeger, Korobkin, Fontes, Rosswog, Even & Fryer (2018), MNRAS, 478,
-      3298-3334, doi:10.1093/mnras/sty1018.
+      doi:10.3847/0004-637X/829/2/110 and Wollaeger, Korobkin, Fontes, Rosswog, Even, Fryer, Sollerman,
+      Hungerford, van Rossum & Wollaber (2018), MNRAS, 478, 3298-3334, doi:10.1093/mnras/sty1018.
 
 ## The gamma rays
 
@@ -561,8 +570,9 @@ with the probability of the efficiency, and it escapes if not.
     - the photoelectric power laws: Ambwani & Sutherland (1988), ApJ, 325, 820-827, eq. 2, doi:10.1086/166052, after
       Veigele (1973), Atomic Data and Nuclear Data Tables, 5, 51-111, doi:10.1016/S0092-640X(73)80015-4;
     - the analytic efficiencies: Barnes, Kasen, Wu & Martínez-Pinedo (2016), ApJ, 829, 110,
-      doi:10.3847/0004-637X/829/2/110, Wollaeger, Korobkin, Fontes, Rosswog, Even & Fryer (2018), MNRAS, 478,
-      3298-3334, doi:10.1093/mnras/sty1018, and Guttman, Shenhar, Sarkar & Waxman (2024), MNRAS, 533, 994-1011,
+      doi:10.3847/0004-637X/829/2/110, Wollaeger, Korobkin, Fontes, Rosswog, Even, Fryer, Sollerman,
+      Hungerford, van Rossum & Wollaber (2018), MNRAS, 478, 3298-3334, doi:10.1093/mnras/sty1018, and Guttman,
+      Shenhar, Sarkar & Waxman (2024), MNRAS, 533, 994-1011,
       doi:10.1093/mnras/stae1795.
 
 ## The grey opacity of a thick cell
@@ -600,7 +610,10 @@ the event sends the packet in the observer direction:
 
 The code multiplies `pn` by `(1 - v^2/c^2) / (1 - n.v/c)^2`. `n` is the observer direction, and `v` is the
 velocity of the matter at the event. That factor transforms the solid angle from the comoving frame to the rest
-frame. The code uses it for both values of
+frame. The virtual packet travels to the observer through the gas state and the opacities of the timestep of its event.
+The code changes only the density with time. While the ejecta are optically thick, the opacity is too low along the
+path of a virtual packet that needs several timesteps. The early flux of the virtual packets can thus be about 10 %
+above the flux of the real packets. The code uses the factor for both values of
 [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift), because a real packet always gets the
 exact aberration of its direction. The sum of the virtual packets gives the spectrum of each direction with less
 noise than the real packets give.

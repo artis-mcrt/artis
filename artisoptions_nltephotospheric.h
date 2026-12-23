@@ -104,6 +104,8 @@ constexpr bool ENABLE_CHARGE_TRANSFER_REACTIONS = false;
 
 // --- Heating and cooling ---
 
+constexpr bool DEPOSITION_RATE_USE_CURRENT_DENSITY = true;
+
 constexpr bool COLLISIONAL_HEATING_FROM_LEVELPOPS = true;
 
 constexpr bool COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS = false;
@@ -134,7 +136,7 @@ constexpr bool DETAILED_LINE_ESTIMATORS_ON = false;
 constexpr std::optional<int> DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP = 13;
 
 constexpr bool DETAILED_BF_ESTIMATORS_LEVEL_SELECTED(int element_z, int ionstage, int level) {
-  // To only BF estimators for NLTE levels:
+  // select only the NLTE levels
   return level <= ION_NLEVELS_EXCITED_NLTE(element_z, ionstage);
 }
 

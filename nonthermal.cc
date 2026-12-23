@@ -416,7 +416,7 @@ void read_auger_data() {
 
     const int element = get_elementindex(Z);
 
-    if (element >= 0 && get_ionstage(element, 0) <= ionstage &&
+    if (element >= 0 && get_nions(element) > 0 && get_ionstage(element, 0) <= ionstage &&
         ionstage < (get_ionstage(element, 0) + get_nions(element))) {
       float ionpot_ev = -1;
       float en_auger_ev_total_nocorrection = -1;
@@ -585,7 +585,7 @@ void read_collion_data() {
     collionrow.ionstage = collionrow.Z - nelec + 1;
 
     const int element = get_elementindex(collionrow.Z);
-    if (element < 0 || collionrow.ionstage < get_ionstage(element, 0) ||
+    if (element < 0 || get_nions(element) == 0 || collionrow.ionstage < get_ionstage(element, 0) ||
         collionrow.ionstage > get_ionstage(element, get_nions(element) - 1)) {
       continue;
     }
@@ -688,32 +688,6 @@ auto get_possible_nt_excitation_count() -> int {
     }
   }
   return ntexcitationcount;
-}
-
-// Set the cell to the Axelrod fractions and to no effective ion potentials. These values apply until the
-// first Spencer-Fano solution of the cell.
-void set_axelrod_solution(const ptrdiff_t nonemptymgi) {
-  nt_solution[nonemptymgi].frac_heating = 0.97;
-  nt_solution[nonemptymgi].frac_ionisation = 0.03;
-
-  nt_solution[nonemptymgi].nneperion_when_solved = -1.;
-  nt_solution[nonemptymgi].timestep_last_solved = -1;
-
-  nt_solution[nonemptymgi].excitations_list_count = 0;
-  nt_solution[nonemptymgi].frac_excitation_of_stored_list = 0.;
-
-  for (int uniqueionindex = 0; uniqueionindex < get_includedions(); uniqueionindex++) {
-    auto& celliondata = get_cell_allions_data(nonemptymgi)[uniqueionindex];
-    celliondata.eff_ionpot = 0.;
-
-    std::ranges::fill(celliondata.prob_num_auger, 0.);
-    celliondata.prob_num_auger[0] = 1.;
-    std::ranges::fill(celliondata.frac_deposition_ionisation_by_numaugerelec, 0.);
-
-    const auto [element, ion] = get_ionfromuniqueionindex(uniqueionindex);
-    assert_always(fabs(get_auger_probability(nonemptymgi, element, ion, 0) - 1.0) < 1e-3);
-  }
-  check_auger_probabilities(nonemptymgi);
 }
 
 // Find the lowest energy point >= energy_ev
@@ -2205,6 +2179,32 @@ auto sfmatrix_solve(const std::span<const double> sfmatrixuppertri) -> std::arra
 
 }  // anonymous namespace
 
+// Set the cell to the Axelrod fractions and to no effective ion potentials. These values apply until the
+// first Spencer-Fano solution of the cell.
+void set_axelrod_solution(const ptrdiff_t nonemptymgi) {
+  nt_solution[nonemptymgi].frac_heating = 0.97;
+  nt_solution[nonemptymgi].frac_ionisation = 0.03;
+
+  nt_solution[nonemptymgi].nneperion_when_solved = -1.;
+  nt_solution[nonemptymgi].timestep_last_solved = -1;
+
+  nt_solution[nonemptymgi].excitations_list_count = 0;
+  nt_solution[nonemptymgi].frac_excitation_of_stored_list = 0.;
+
+  for (int uniqueionindex = 0; uniqueionindex < get_includedions(); uniqueionindex++) {
+    auto& celliondata = get_cell_allions_data(nonemptymgi)[uniqueionindex];
+    celliondata.eff_ionpot = 0.;
+
+    std::ranges::fill(celliondata.prob_num_auger, 0.);
+    celliondata.prob_num_auger[0] = 1.;
+    std::ranges::fill(celliondata.frac_deposition_ionisation_by_numaugerelec, 0.);
+
+    const auto [element, ion] = get_ionfromuniqueionindex(uniqueionindex);
+    assert_always(fabs(get_auger_probability(nonemptymgi, element, ion, 0) - 1.0) < 1e-3);
+  }
+  check_auger_probabilities(nonemptymgi);
+}
+
 // Solve U * x = b for x, where U is the compacted upper triangular matrix (indexed via uppertriangular()).
 // The loop structure is frozen. Back substitution bottom-up over row panels, with one in-order dot product per
 // row, gives the floating-point operation order of the scalar path of Eigen's triangularView<Upper>().solve().
@@ -2310,9 +2310,13 @@ void init() {
 // Set the dep_* and eps_*_ana rates of the cell, and store the lepton deposition rate density (gamma, positron,
 // and electron). Call this after the packet propagation of the timestep and after
 // normalise_deposition_estimators().
-void calculate_deposition_rate_density(const int nonemptymgi, HeatingCoolingRates& heatingcoolingrates,
+void calculate_deposition_rate_density(const int nonemptymgi, const int nts, const int nts_prev,
+                                       HeatingCoolingRates& heatingcoolingrates,
                                        const decay::AnaEmissionPowerPerMass& emission_power_per_mass) {
-  heatingcoolingrates.dep_gamma = globals::dep_estimator_gamma[nonemptymgi];
+  // the estimators hold the deposition of timestep nts_prev per volume at the middle of that timestep
+  const double estimator_density_factor =
+      DEPOSITION_RATE_USE_CURRENT_DENSITY ? pow3(globals::timesteps[nts_prev].mid / globals::timesteps[nts].mid) : 1.;
+  heatingcoolingrates.dep_gamma = globals::dep_estimator_gamma[nonemptymgi] * estimator_density_factor;
 
   const double rho = grid::get_rho(nonemptymgi);
 
@@ -2340,9 +2344,9 @@ void calculate_deposition_rate_density(const int nonemptymgi, HeatingCoolingRate
     heatingcoolingrates.dep_alpha = heatingcoolingrates.eps_alpha_ana;
   } else {
     // with time-dependent deposition, we don't have an analytic rate, so we use the Monte Carlo rate
-    heatingcoolingrates.dep_positron = globals::dep_estimator_positron[nonemptymgi];
-    heatingcoolingrates.dep_electron = globals::dep_estimator_electron[nonemptymgi];
-    heatingcoolingrates.dep_alpha = globals::dep_estimator_alpha[nonemptymgi];
+    heatingcoolingrates.dep_positron = globals::dep_estimator_positron[nonemptymgi] * estimator_density_factor;
+    heatingcoolingrates.dep_electron = globals::dep_estimator_electron[nonemptymgi] * estimator_density_factor;
+    heatingcoolingrates.dep_alpha = globals::dep_estimator_alpha[nonemptymgi] * estimator_density_factor;
   }
 
   // spontaneous fission contribution is always treated as instant deposition

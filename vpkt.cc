@@ -18,8 +18,8 @@
 #include <ios>
 #include <iterator>
 #include <print>
-#include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <tuple>
 #include <vector>
@@ -67,6 +67,7 @@ struct VSpecPol {
   std::array<StokesParams, VSPEC_NUBINS> flux;
   float lower_time{NAN};
   float delta_t{NAN};
+  float delta_t_in_window{NAN};  // the part of the bin inside the time window of vpkt.txt
 };
 
 std::vector<std::vector<VSpecPol>> vspecpol{};
@@ -162,8 +163,8 @@ void add_to_vspecpol(const double nu_rf, const double e_rf, const double prob, c
   const auto nnu = static_cast<int>(get_logbinindex(nu_rf, VSPEC_NUMIN, dlognu_vspec, VSPEC_NUBINS));
 
   const int ind_comb = (nspectraperobsdir * obsdirindex) + opachoiceindex;
-  const double pktcontrib = e_rf / vspecpol[nt][ind_comb].delta_t / delta_freq_vspec[nnu] / 4.e12 / PI / PARSEC /
-                            PARSEC / globals::nprocs * 4 * PI;
+  const double pktcontrib = e_rf / vspecpol[nt][ind_comb].delta_t_in_window / delta_freq_vspec[nnu] / 4.e12 / PI /
+                            PARSEC / PARSEC / globals::nprocs * 4 * PI;
 
   atomicadd(vspecpol[nt][ind_comb].flux[nnu].I, prob * pktcontrib);
   atomicadd(vspecpol[nt][ind_comb].flux[nnu].Q, prob * q_rf * pktcontrib);
@@ -562,6 +563,9 @@ void init_vspecpol() {
       vspecpol[n][ind_comb].lower_time = static_cast<float>(get_loggrid_edge(VSPEC_TIMEMIN, dlogt_vspec, n));
       vspecpol[n][ind_comb].delta_t =
           static_cast<float>(get_loggrid_edge(VSPEC_TIMEMIN, dlogt_vspec, n + 1) - vspecpol[n][ind_comb].lower_time);
+      vspecpol[n][ind_comb].delta_t_in_window =
+          static_cast<float>(std::min(get_loggrid_edge(VSPEC_TIMEMIN, dlogt_vspec, n + 1), vspec_timemax_input) -
+                             std::max(static_cast<double>(vspecpol[n][ind_comb].lower_time), vspec_timemin_input));
 
       for (auto& flux : vspecpol[n][ind_comb].flux) {
         flux.I = 0.;
@@ -642,24 +646,25 @@ void read_vspecpol(const int my_rank, const int nts) {
       if (!get_noncommentline(vspecpol_file, line)) {
         fatal_crash("{} ends before frequency bin {} of spectrum {}", filename, j, ind_comb);
       }
-      auto ssline = std::stringstream(line);
+      // stream extraction with libc++ gives an error for a subnormal number, but parse_next_token() reads it
+      std::string_view remainder{line};
 
       float c{};
-      assert_always(ssline >> c);  // frequency bin center
+      assert_always(parse_next_token(remainder, c));  // frequency bin center
 
       // Stokes I
       for (int p = 0; p < VSPEC_TIMEBINS; p++) {
-        assert_always(ssline >> vspecpol[p][ind_comb].flux[j].I);
+        assert_always(parse_next_token(remainder, vspecpol[p][ind_comb].flux[j].I));
       }
 
       // Stokes Q
       for (int p = 0; p < VSPEC_TIMEBINS; p++) {
-        assert_always(ssline >> vspecpol[p][ind_comb].flux[j].Q);
+        assert_always(parse_next_token(remainder, vspecpol[p][ind_comb].flux[j].Q));
       }
 
       // Stokes U
       for (int p = 0; p < VSPEC_TIMEBINS; p++) {
-        assert_always(ssline >> vspecpol[p][ind_comb].flux[j].U);
+        assert_always(parse_next_token(remainder, vspecpol[p][ind_comb].flux[j].U));
       }
     }
   }
@@ -716,14 +721,18 @@ void read_vpkt_grid(const int my_rank, const int nts) {
   const std::string filename = std::format("vpkt_grid_{:04d}_ts{}.tmp", my_rank, nts);
   printlnlog("Reading {}", filename);
   auto vpkt_grid_file = istream_required(filename);
+  std::string line;
 
   for (int obsdirindex = 0; obsdirindex < nobsdirections; obsdirindex++) {
     for (int wlbin = 0; wlbin < grid_nwavelengthranges; wlbin++) {
       for (int n = 0; n < VGRID_NY; n++) {
         for (int m = 0; m < VGRID_NZ; m++) {
-          assert_always(vpkt_grid_file >> vgrid[n][m].yvel >> vgrid[n][m].zvel >>
-                        vgrid[n][m].flux[wlbin][obsdirindex].I >> vgrid[n][m].flux[wlbin][obsdirindex].Q >>
-                        vgrid[n][m].flux[wlbin][obsdirindex].U);
+          assert_always(get_noncommentline(vpkt_grid_file, line));
+          std::string_view remainder{line};
+          auto& flux = vgrid[n][m].flux[wlbin][obsdirindex];
+          assert_always(parse_next_token(remainder, vgrid[n][m].yvel) &&
+                        parse_next_token(remainder, vgrid[n][m].zvel) && parse_next_token(remainder, flux.I) &&
+                        parse_next_token(remainder, flux.Q) && parse_next_token(remainder, flux.U));
         }
       }
     }
@@ -949,14 +958,18 @@ void read_vpktparameterfile() {
   assert_always(static_cast<bool>(input_file >> override_thickcell_tau >> optical_depth_is_thick_vpkt));
 
   if (override_thickcell_tau == 1) {
-    if (!(optical_depth_is_thick_vpkt > 0.)) {
-      fatal_crash("vpkt.txt optical_depth_is_thick_vpkt {:g} must be more than zero", optical_depth_is_thick_vpkt);
-    }
     printlnlog("vpkt.txt: optical_depth_is_thick_vpkt {:g}", optical_depth_is_thick_vpkt);
   } else {
     optical_depth_is_thick_vpkt = globals::optical_depth_is_thick;
     printlnlog("vpkt.txt: optical_depth_is_thick_vpkt {:g} (inherited from optical_depth_is_thick)",
                optical_depth_is_thick_vpkt);
+  }
+  // with a limit of zero, no cell sends a virtual packet
+  if (!(optical_depth_is_thick_vpkt > 0.)) {
+    fatal_crash(
+        "optical_depth_is_thick_vpkt is {:g}, but it must be more than zero. Give a positive value with the flag 1 in "
+        "vpkt.txt if optical_depth_is_thick of input.txt is zero.",
+        optical_depth_is_thick_vpkt);
   }
 
   // Maximum optical depth: a vpkt is discarded once it exceeds tau_max_vpkt in every opacity setup
@@ -1159,7 +1172,7 @@ auto trace_vpkts(const Packet& pkt, const enum packet_type type_before_rpkt) -> 
     const double t_arrive = pkt.prop_time - (dot(pkt.pos, obsdir) / CLIGHT_PROP);
 
     bool dir_escaped = false;
-    if (t_arrive >= vspec_timemin_input && t_arrive <= vspec_timemax_input) {
+    if (t_arrive > vspec_timemin_input && t_arrive < vspec_timemax_input) {
       // time selection
 
       const double doppler = calculate_doppler_nucmf_on_nurf(pkt.pos, obsdir, pkt.prop_time);

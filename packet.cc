@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -62,7 +63,9 @@ constexpr auto get_packets_text_header() -> std::string {
 void place_pellet(const double e_cmf_per_packet, const std::span<const double> en_cumulative, const int pktnumber,
                   Packet& pkt, const std::span<const double> energy_per_massoftopnuc_decaypath) {
   const auto etot_simtime = en_cumulative.back();
-  const double targetval = rng_uniform(get_rngstate(pkt)) * etot_simtime;
+  // all 32 random bits, because the 24 bits of a float are too few for a grid with many cells
+  static_assert(std::is_same_v<rngstate_type::result_type, std::uint32_t>);
+  const double targetval = get_rngstate(pkt)() * 0x1.0p-32 * etot_simtime;
 
   // first i such that en_cumulative[i] > targetval
   const int cellindex = int_index_upperbound(en_cumulative, targetval);

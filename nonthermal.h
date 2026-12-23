@@ -41,7 +41,8 @@ auto solve_spencerfano(int nonemptymgi, int timestep, int iteration, bool lte_fa
 [[nodiscard]] DEVICE_FUNC auto nt_ionisation_maxupperion(int element, int lowerion) -> int;
 [[nodiscard]] DEVICE_FUNC auto nt_random_upperion(int nonemptymgi, int element, int lowerion,
                                                   bool weight_by_ionisation_energy, rngstate_type& rngstate) -> int;
-void calculate_deposition_rate_density(int nonemptymgi, HeatingCoolingRates& heatingcoolingrates,
+void set_axelrod_solution(ptrdiff_t nonemptymgi);
+void calculate_deposition_rate_density(int nonemptymgi, int nts, int nts_prev, HeatingCoolingRates& heatingcoolingrates,
                                        const decay::AnaEmissionPowerPerMass& emission_power_per_mass);
 // deposition rate density [erg/s/cm3] of the non-thermal leptons handled by the Spencer-Fano solver, i.e.
 // gamma + positron + electron. Alpha and spontaneous fission deposition are tracked separately.

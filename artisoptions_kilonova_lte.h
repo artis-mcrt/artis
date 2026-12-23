@@ -101,6 +101,8 @@ constexpr bool ENABLE_CHARGE_TRANSFER_REACTIONS = false;
 
 // --- Heating and cooling ---
 
+constexpr bool DEPOSITION_RATE_USE_CURRENT_DENSITY = true;
+
 constexpr bool COLLISIONAL_HEATING_FROM_LEVELPOPS = true;
 
 constexpr bool COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS = false;
