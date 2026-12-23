@@ -170,7 +170,8 @@ The three files have no header, no frequency column, and no time column.
 
 - The files have one row for each frequency bin and each timestep of the model. The rows of all timesteps of the
   first frequency bin come first, then the rows of the second bin. `timesteps.out` gives the number of timesteps.
-  After a partial run, `sn3d` and `exspec` write zeros for later timesteps.
+  After a partial run, `sn3d` writes zeros for later timesteps. The files of `exspec` can hold a small flux in the next
+  timestep, because some packets arrive after they escape (see [exspec](exspec.md)).
 - The unit of the values is the unit of `spec.out`.
 - A column belongs to an ion. Its number, from 0, is the element index times the maximum ion count plus the ion
   index. The element index is the row of the element in `compositiondata.txt`, from 0. The ion index counts from the

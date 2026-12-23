@@ -351,10 +351,12 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
   // the map changed, e.g. a significant ion entered or left a solved range: the history is useless,
   // and the next pass must reach the element solves
   bool map_changed = false;
-  bool map_changed_in_previous_pass = false;
   // a solved ion range of the previous pass changed. This is the part of map_changed that the charge
   // transfer rates of the other elements read, so it gets its own flag (see the convergence test).
   bool range_changed_prev = false;
+  // a solved ion range changed in each of the last two element solves
+  bool range_changed_in_two_passes = false;
+  bool spencerfano_changed_prev = false;
   bool extra_range_sweep_used = false;
   double nne_per_ion_of_spencerfano_solution = 0.;
   // an element fell back to LTE, or left the LTE fallback, after the last Spencer-Fano solve
@@ -386,13 +388,14 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
       lte_fallback_changed_after_spencerfano = false;
       element_left_lte_fallback_after_spencerfano = false;
     }
+    // Two consecutive passes with a new non-thermal solution solve the same equations, so their changes are samples of
+    // the same contraction.
+    bool change_is_contraction_sample = !map_changed && (!spencerfano_changed || spencerfano_changed_prev);
+    spencerfano_changed_prev = spencerfano_changed;
     // a new non-thermal solution after the first pass also changes the map
     map_changed = map_changed || (spencerfano_changed && nlte_iter > 0);
     if (map_changed) {
       anderson.reset();
-      if constexpr (NLTE_TE_NNE_USE_ANDERSON_ACCEL) {
-        change_prev = {-1., -1., -1.};
-      }
     }
     bool spencerfano_nne_per_ion_changed = false;
     if (spencerfano_changed) {
@@ -457,6 +460,9 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
         map_changed = map_changed || (nlte_iter > 0);
         // the changes of the previous pass also belong to the previous state, so the contraction
         // ratio of this pass and of the next pass must not compare across the two maps
+        change_is_contraction_sample = false;
+      }
+      if (!change_is_contraction_sample) {
         change_prev = {-1., -1., -1.};
       }
       const auto log_state_solved = get_log_te_nne_ionpops(nonemptymgi, significant_ions);
@@ -464,19 +470,18 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
         // the grid held the injected state before this pass, so the changes are the residuals at that state
         const std::array<double, 3> change{fracdiff_T_e, fracdiff_nne_prev, fracdiff_levelpop_prev};
         const double error_estimate = get_remaining_error_estimate(change, change_prev);
-        if (!map_changed) {
-          change_prev = change;  // a change across two maps is not a sample of the contraction
+        if (change_is_contraction_sample) {
+          change_prev = change;
         }
         printlnlog("NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: estimated error {:g}", mgi, nts,
                    nlte_iter, error_estimate);
 
         // the test comes before the injection, so a cell that converges here keeps the plain map output
         // and the heating and cooling rates of its T_e. The charge transfer tests are from the previous
-        // pass. A change of the map makes the estimate of the remaining error useless, because the
-        // contraction ratios then compare two different maps. Except after a new non-thermal solution for
-        // a different nne per ion (see below), the measured changes stay valid, so a cell with a changed
-        // map in two consecutive passes converges on them alone. Without this, a cell where the set of solved
-        // ions oscillates but the populations stay constant always reaches NLTE_TE_NNE_MAXITER.
+        // pass. A solved ion range that changes in two consecutive passes makes the estimate of the remaining
+        // error useless, but the measured changes stay valid, so the cell converges on them alone. Without
+        // this, a cell where the set of solved ions oscillates but the populations stay constant always reaches
+        // NLTE_TE_NNE_MAXITER.
         const bool changes_converged =
             std::ranges::max(change) <= NLTE_TE_NNE_RELTOL && fracdiff_nnion_prev <= NLTE_TE_NNE_RELTOL;
         // The charge transfer rates of an element read the solved ion range of a partner element from
@@ -510,7 +515,7 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
             test_convergence_after_element_solves || (hold_for_range_sweep && nlte_iter == last_nlte_iter);
         if (!hold_for_range_sweep && !test_convergence_after_element_solves &&
             !element_left_lte_fallback_in_previous_pass && changes_converged &&
-            ((map_changed && map_changed_in_previous_pass) || error_estimate <= NLTE_TE_NNE_RELTOL)) {
+            (range_changed_in_two_passes || error_estimate <= NLTE_TE_NNE_RELTOL)) {
           printlnlog(
               "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: converged with an estimated error "
               "{:g} <= {:g} (T_e change {:g}, nne change {:g}, map changed {})",
@@ -669,10 +674,9 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
       fracdiff_nne_prev = fracdiff_nne;
       fracdiff_nnion_prev = fracdiff_nnion;
       fracdiff_levelpop_prev = fracdiff_levelpop;
-      range_changed_prev = nlte_solution_changed;
     }
-    const bool range_changed_in_two_passes = nlte_solution_changed && map_changed_in_previous_pass;
-    map_changed_in_previous_pass = NLTE_TE_NNE_USE_ANDERSON_ACCEL ? map_changed : nlte_solution_changed;
+    range_changed_in_two_passes = nlte_solution_changed && range_changed_prev;
+    range_changed_prev = nlte_solution_changed;
     map_changed = nlte_solution_changed;
     if (test_convergence_after_element_solves) {
       // without the charge transfer option and without the acceleration, the ion population test always
@@ -680,18 +684,17 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
       // population changes only the equations, and the ion population test measures every change that
       // it makes.
       const std::array<double, 3> change{fracdiff_T_e, fracdiff_nne, fracdiff_levelpop};
-      bool changes_converged = std::ranges::max(change) <= NLTE_TE_NNE_RELTOL && fracdiff_nnion <= NLTE_TE_NNE_RELTOL;
-      if constexpr (!NLTE_TE_NNE_USE_ANDERSON_ACCEL) {
-        const double error_estimate = get_remaining_error_estimate(change, change_prev);
-        printlnlog("NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: estimated error {:g}", mgi, nts,
-                   nlte_iter, error_estimate);
-        if (nlte_iter > 0) {
-          // the first pass starts from the state of the previous timestep, so its change is no sample
-          change_prev = change;
-        }
-        // a solved ion range that oscillates makes the estimate useless, but the measured changes stay valid
-        changes_converged = changes_converged && (range_changed_in_two_passes || error_estimate <= NLTE_TE_NNE_RELTOL);
+      const double error_estimate = get_remaining_error_estimate(change, change_prev);
+      printlnlog("NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: estimated error {:g}", mgi, nts,
+                 nlte_iter, error_estimate);
+      if (!NLTE_TE_NNE_USE_ANDERSON_ACCEL && nlte_iter > 0) {
+        // the first pass starts from the state of the previous timestep, so its change is no sample
+        change_prev = change;
       }
+      // a solved ion range that oscillates makes the estimate useless, but the measured changes stay valid
+      const bool changes_converged = std::ranges::max(change) <= NLTE_TE_NNE_RELTOL &&
+                                     fracdiff_nnion <= NLTE_TE_NNE_RELTOL &&
+                                     (range_changed_in_two_passes || error_estimate <= NLTE_TE_NNE_RELTOL);
       if (changes_converged && !excitation_list_has_stale_lte_fallback_state) {
         // The charge transfer rates of an element read the solved ion range of a partner element
         // from the last solve of that partner (see sum_reaction_list() in chargetransfer.cc). The

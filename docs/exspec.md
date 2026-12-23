@@ -33,7 +33,8 @@ An older {term}`model folder` can hold packet files but no spectra. `scripts/run
 The requested end of the timestep range limits the latest escape time of the packets. The packet files can also
 hold escapes from earlier jobs. The spectra and the observer light curve use the arrival time. This is the escape time
 minus the light travel time from the centre of the model to the escape point along the packet direction. A packet
-therefore never arrives after its escape time.
+therefore usually arrives before its escape time. Near an edge of a Cartesian or cylindrical grid, a packet can escape
+with a direction towards the centre, and it then arrives after its escape time.
 
 A packet that escapes after the requested end can arrive before it. The packet files cover escape
 times through the requested end only. An arrival bin can therefore have nonzero flux and still lack contributions
