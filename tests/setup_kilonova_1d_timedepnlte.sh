@@ -37,8 +37,7 @@ mv model_scaled.txt.zst model.txt.zst
 # The collisional cooling over all 2.6 million transitions otherwise takes most of the run time
 setnlevelsmax 150
 
-# the 1D model has 25 cells and the 2D model had 128, so fewer packets give the same number of
-# packets for each cell
+# the 1D model has only 25 cells, so a small number of packets is sufficient for each cell
 setoption NUM_PACKETS '8e4'
 
 setoption RATECOEFF_TABLESIZE '40'

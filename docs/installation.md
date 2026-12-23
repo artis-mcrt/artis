@@ -18,7 +18,7 @@ The [end-to-end tests](testing.md#the-end-to-end-tests) also need these programs
 - Python 3.11 or later as `python3`. The `exspec` step calls `scripts/mergeangleres.py` even for a 1D model.
 - The commands `zstd`, `zstdcat`, `md5sum`, `curl`, `tar`, `xz`, `perl`, and `rsync`.
 
-[uv](https://docs.astral.sh/uv/) is separate from the build. It gives artistools and runs the Python helper scripts of `scripts/`. On an HPC cluster, a module or a spack command gives the compiler and the MPI library. For the clusters that we use, the top of the Slurm script in `scripts/artis-*.sh` names the modules that work.
+[uv](https://docs.astral.sh/uv/) is separate from the build. It gives artistools and runs the Python helper scripts of `scripts/`. On an HPC cluster, a module or a spack command gives the compiler and the MPI library. For the clusters that we use, the top of the Slurm script in `scripts/artis-*.sh` holds the commands that work.
 
 With Open MPI, select the compiler with an environment variable:
 

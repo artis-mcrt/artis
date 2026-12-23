@@ -2,7 +2,9 @@
 
 `artisoptions.h` holds the compile-time options of a run (see [Compile-time options](options.md)). It is a symlink to
 one of the `artisoptions_*.h` {term}`presets <preset>`, and each preset is a complete set of values for one type of simulation. This
-page describes the presets of the four types below. Select one with a symlink:
+page describes the presets of the four types below. The repository also has the preset `kilonova_nlte`. This page and
+[Compile-time options](options.md) omit it, because it is work in progress and its values will change. Select a preset
+with a symlink:
 
 ```sh
 ln -s artisoptions_nltenebular.h artisoptions.h
@@ -18,7 +20,7 @@ Start from the preset that is nearest to your simulation, and then change the op
 | Preset | Transient | Phase | Ionisation and excitation | Non-thermal electrons | Particle thermalisation |
 | --- | --- | --- | --- | --- | --- |
 | `classic` | Type Ia supernova | photospheric | LTE excitation, tabulated photoionisation | off | instant |
-| `kilonova_lte` | kilonova | all | LTE | off | time dependent |
+| `kilonova_lte` | kilonova | all | LTE, but a rate balance for the ionisation of Sr, Y, and Zr | off | time dependent |
 | `nltenebular` | supernova | nebular | NLTE, multibin radiation field | Spencer-Fano | instant |
 | `nltephotospheric` | supernova | photospheric | NLTE, multibin radiation field | Spencer-Fano | instant |
 
@@ -65,14 +67,14 @@ This table holds each option whose value differs between the presets, and `scrip
 | [MULTIBIN_RADFIELD_FIRST_TIMESTEP](options.md#multibin_radfield_first_timestep) | no value | no value | `12` | `12` |
 | [DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP](options.md#detailed_bf_estimators_first_timestep) | no value | no value | `13` | `13` |
 | [DETAILED_BF_ESTIMATORS_LEVEL_SELECTED](options.md#detailed_bf_estimators_level_selected) | `{ return false; }` | `{ return false; }` | `{ return true; }` | see the option |
-| [NT_SCHEME](options.md#nt_scheme) | `NonThermalScheme::NT_OFF` | `NonThermalScheme::NT_OFF` | `NonThermalScheme::NT_SPENCERFANO` | `NonThermalScheme::NT_SPENCERFANO` |
-| [PARTICLE_THERMALISATION_SCHEME](options.md#particle_thermalisation_scheme) | see the option | see the option | see the option | see the option |
+| [NT_SCHEME](options.md#nt_scheme) | `NT_OFF` | `NT_OFF` | `NT_SPENCERFANO` | `NT_SPENCERFANO` |
+| [PARTICLE_THERMALISATION_SCHEME](options.md#particle_thermalisation_scheme) | `INSTANTFULLDEPOSITION` | `TIMEDEPENDENT_WITH_ADIABATIC_LOSS_ULTRARELATIVISTICLIMIT` | `INSTANTFULLDEPOSITION` | `INSTANTFULLDEPOSITION` |
 | [NU_MIN_R](options.md#nu_min_r) | `1e14` | `1e13` | `1e13` | `1e13` |
 | [NU_MAX_R](options.md#nu_max_r) | `5e15` | `5e16` | `5e15` | `5e15` |
 | [DIPOLE](options.md#dipole) | `true` | `false` | `false` | `false` |
 | [POL_ON](options.md#pol_on) | `true` | `false` | `false` | `false` |
 | [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift) | `false` | `true` | `false` | `false` |
-| [RPKT_GREY_TYPE](options.md#rpkt_grey_type) | `RpktGreyType::FEGROUP_APPROX` | `RpktGreyType::TANAKA2020_ELECTRONFRAC` | `RpktGreyType::FEGROUP_APPROX` | `RpktGreyType::FEGROUP_APPROX` |
+| [RPKT_GREY_TYPE](options.md#rpkt_grey_type) | `FEGROUP_APPROX` | `TANAKA2020_ELECTRONFRAC` | `FEGROUP_APPROX` | `FEGROUP_APPROX` |
 
 <!-- end the table that scripts/make_options_docs.py writes -->
 
@@ -87,9 +89,13 @@ of a 1D or a 2D model has 100 cells per coordinate.
 
 ## kilonova_lte
 
-Kilonovae in LTE, as
+Kilonovae with {term}`LTE` excitation, as
 [Shingles et al. (2023), ApJL, 954, L41, doi:10.3847/2041-8213/acf29a](https://ui.adsabs.harvard.edu/abs/2023ApJ...954L..41S/abstract)
-describes the decay and the {term}`thermalisation`. The preset has the time-dependent thermalisation of the decay particles,
+describes the decay and the {term}`thermalisation`. The ionisation has the Saha balance, except for strontium, yttrium, and
+zirconium. These three elements have a balance of the ionisation and the recombination rates outside an LTE or grey
+update (see [Methods and references](methods.md#the-populations-without-nlte-levels)).
+
+The preset has the time-dependent thermalisation of the decay particles,
 a {term}`grey opacity` from a fit to the electron fraction, the relativistic Doppler shift, and a low `MINTEMP` for the
 late ejecta. The frequency range of the {term}`r-packets <r-packet>` reaches further into the ultraviolet than the supernova presets.
 

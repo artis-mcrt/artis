@@ -162,8 +162,8 @@ The columns of each cell:
 | `pos_x_min`, `pos_y_min`, `pos_z_min` | 3D | The corner of the cell with the lowest coordinates [cm] at `t_model`. |
 | `rho` | 2D, 3D | The density [g/cm^3] at `t_model`. A value of zero gives an empty cell. A negative value stops the run, and also a value that is too large for a 32-bit float. |
 | `X_Fegroup` | all | The mass fraction of the iron-group elements. The value must not be above 1.001, which permits a rounding error. `sn3d` treats a negative value as it treats a negative `X_<nuclide>` value. |
-| `X_<nuclide>` | all | The mass fraction of one nuclide at `t_model`, e.g. `X_Ni56`. The name has the element symbol and the mass number, and its case has no effect. `X_n1` is the mass fraction of the free neutrons. `sn3d` does not decay the free neutrons, thus it does not use this column, and the log names the column as ignored. Each other mass number after `n` gives nitrogen, e.g. `X_N14`. A mass number below the atomic number stops the run. Two columns that give the same nuclide also stop the run, e.g. `X_Ni56` and `X_ni56`. The value must be in the range from 0 to 1. `sn3d` sets a negative value above -1e-6 to 0, and a value below that limit stops the run. |
-| `Ye` or `cellYe` | all | The electron fraction, equal to the number of protons per baryon. The grey opacity method `TANAKA2020_ELECTRONFRAC` needs a positive value in each cell with matter. |
+| `X_<nuclide>` | all | The mass fraction of one nuclide at `t_model`, e.g. `X_Ni56`. The name has the element symbol and the mass number, and its case has no effect. `X_n1` is the mass fraction of the free neutrons. `sn3d` does not decay the free neutrons, thus it does not use this column, and the log names the column as ignored. Each other mass number after `n` gives nitrogen, e.g. `X_N14`. A mass number below the atomic number stops the run. Two columns that give the same nuclide also stop the run, e.g. `X_Ni56` and `X_ni56`. The value must be in the range from 0 to 1. `sn3d` sets a negative value above -1e-6 to 0, and a value at or below that limit stops the run. |
+| `Ye` or `cellYe` | all | The electron fraction, which is the number of electrons per baryon. In neutral matter, it is equal to the number of protons per baryon. The grey opacity method `TANAKA2020_ELECTRONFRAC` needs a positive value in each cell with matter. |
 | `q` | all | The trapped radiation energy per mass [erg/g] at `t_model`. The value must not be negative. |
 
 More rules for the cells:
@@ -182,7 +182,8 @@ More rules for the cells:
   ids. The log messages always give the 0-based cell index.
 - The value of the column `q` must already include the adiabatic losses before `t_model`. `INITIAL_PACKETS_ON` uses
   the column for the initial temperature and for the initial packets.
-- A column with a different name gets a warning in the log, and `sn3d` does not use it.
+- `sn3d` does not use a column with a different name, and it writes a warning to the log. The column `tracercount` is
+  an exception, because `sn3d` ignores it without a warning.
 
 ### Format version 2
 
@@ -394,8 +395,8 @@ file has one row for each element:
 | --- | --- |
 | `Z` | The atomic number, which must be in the range from 1 to 118. |
 | `nions` | The number of ion stages, which must not be negative. With the value 0, the element has no ions, and the code keeps only its nuclide abundances. |
-| lowest ion stage | The lowest ion stage of the run. The ion stage 1 is the neutral atom, so the value must be 1 or more. |
-| highest ion stage | The highest ion stage of the run. The value must not be above `Z` + 1, which is the bare nucleus. For an element with ions, `nions` must be equal to the highest ion stage - the lowest ion stage + 1. An element with `nions` 0 has no such rule. |
+| lowest ion stage | The lowest ion stage of the run. The ion stage 1 is the neutral atom, so the value must be 1 or more. An element with `nions` 0 has no such rule. |
+| highest ion stage | The highest ion stage of the run. The value must not be above `Z` + 1, which is the bare nucleus. For an element with ions, `nions` must be equal to the highest ion stage - the lowest ion stage + 1. An element with `nions` 0 has no such rules. |
 | `nlevelsmax` | The maximum number of levels that the code reads for each ion of the element. A negative value reads every level. The value 0 stops the run for an element with ions. With `SINGLE_LEVEL_TOP_ION`, the highest ion stage keeps one level. |
 | abundance | Unused. The value must be 0 or more. |
 | mass | The mean mass of the stable nuclides of the element in atomic mass units. The value must be above 0. |
@@ -514,7 +515,7 @@ Each table of `phixsdata.txt` has this layout:
 - The second line occurs once for each point, and a table must have one point or more. The energy is in units of
   13.6 eV.
 - The first energy must be 0, which is the threshold, and the energies must increase. `sn3d` uses the first
-  cross-section at the threshold, and it does not read the energy of that point.
+  cross-section at the threshold.
 - The level indices of `phixsdata.txt` always start at 1.
 - A cross-section must not be negative, in `phixsdata.txt` and in `phixsdata_v2.txt`.
 - Each table must have the ground level of the upper ion as its only target level.
@@ -636,7 +637,7 @@ transition:
 
 ## The gamma-ray line files
 
-The gamma-ray lines of each nuclide are in the `data` folder of the repository. The file of a nuclide has the name
+The `data` folder of the repository holds the gamma-ray lines of many nuclides, but not of each nuclide. The file of a nuclide has the name
 `gamma_<nuclide>.txt` with lower-case letters, e.g. `gamma_ni56.txt`. The file can have comment lines.
 
 ```text

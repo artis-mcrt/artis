@@ -13,7 +13,7 @@ A simulation reads three sets of data:
 `data/` holds the data that comes with the code:
 
 - the decay data of the alpha, beta-minus, and fission decays;
-- the gamma-ray spectrum of each nuclide;
+- the gamma-ray lines of many nuclides;
 - the collisional ionisation and Auger tables;
 - the electron binding energies;
 - the rates of the charge transfer reactions.
