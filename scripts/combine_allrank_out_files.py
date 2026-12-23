@@ -58,9 +58,11 @@ import sys
 import tempfile
 import typing as t
 import zlib
-from collections.abc import Generator
-from collections.abc import Iterator
 from pathlib import Path
+
+if t.TYPE_CHECKING:
+    from collections.abc import Generator
+    from collections.abc import Iterator
 
 try:
     from compression import zstd
