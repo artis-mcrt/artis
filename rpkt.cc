@@ -111,7 +111,7 @@ auto get_possible_event(const int nonemptymgi, const Packet& pkt, const Continuu
   const auto& cacheslot = get_cellcache(nonemptymgi);
   assert_testmodeonly(cacheslot.nonemptymgi == nonemptymgi);
   const auto levelpops = std::span<const double>{cacheslot.alllevels_pops};
-  const double inverse_lorentz_factor = grid::get_inverse_lorentz_factor(nonemptymgi);
+  const double lorentz_factor = grid::get_lorentz_factor(nonemptymgi);
   auto next_trans = pkt.next_trans;
   double tau_lines = 0.;  // the sum of the Sobolev optical depths of the passed lines
   double dist = 0.;  // the distance to the last passed line
@@ -148,7 +148,7 @@ auto get_possible_event(const int nonemptymgi, const Packet& pkt, const Continuu
 
     // the time of the resonance
     const double t_line = pkt.prop_time + (dist_line / CLIGHT_PROP);
-    const double proper_time_since_explosion = t_line * inverse_lorentz_factor;
+    const double proper_time_since_explosion = t_line / lorentz_factor;
     const int uniquelevelindex_upper = linelist.uniquelevelindex_upper[lineindex];
     const double n_l = levelpops[linelist.uniquelevelindex_lower[lineindex]];
     const double n_u = levelpops[uniquelevelindex_upper];
@@ -1107,7 +1107,7 @@ void calculate_expansion_opacities(const int nonemptymgi) {
   printlog("calculating binned opacities for cell {}...", grid::get_mgi_of_nonemptymgi(nonemptymgi));
 
   const auto t_mid = globals::timesteps[globals::timestep].mid;
-  const double proper_time_since_explosion = t_mid * grid::get_inverse_lorentz_factor(nonemptymgi);
+  const double proper_time_since_explosion = t_mid / grid::get_lorentz_factor(nonemptymgi);
 
   // find the first line with nu below the upper limit of the first bin
   int lineindex = static_cast<int>(
@@ -1163,10 +1163,10 @@ void calculate_expansion_opacities(const int nonemptymgi) {
       const auto planck_val = radfield::planck(nu_mid, temperature);
       // Only the thermalised fraction of the line absorption is a true absorption. bin_kappa_bb is for a path of c *
       // t_mid in the rest frame, and the comoving opacity is for a path of c * proper_time_since_explosion.
-      const auto kappa_planck = ((RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() * bin_kappa_bb /
-                                  grid::get_inverse_lorentz_factor(nonemptymgi)) +
-                                 bin_kappa_cont) *
-                                planck_val;
+      const auto kappa_planck =
+          ((RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() * bin_kappa_bb * grid::get_lorentz_factor(nonemptymgi)) +
+           bin_kappa_cont) *
+          planck_val;
 
       const auto delta_nu = nu_upper - nu_lower;
       kappa_planck_cumulative += kappa_planck * delta_nu;

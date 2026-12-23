@@ -64,7 +64,7 @@ constexpr auto get_packets_text_header() -> std::string {
 // radioactive pellet at a random position within that cell at t=tmin, and assign its decay time and initial
 // rest-frame energy.
 void place_pellet(const double e_cmf_per_packet, const std::span<const double> en_cumulative, const int pktnumber,
-                  Packet& pkt, const std::span<const double> energy_per_massoftopnuc_decaypath) {
+                  Packet& pkt, const std::span<const double> max_energy_per_massoftopnuc_decaypath) {
   const auto etot_simtime = en_cumulative.back();
   const double targetval = rng_uniform(get_rngstate(pkt)) * etot_simtime;
 
@@ -85,7 +85,7 @@ void place_pellet(const double e_cmf_per_packet, const std::span<const double> e
 
   const auto nonemptymgi = grid::get_propcell_nonemptymgi(cellindex);
 
-  decay::setup_radioactive_pellet(e_cmf_per_packet, nonemptymgi, pkt, energy_per_massoftopnuc_decaypath);
+  decay::setup_radioactive_pellet(e_cmf_per_packet, nonemptymgi, pkt, max_energy_per_massoftopnuc_decaypath);
 
   // initial e_rf is probably never needed (e_rf is set at pellet decay time), but we
   // might as well give it a correct value since this code is fast and runs only once
@@ -145,33 +145,32 @@ void packet_init(std::span<Packet> packets) {
 
   printlnlog("e_cmf per packet (t_model to t_inf) {:g} [erg]", etot_tmodel_tinf / std::ssize(packets));
 
-  double inverse_lorentz_factor_min = 1.;
-  double inverse_lorentz_factor_max = 0.;
-  for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
-    const double inverse_lorentz_factor = grid::get_inverse_lorentz_factor(nonemptymgi);
-    inverse_lorentz_factor_min = std::min(inverse_lorentz_factor_min, inverse_lorentz_factor);
-    inverse_lorentz_factor_max = std::max(inverse_lorentz_factor_max, inverse_lorentz_factor);
-  }
-  const auto energy_per_massoftopnuc_decaypath =
-      decay::calc_energy_per_massoftopnuc_decaypath(inverse_lorentz_factor_min, inverse_lorentz_factor_max);
-
   // decay energy per unit ejecta mass of each model cell (computed once per model cell, since many propagation
   // cells can map to the same model cell)
   auto cell_endecay_per_mass = std::vector<double>(grid::get_nonempty_npts_model(), 0.);
+  // the maximum over the cells of the decay energy per unit mass of the chain-top nuclide of each decaypath
+  std::vector<double> max_energy_per_massoftopnuc_decaypath;
   if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
     // each cell has its own proper time and thus its own Bateman sums, so each rank calculates only its own cells
+    max_energy_per_massoftopnuc_decaypath.resize(decay::get_num_decaypaths(), 0.);
     const int nstart_nonempty = grid::get_nstart_nonempty(globals::my_rank);
     const int ndo_nonempty = grid::get_ndo_nonempty(globals::my_rank);
     for (int nonemptymgi = nstart_nonempty; nonemptymgi < (nstart_nonempty + ndo_nonempty); nonemptymgi++) {
-      const double inverse_lorentz_factor = grid::get_inverse_lorentz_factor(nonemptymgi);
-      cell_endecay_per_mass[nonemptymgi] = decay::get_modelcell_endecay_per_mass(
-          nonemptymgi, decay::calc_energy_per_massoftopnuc_decaypath(inverse_lorentz_factor, inverse_lorentz_factor));
-    }
-    MPI_Allreduce_safe(std::span{cell_endecay_per_mass}, MPI_SUM, MPI_COMM_WORLD);
-  } else {
-    for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
+      const auto energy_per_massoftopnuc_decaypath =
+          decay::calc_energy_per_massoftopnuc_decaypath(grid::get_lorentz_factor(nonemptymgi));
       cell_endecay_per_mass[nonemptymgi] =
           decay::get_modelcell_endecay_per_mass(nonemptymgi, energy_per_massoftopnuc_decaypath);
+      std::ranges::transform(max_energy_per_massoftopnuc_decaypath, energy_per_massoftopnuc_decaypath,
+                             max_energy_per_massoftopnuc_decaypath.begin(), std::ranges::max);
+    }
+    MPI_Allreduce_safe(std::span{cell_endecay_per_mass}, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce_safe(std::span{max_energy_per_massoftopnuc_decaypath}, MPI_MAX, MPI_COMM_WORLD);
+  } else {
+    // the energies of the decaypaths are the same in all cells
+    max_energy_per_massoftopnuc_decaypath = decay::calc_energy_per_massoftopnuc_decaypath(1.);
+    for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
+      cell_endecay_per_mass[nonemptymgi] =
+          decay::get_modelcell_endecay_per_mass(nonemptymgi, max_energy_per_massoftopnuc_decaypath);
     }
   }
 
@@ -205,7 +204,7 @@ void packet_init(std::span<Packet> packets) {
   printlnlog("Placing pellets...");
   const auto allpktindices = std::ranges::iota_view{0, static_cast<int>(std::ssize(packets))};
   std::ranges::for_each(allpktindices, [&, e_cmf_per_packet](const int n) {
-    place_pellet(e_cmf_per_packet, en_cumulative, n, packets[n], energy_per_massoftopnuc_decaypath);
+    place_pellet(e_cmf_per_packet, en_cumulative, n, packets[n], max_energy_per_massoftopnuc_decaypath);
   });
 
   const double e_cmf_total =

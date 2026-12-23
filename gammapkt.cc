@@ -874,17 +874,17 @@ auto get_grey_tau_to_escape(const Packet& pkt, const Vec3d& dir, const double ka
         grid::boundary_distance(pkt_copy.dir, pkt_copy.pos, pkt_copy.prop_time, pkt_copy.cellindex);
     const int mgi = grid::get_propcell_modelgridindex(pkt_copy.cellindex);
     if (mgi >= 0) {
-      double density_time = pkt_copy.prop_time;
+      double time_of_density = pkt_copy.prop_time;
       double dopplerfactor = 1.;
       if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
         Packet pkt_midpoint = pkt_copy;
         move_pkt_withtime(pkt_midpoint, boundarydist / 2.);
-        density_time = pkt_midpoint.prop_time;
+        time_of_density = pkt_midpoint.prop_time;
         // the comoving absorption coefficient times this factor is the coefficient for the rest-frame path
         dopplerfactor = calculate_doppler_nucmf_on_nurf(pkt_midpoint.pos, pkt_midpoint.dir, pkt_midpoint.prop_time);
       }
-      const double rho = grid::get_rho_tmin(mgi) * pow3(globals::tmin / density_time) *
-                         grid::get_inverse_lorentz_factor(grid::get_propcell_nonemptymgi(pkt_copy.cellindex));
+      const double rho = grid::get_rho_tmin(mgi) * pow3(globals::tmin / time_of_density) /
+                         grid::get_lorentz_factor(grid::get_propcell_nonemptymgi(pkt_copy.cellindex));
       tau += kappa * rho * dopplerfactor * boundarydist;
     }
     move_pkt_withtime(pkt_copy, boundarydist);

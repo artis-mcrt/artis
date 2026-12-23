@@ -2795,12 +2795,11 @@ void initialise_one_cell_simulation() {
 void set_cell_to_thermodynamic_equilibrium(const int nonemptymgi, const float T_e) {
   // the abundances and the density at the midpoint of the timestep, as update_grid() gives them
   const double t_mid = globals::timesteps[globals::timestep].mid;
-  const auto nuc_massfrac_coeffs =
-      decay::calc_nuc_massfrac_coeffs(t_mid, grid::get_inverse_lorentz_factor(nonemptymgi));
+  const auto nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(t_mid, grid::get_lorentz_factor(nonemptymgi));
   decay::update_abundances(nonemptymgi, nuc_massfrac_coeffs);
   const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
-  grid::set_rho(nonemptymgi, static_cast<float>(grid::get_rho_tmin(mgi) / pow3(t_mid / globals::tmin) *
-                                                grid::get_inverse_lorentz_factor(nonemptymgi)));
+  grid::set_rho(nonemptymgi, static_cast<float>(grid::get_rho_tmin(mgi) / pow3(t_mid / globals::tmin) /
+                                                grid::get_lorentz_factor(nonemptymgi)));
   grid::set_nnetot(nonemptymgi);
 
   grid::Te_allcells[nonemptymgi] = T_e;
@@ -2874,7 +2873,7 @@ void test_detailed_balance_of_rates(const int nonemptymgi, const float T_e) {
   std::println("detailed balance of the rates of macroatom.cc and ratecoeff.cc in a Planck field...");
   const float nne = grid::get_nne(nonemptymgi);
   const double proper_time_since_explosion =
-      globals::timesteps[globals::timestep].mid * grid::get_inverse_lorentz_factor(nonemptymgi);
+      globals::timesteps[globals::timestep].mid / grid::get_lorentz_factor(nonemptymgi);
   for (int element = 0; element < get_nelements(); element++) {
     for (int ion = 0; ion < get_nions(element); ion++) {
       for (int lower = 0; lower < get_nlevels(element, ion); lower++) {
@@ -3013,15 +3012,15 @@ void test_decays_in_proper_time() {
   std::println("decays of decay.cc in the proper time...");
   const double t_model = grid::get_t_model();
   const double time_since_model = 5. * DAY;
-  constexpr double inverse_lorentz_factor = 0.8;
+  constexpr double lorentz_factor = 1.25;
   const auto nuc_survivingfrac_moving =
-      decay::calc_nuc_massfrac_coeffs(t_model + time_since_model, inverse_lorentz_factor).nuc_survivingfrac;
+      decay::calc_nuc_massfrac_coeffs(t_model + time_since_model, lorentz_factor).nuc_survivingfrac;
   const auto nuc_survivingfrac_at_rest =
       decay::calc_nuc_massfrac_coeffs(t_model + time_since_model, 1.).nuc_survivingfrac;
   const int nucindex_ni56 = decay::get_nucindex(28, 56);
   check(nuc_survivingfrac_at_rest[nucindex_ni56] < 0.6, "a significant part of the Ni56 at rest decays");
   check_close(nuc_survivingfrac_moving[nucindex_ni56],
-              std::pow(nuc_survivingfrac_at_rest[nucindex_ni56], inverse_lorentz_factor), 1e-12,
+              std::pow(nuc_survivingfrac_at_rest[nucindex_ni56], 1. / lorentz_factor), 1e-12,
               "the decay rate of matter in motion is lower by the Lorentz factor");
 }
 
@@ -3037,14 +3036,13 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
   const double tmax_pellets = 40. * DAY;
 
   // matter in motion releases the same decay energy as matter at rest in a time interval shorter by the Lorentz factor
-  constexpr double inverse_lorentz_factor_min = 0.8;
-  globals::tmin = std::lerp(t_model, initial_tmin, inverse_lorentz_factor_min);
-  globals::tmax = std::lerp(t_model, tmax_pellets, inverse_lorentz_factor_min);
-  const auto energy_per_massoftopnuc_at_rest = decay::calc_energy_per_massoftopnuc_decaypath(1., 1.);
+  constexpr double lorentz_factor_moving = 1.25;
+  globals::tmin = std::lerp(t_model, initial_tmin, 1. / lorentz_factor_moving);
+  globals::tmax = std::lerp(t_model, tmax_pellets, 1. / lorentz_factor_moving);
+  const auto energy_per_massoftopnuc_at_rest = decay::calc_energy_per_massoftopnuc_decaypath(1.);
   globals::tmin = initial_tmin;
   globals::tmax = tmax_pellets;
-  const auto energy_per_massoftopnuc_moving =
-      decay::calc_energy_per_massoftopnuc_decaypath(inverse_lorentz_factor_min, inverse_lorentz_factor_min);
+  const auto energy_per_massoftopnuc_moving = decay::calc_energy_per_massoftopnuc_decaypath(lorentz_factor_moving);
   for (auto decaypathindex = 0ZU; decaypathindex < energy_per_massoftopnuc_at_rest.size(); decaypathindex++) {
     check_close(energy_per_massoftopnuc_moving[decaypathindex], energy_per_massoftopnuc_at_rest[decaypathindex], 1e-9,
                 "the decay energy of matter in motion is that of a time interval shorter by the Lorentz factor");
@@ -3052,27 +3050,26 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
 
   // the outer velocity of the model is 1.5e10 cm/s, and the volume average of v^2 in a sphere is 3/5 of the maximum.
   // A Cartesian grid approximates the sphere, thus the tolerance is 1e-3.
-  const double inverse_lorentz_factor = grid::get_inverse_lorentz_factor(nonemptymgi);
-  check_close(inverse_lorentz_factor,
-              USE_COMOVING_DENSITY_AND_PROPER_TIME ? std::sqrt(1. - (0.6 * pow2(1.5e10 / CLIGHT))) : 1., 1e-3,
-              "1 / gamma of the cell uses the volume average of v^2");
+  const double lorentz_factor = grid::get_lorentz_factor(nonemptymgi);
+  check_close(lorentz_factor,
+              USE_COMOVING_DENSITY_AND_PROPER_TIME ? 1. / std::sqrt(1. - (0.6 * pow2(1.5e10 / CLIGHT))) : 1., 1e-3,
+              "the Lorentz factor of the cell uses the volume average of v^2");
 
   const auto get_endecay_per_mass_until = [&](const double tmax) {
     globals::tmax = tmax;
-    return decay::get_modelcell_endecay_per_mass(
-        nonemptymgi, decay::calc_energy_per_massoftopnuc_decaypath(inverse_lorentz_factor, inverse_lorentz_factor));
+    return decay::get_modelcell_endecay_per_mass(nonemptymgi,
+                                                 decay::calc_energy_per_massoftopnuc_decaypath(lorentz_factor));
   };
   const double t_split = 15. * DAY;
   const double endecay_per_mass_until_split = get_endecay_per_mass_until(t_split);
   const double expected_energy_fraction_before_split =
       endecay_per_mass_until_split / get_endecay_per_mass_until(tmax_pellets);
 
-  auto energy_per_massoftopnuc_upper_limits = decay::calc_energy_per_massoftopnuc_decaypath(
-      USE_COMOVING_DENSITY_AND_PROPER_TIME ? inverse_lorentz_factor_min : 1., 1.);
+  auto max_energy_per_massoftopnuc = decay::calc_energy_per_massoftopnuc_decaypath(lorentz_factor);
   if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
-    // a higher upper limit must not change the distribution of the pellets
-    for (auto decaypathindex = 0ZU; decaypathindex < energy_per_massoftopnuc_upper_limits.size(); decaypathindex++) {
-      energy_per_massoftopnuc_upper_limits[decaypathindex] *= 1. + static_cast<double>(decaypathindex % 3);
+    // a higher maximum, e.g. of a different cell, must not change the distribution of the pellets
+    for (auto decaypathindex = 0ZU; decaypathindex < max_energy_per_massoftopnuc.size(); decaypathindex++) {
+      max_energy_per_massoftopnuc[decaypathindex] *= 1. + static_cast<double>(decaypathindex % 3);
     }
   }
   constexpr int npellets = 200000;
@@ -3081,7 +3078,7 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
   for (int pellet_index = 0; pellet_index < npellets; pellet_index++) {
     Packet pkt{};
     get_rngstate(pkt).seed64(pellet_index);
-    decay::setup_radioactive_pellet(1., nonemptymgi, pkt, energy_per_massoftopnuc_upper_limits);
+    decay::setup_radioactive_pellet(1., nonemptymgi, pkt, max_energy_per_massoftopnuc);
     energy_sum += pkt.e_cmf;
     if (pkt.tdecay < t_split) {
       energy_sum_before_split += pkt.e_cmf;

@@ -521,7 +521,7 @@ void get_element_superlevelpartfuncs(const int nonemptymgi, const int element,
 void nltepop_matrix_add_boundbound(const int nonemptymgi, const int element, const int ion, const double t_mid,
                                    const std::span<const double> s_renorm, RateMatrices& rate_matrices,
                                    const int first_ion_used) {
-  const double proper_time_since_explosion = t_mid * grid::get_inverse_lorentz_factor(nonemptymgi);
+  const double proper_time_since_explosion = t_mid / grid::get_lorentz_factor(nonemptymgi);
   const auto T_e = grid::Te_allcells[nonemptymgi];
   const auto clumpednne = grid::get_clumpfactor(nonemptymgi) * grid::get_nne(nonemptymgi);
   const int nlevels = get_nlevels(element, ion);
@@ -2099,7 +2099,7 @@ auto get_time_dependent_dt(const int nonemptymgi, const int nts) -> std::optiona
     return std::nullopt;
   }
   const double t_prev = prev_solution_time_allcells[nonemptymgi];
-  const double dt = (globals::timesteps[nts].mid - t_prev) * grid::get_inverse_lorentz_factor(nonemptymgi);
+  const double dt = (globals::timesteps[nts].mid - t_prev) / grid::get_lorentz_factor(nonemptymgi);
   if (t_prev <= 0. || dt <= 0.) {
     return std::nullopt;
   }

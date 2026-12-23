@@ -36,7 +36,7 @@ constexpr std::array all_decaytypes{
 // nuclide mass fractions: each decay path contributes decaypath_endnuc_coeff[decaypathindex] times the cell's initial
 // mass fraction of the chain-top nuclide to the chain-end nuclide (and alpha-terminated paths also
 // decaypath_he4_coeff[decaypathindex] to He4), and each nuclide keeps nuc_survivingfrac[nucindex] of its own
-// initial mass fraction. The coefficients depend only on the time and on grid::get_inverse_lorentz_factor(), so all
+// initial mass fraction. The coefficients depend only on the time and on grid::get_lorentz_factor(), so all
 // cells with the same factor can use one set.
 struct NucMassFracCoeffs {
   std::vector<double> decaypath_endnuc_coeff;  // [decaypathindex] coefficient for the chain-end nuclide
@@ -134,6 +134,7 @@ void init_nuclides(std::span<const int> custom_zlist, std::span<const int> custo
 [[nodiscard]] auto get_nucstring_z(const std::string& strnuc) -> int;
 [[nodiscard]] auto get_nucstring_a(const std::string& strnuc) -> int;
 [[gnu::pure]] [[nodiscard]] auto get_num_nuclides() -> ptrdiff_t;
+[[gnu::pure]] [[nodiscard]] auto get_num_decaypaths() -> int;
 [[nodiscard]] auto get_elname(int z) -> std::string;
 [[nodiscard]] auto get_atomic_number_of_elsymbol(std::string_view elsymbol) -> int;
 [[nodiscard]] auto get_nuc_z(int nucindex) -> int;
@@ -146,13 +147,12 @@ void update_abundances(int nonemptymgi, const NucMassFracCoeffs& nuc_massfrac_co
 // the calc_energy_per_massoftopnuc_* functions return the decay energy per unit mass of the chain-top nuclide
 // [erg/(g of chain-top nuclide)] released by each decaypath over some time range. Multiplying by a cell's initial
 // mass fraction of the chain-top nuclide (via get_modelcell_endecay_per_mass) gives the cell's decay energy per
-// unit ejecta mass, if the array is for the grid::get_inverse_lorentz_factor() of that cell. Cells with the same
-// factor can use one array.
+// unit ejecta mass, if the array is for the grid::get_lorentz_factor() of that cell. Cells with the same factor can
+// use one array.
 // Without USE_COMOVING_DENSITY_AND_PROPER_TIME, calc_energy_per_massoftopnuc_decaypath() also stores the decayed
 // fractions that setup_radioactive_pellet() reads.
-[[nodiscard]] auto calc_energy_per_massoftopnuc_decaypath(double inverse_lorentz_factor_min,
-                                                          double inverse_lorentz_factor_max) -> std::vector<double>;
-[[nodiscard]] auto calc_energy_per_massoftopnuc_decaypath_withexpansion(double tstart, double inverse_lorentz_factor)
+[[nodiscard]] auto calc_energy_per_massoftopnuc_decaypath(double lorentz_factor) -> std::vector<double>;
+[[nodiscard]] auto calc_energy_per_massoftopnuc_decaypath_withexpansion(double tstart, double lorentz_factor)
     -> std::vector<double>;
 [[nodiscard]] auto get_modelcell_endecay_per_mass(int nonemptymgi,
                                                   std::span<const double> energy_per_massoftopnuc_decaypath) -> double;
@@ -173,17 +173,18 @@ struct AnaEmissionPowerPerMass {
 [[nodiscard]] auto get_modelcell_decaypower_per_mass(int nonemptymgi, std::span<const double> power_per_source_mass)
     -> double;
 [[nodiscard]] auto get_global_etot_tmodel_tinf() -> double;
-[[nodiscard]] auto calc_nuc_massfrac_coeffs(double t_current, double inverse_lorentz_factor) -> NucMassFracCoeffs;
+[[nodiscard]] auto calc_nuc_massfrac_coeffs(double t_current, double lorentz_factor) -> NucMassFracCoeffs;
 void calc_cell_nuc_massfracs(int nonemptymgi, const NucMassFracCoeffs& nuc_massfrac_coeffs,
                              std::span<double> massfracs);
 void output_isotopic_densities(std::ostream& estimators_file, int nonemptymgi, int element,
                                std::span<const double> nuc_massfracs);
 // Construct an indivisible radioactive pellet by energy-weighted sampling a decay path or the optional initial-energy
 // channel, then sample its release time and record the emitting nuclide and decay type.
-// With USE_COMOVING_DENSITY_AND_PROPER_TIME, energy_per_massoftopnuc_decaypath holds upper limits for all cells.
+// max_energy_per_massoftopnuc_decaypath holds the maximum over the cells of the energies of
+// calc_energy_per_massoftopnuc_decaypath().
 // Lucy (2005), A&A, 429, 19-30, doi:10.1051/0004-6361:20041656.
 void setup_radioactive_pellet(double e_cmf_per_packet, int nonemptymgi, Packet& pkt,
-                              std::span<const double> energy_per_massoftopnuc_decaypath);
+                              std::span<const double> max_energy_per_massoftopnuc_decaypath);
 
 }  // namespace decay
 

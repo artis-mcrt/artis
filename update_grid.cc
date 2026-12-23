@@ -1095,14 +1095,14 @@ void update_grid(JobFolderOutputFile& estimators_file, const int nts, const int 
 #endif
   for (int nonemptymgi = nstart_nonempty; nonemptymgi < (nstart_nonempty + ndo_nonempty); nonemptymgi++) {
     if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
-      nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(tmid, grid::get_inverse_lorentz_factor(nonemptymgi));
+      nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(tmid, grid::get_lorentz_factor(nonemptymgi));
       emission_power_per_mass = decay::calc_ana_emission_power_per_mass(nuc_massfrac_coeffs);
     }
     decay::update_abundances(nonemptymgi, nuc_massfrac_coeffs);
 
     const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
     const auto rho =
-        static_cast<float>(grid::get_rho_tmin(mgi) / pow3(tratmid) * grid::get_inverse_lorentz_factor(nonemptymgi));
+        static_cast<float>(grid::get_rho_tmin(mgi) / pow3(tratmid) / grid::get_lorentz_factor(nonemptymgi));
     // nne and the ground level populations are number densities of the last grid update, so they follow the expansion
     // to the new density. The other NLTE level populations are per unit of mass density. The first grid update of a
     // job has no previous density.
@@ -1139,7 +1139,7 @@ void update_grid(JobFolderOutputFile& estimators_file, const int nts, const int 
         assert_always(nonemptymgi >= nstart_nonempty);
         assert_always(nonemptymgi < (nstart_nonempty + ndo_nonempty));
         if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
-          nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(tmid, grid::get_inverse_lorentz_factor(nonemptymgi));
+          nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(tmid, grid::get_lorentz_factor(nonemptymgi));
         }
         write_to_estimators_file(estimators_file.stream(), nonemptymgi, nts,
                                  heatingcoolingrates_thisrankcells.at(nonemptymgi - nstart_nonempty),

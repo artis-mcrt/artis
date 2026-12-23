@@ -563,10 +563,9 @@ void assign_initial_temperatures() {
   for (int nonemptymgi = globals::rank_in_node; nonemptymgi < get_nonempty_npts_model();
        nonemptymgi += globals::node_nprocs) {
     const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
-    const double inverse_lorentz_factor = get_inverse_lorentz_factor(nonemptymgi);
+    const double lorentz_factor = get_lorentz_factor(nonemptymgi);
     if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
-      endecay_per_massoftopnuc =
-          decay::calc_energy_per_massoftopnuc_decaypath_withexpansion(ts0_tmid, inverse_lorentz_factor);
+      endecay_per_massoftopnuc = decay::calc_energy_per_massoftopnuc_decaypath_withexpansion(ts0_tmid, lorentz_factor);
     }
 
     // Both energies refer to ts0_tmid. The model file gives q at t_model with the adiabatic losses before t_model
@@ -577,10 +576,9 @@ void assign_initial_temperatures() {
     const double decayedenergy_per_mass =
         decay::get_modelcell_endecay_per_mass(nonemptymgi, endecay_per_massoftopnuc) + q;
 
-    auto T_initial =
-        static_cast<float>(std::pow(CLIGHT / 4 / STEBO * pow3(globals::tmin / ts0_tmid) * get_rho_tmin(mgi) *
-                                        inverse_lorentz_factor * decayedenergy_per_mass,
-                                    1. / 4.));
+    auto T_initial = static_cast<float>(std::pow(CLIGHT / 4 / STEBO * pow3(globals::tmin / ts0_tmid) *
+                                                     get_rho_tmin(mgi) / lorentz_factor * decayedenergy_per_mass,
+                                                 1. / 4.));
 
     assert_always(std::isfinite(T_initial));
     if (T_initial < MINTEMP) {
@@ -828,8 +826,7 @@ DEVICE_FUNC auto get_rho_tmin(const int modelgridindex) -> float { return modelg
   return modelgrid_input[modelgridindex].initial_radial_pos_sum / assoc_cells;
 }
 
-[[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_inverse_lorentz_factor([[maybe_unused]] const int nonemptymgi)
-    -> double {
+[[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_lorentz_factor([[maybe_unused]] const int nonemptymgi) -> double {
   // cppcheck-suppress [incorrectLogicOperator, oppositeExpression]
   static_assert(!USE_COMOVING_DENSITY_AND_PROPER_TIME || USE_RELATIVISTIC_DOPPLER_SHIFT,
                 "USE_COMOVING_DENSITY_AND_PROPER_TIME needs USE_RELATIVISTIC_DOPPLER_SHIFT");
@@ -839,7 +836,7 @@ DEVICE_FUNC auto get_rho_tmin(const int modelgridindex) -> float { return modelg
   const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
   const double volume_averaged_velocity_squared =
       modelgrid_input[mgi].initial_radial_pos_squared_sum / get_numpropcells(mgi) / pow2(globals::tmin);
-  return std::sqrt(1. - (volume_averaged_velocity_squared / CLIGHTSQUARED));
+  return 1. / std::sqrt(1. - (volume_averaged_velocity_squared / CLIGHTSQUARED));
 }
 
 // mass fraction of an element (all isotopes combined)

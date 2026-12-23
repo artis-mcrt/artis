@@ -1623,7 +1623,7 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
           const auto statweight_upper = stat_weight(upper_uniquelevelindex);
 
           const double proper_time_since_explosion =
-              globals::timesteps[timestep].mid * grid::get_inverse_lorentz_factor(nonemptymgi);
+              globals::timesteps[timestep].mid / grid::get_lorentz_factor(nonemptymgi);
           const double radexc_ratecoeff = rad_excitation_ratecoeff(
               nonemptymgi, statweight_upper, globals::alltrans.einstein_A[alltransindex], epsilon_trans, nnlevel_lower,
               nnlevel_upper, statweight_lower, alltransindex, proper_time_since_explosion);
