@@ -86,6 +86,3 @@ repos:
             # a commit that changes no source file and no build file needs no compile.
             # pre-commit skips a hook when no file matches, also with pass_filenames: false
             files: '(\.(c|cc|cpp|h|hpp|cxx|hh|inc)$|^Makefile$)'
-ci:
-    # pre-commit.ci has no Python 3.14 for the type checkers. The workflow ci-checks.yml runs them
-    skip: [make, pyrefly, ty]
