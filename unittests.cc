@@ -2873,7 +2873,8 @@ void test_saha_boltzmann_populations(const int nonemptymgi, const float T_e) {
 void test_detailed_balance_of_rates(const int nonemptymgi, const float T_e) {
   std::println("detailed balance of the rates of macroatom.cc and ratecoeff.cc in a Planck field...");
   const float nne = grid::get_nne(nonemptymgi);
-  const double t_mid = globals::timesteps[globals::timestep].mid;
+  const double proper_time_since_explosion =
+      globals::timesteps[globals::timestep].mid * grid::get_inverse_lorentz_factor(nonemptymgi);
   for (int element = 0; element < get_nelements(); element++) {
     for (int ion = 0; ion < get_nions(element); ion++) {
       for (int lower = 0; lower < get_nlevels(element, ion); lower++) {
@@ -2895,12 +2896,13 @@ void test_detailed_balance_of_rates(const int nonemptymgi, const float T_e) {
                                                                      statweight_lower, alltransindex),
                       reltol_analytic, "collisional excitation balances collisional de-excitation");
 
-          check_close(
-              nnlower * rad_excitation_ratecoeff(nonemptymgi, statweight_upper, einstein_A, epsilon_trans, nnlower,
-                                                 nnupper_boltzmann, statweight_lower, alltransindex, t_mid),
-              nnupper_boltzmann * rad_deexcitation_ratecoeff(epsilon_trans, einstein_A, statweight_upper,
-                                                             statweight_lower, nnupper_boltzmann, nnlower, t_mid),
-              reltol_analytic, "radiative excitation balances radiative de-excitation");
+          check_close(nnlower * rad_excitation_ratecoeff(nonemptymgi, statweight_upper, einstein_A, epsilon_trans,
+                                                         nnlower, nnupper_boltzmann, statweight_lower, alltransindex,
+                                                         proper_time_since_explosion),
+                      nnupper_boltzmann * rad_deexcitation_ratecoeff(epsilon_trans, einstein_A, statweight_upper,
+                                                                     statweight_lower, nnupper_boltzmann, nnlower,
+                                                                     proper_time_since_explosion),
+                      reltol_analytic, "radiative excitation balances radiative de-excitation");
         }
 
         for (int phixstargetindex = 0; phixstargetindex < get_nphixstargets(element, ion, lower); phixstargetindex++) {
