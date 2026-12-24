@@ -68,6 +68,9 @@ list of [papers that use ARTIS with non-LTE enabled](https://ui.adsabs.harvard.e
 
 If you use ARTIS, please cite it with the Zenodo DOI
 [10.5281/zenodo.7728326](https://doi.org/10.5281/zenodo.7728326). This DOI always resolves to the newest version.
+Also give the version that made your results, so that a reader can get the same code. The log of rank 0 starts with
+the git version of the build (see [Runs on a cluster](clusters.md#which-version-to-use)). For a release tag, the
+Zenodo page lists the DOI of each version.
 
 These papers describe an early version of the code: [Sim (2007), MNRAS, 375, 154-162,
 doi:10.1111/j.1365-2966.2006.11271.x](https://ui.adsabs.harvard.edu/abs/2007MNRAS.375..154S/abstract) and
@@ -87,18 +90,9 @@ specific features:
   line-by-line opacity and macroatom): [Shingles et al. (2026), submitted to MNRAS,
   arXiv:2611.24627](https://arxiv.org/abs/2611.24627)
 
-## Source code availability and license
-
-The ARTIS source code is available under a
-[BSD 3-Clause license](https://github.com/artis-mcrt/artis/blob/main/LICENSE), which requires attribution and
-preservation of copyright notices on any substantial copies. If you find the ARTIS code useful in any way, we request
-that you cite us as described above and star the repository to help show impact in funding proposals.
-
-## Support
-
-No one is employed specifically to maintain ARTIS. The developers improve the code when their own research needs it.
-Thus ARTIS comes as it is, and the developers do not promise to correct a defect or to answer a question. They accept
-a [pull request](https://github.com/artis-mcrt/artis/pulls) sometimes.
+:::{include} ../README.md
+:start-after: <!-- docs/index.md includes the text below this line -->
+:::
 
 :::{toctree}
 :caption: Tutorials

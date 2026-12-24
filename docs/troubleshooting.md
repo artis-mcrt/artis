@@ -50,10 +50,9 @@ Open MPI stops when the rank count is higher than the core count of the machine.
 ### The log has the line RESTART_NEEDED
 
 This is the clean end of a job, and not an error. `sn3d` writes that text when the job stops because too little wall time remains
-for another {term}`timestep`. The {term}`restart files <restart file>` and `input.txt` are then already current,
-because `sn3d` writes them after the grid update of each timestep, except in the first timestep of a job. The next job continues the
-simulation. The job scripts of `scripts/` search the log for the text and submit the next job. See
-[Running sn3d](running.md).
+for another {term}`timestep`. The {term}`restart files <restart file>` and `input.txt` are then already current (see
+[When sn3d writes the restart files](running.md#when-sn3d-writes-the-restart-files)). The next job continues the
+simulation. The job scripts of `scripts/` search the log for the text and submit the next job.
 
 ### A resumed run stops at a restart file
 
@@ -80,11 +79,10 @@ submit no next job (see [Runs on a cluster](clusters.md#what-the-job-scripts-do)
 - `sacct -j <job ID> --format=JobID%20,State%20,MaxRSS`. It gives the end state of each step of the job. It also
   gives the largest memory of one task of the step. The state `OUT_OF_MEMORY` is a kill at the memory limit.
 
-`sn3d` writes the {term}`restart files <restart file>` and updates `input.txt` after the grid update of each
-{term}`timestep`, except the first timestep of a job. It removes the restart files of the timestep before only after
-each rank writes its new files. After a crash, `input.txt` thus names the timestep of the newest complete set of
-restart files. After a crash in the first timestep of a job, `input.txt` and the restart files are the same as at the
-start of that job.
+After a crash, `input.txt` names the {term}`timestep` of the newest complete set of
+{term}`restart files <restart file>` (see
+[When sn3d writes the restart files](running.md#when-sn3d-writes-the-restart-files)). After a crash in the first
+timestep of a job, `input.txt` and the restart files are the same as at the start of that job.
 
 Correct the cause. Then submit the job again, e.g. with `artis/scripts/submit.sh`. The next job continues from
 the timestep that `input.txt` names. If that timestep is the start timestep of the crashed job, the next job uses the
@@ -198,6 +196,7 @@ The run continues after each of these warnings:
 | `cell ... timestep ...: B_planck(T_e=...) peak at ... is outside the radiation field frequency range` | The Planck function of the electron temperature has its peak outside the range from [NU_MIN_R](options.md#nu_min_r) to [NU_MAX_R](options.md#nu_max_r). |
 | `calculate_ionfractions: ... the calculation of the ion fractions overflows` | An intermediate value in the product of the population ratios of an element was not finite. The code then calculates the ion fractions of that element from the logarithms of the ratios. The message reports one evaluation of the ion balance, which can be at a trial nne or at a trial T_e of a solver. |
 | `NLTE (Spencer-Fano/Te/pops) solver mgi ... failed to converge` | The iteration of T_e and the NLTE populations of a cell stopped at the limit [NLTE_TE_NNE_MAXITER](options.md#nlte_te_nne_maxiter) before it converged. When [NT_SCHEME](options.md#nt_scheme) is NT_SPENCERFANO, the iteration also includes the non-thermal solution. The code keeps the solution of the last iteration. |
+
 ### Warnings of the temperature limits
 
 The run continues after these warnings. The code limits a radiation temperature to the range from
@@ -209,7 +208,8 @@ For the electron temperature, the solver tests heating minus cooling at both lim
 sign or either value is zero, the solver selects a limit. A solution can still lie between the limits.
 
 - `call_T_e_finder: cooling bigger than heating at lower T_e boundary ... T_e forced to be MINTEMP` means cooling
-  exceeds heating at the upper limit. The solver selects `MINTEMP`.
+  exceeds heating at the upper limit. The two differences have the same sign, so cooling also exceeds or equals
+  heating at the lower limit, which the message names. The solver selects `MINTEMP`.
 - `call_T_e_finder: heating bigger than cooling over the whole T_e range ... T_e forced to be MAXTEMP` means heating
   equals or exceeds cooling at the upper limit. The solver selects `MAXTEMP`.
 

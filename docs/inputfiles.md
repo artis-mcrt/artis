@@ -23,6 +23,7 @@ priority. Keep the active [run parameters](#inputtxt) in the plain file `input.t
 | [recombrates.txt](#recombratestxt) | no | the recombination rate coefficients for the calibration |
 | [autoion.txt](#autoiontxt) | no | the autoionisation rates |
 | [gamma_*.txt](#the-gamma-ray-line-files) | for nine nuclides | the gamma-ray lines of each nuclide, which come with the source in `artis/data` |
+| [the other files of `data/`](#the-physics-data-files-of-data) | yes | the decay data and the tables of the non-thermal solver, which come with the source in `artis/data` |
 
 `sn3d` stops if it finds `abundances.txt` or `Ye.txt` with a model of [format version 2](#format-version-2).
 
@@ -63,8 +64,8 @@ The {term}`timesteps <timestep>`:
   continues only after you edit `input.txt`. The last {term}`restart files <restart file>` of such a run hold the start of its last
   timestep. The continuation job therefore propagates that timestep again and writes its spectra and light curves
   again.
-- `sn3d` writes the restart files at the start of each timestep after the first timestep of the job, so give a job at
-  least two timesteps. A job of one timestep writes no restart files.
+- Give a job at least two timesteps. A job of one timestep writes no restart files (see
+  [When sn3d writes the restart files](running.md#when-sn3d-writes-the-restart-files)).
 - `tmin_days` must be more than 0 and less than `tmax_days`. The snapshot time of `model.txt` must not be after
   `tmin_days`.
 
@@ -655,3 +656,82 @@ the run and has no file:
 - Ni57 and Co57;
 - Sc44;
 - Fe52 and Mn52.
+
+## The physics data files of data
+
+The `data` folder of the repository also holds the files of this section. A run needs no change of them.
+[Atomic and model data](data.md#the-physics-data-of-the-repository) gives the source of each file. Each file can
+have comment lines, and the values of a row have a space between them. `sn3d` looks for each file in the model folder
+first, so a copy in the model folder replaces the file of the repository.
+
+### The decay data files
+
+`sn3d` reads these four files in each run. The comment lines at the top of each file name its columns and say how
+the values come from the source.
+
+| File | Columns of a row |
+| --- | --- |
+| `betaminusdecays.txt` | A, Z, the Q value [MeV], the mean gamma-ray energy [MeV], the mean electron energy [MeV], the mean neutrino energy [MeV], and the mean life [s]. `sn3d` does not use the neutrino energy. |
+| `alphadecays.txt` | A, Z, the branching ratio of the alpha decay, the branching ratio of the beta-minus decay, the half-life [s], the Q value of the alpha decay [MeV], the Q value of the beta-minus decay [MeV], the mean alpha energy [MeV], the mean gamma-ray energy [MeV], and the mean beta energy [MeV] |
+| `fissiondecays.txt` | A, Z, the Q value [MeV], the gamma-ray energy [MeV], the kinetic energies of the two fragments [MeV], the masses of the two fragments, the atomic numbers of the two fragments, and the mean life [s]. `sn3d` uses A, Z, the Q value, the two kinetic energies, and the mean life. |
+
+- The energies are means for one decay of the parent nuclide, summed over its decay branches.
+- `alphadecays.txt` must have a maximum of one row for each nuclide. For a nuclide that both files hold, `sn3d` keeps
+  the mean life, the electron energy, and the gamma-ray energy of `betaminusdecays.txt`.
+- A nuclide of `fissiondecays.txt` must not have decay data from a different source.
+
+`fissionproducts_GEF_100keV.txt` gives the products of each spontaneous fission. It has one block for each parent
+nuclide:
+
+```text
+<Z of the parent> <A of the parent>
+<mean number of neutrons> <number of product rows> <mean Q value in MeV>
+<A of the product> <Z of the product> <yield before the neutron emission> <yield>
+```
+
+The third line occurs once for each product, and the yields are in percent for each fission. `sn3d` uses the last
+yield of each row. It stops if the yields of a parent in the run do not sum to between 190 and 210 percent, which is
+approximately two nuclei for each fission. The Q value of this file replaces the Q value of `fissiondecays.txt`.
+
+### The data files of the non-thermal solver
+
+`sn3d` reads these files only with a value of [NT_SCHEME](options.md#nt_scheme) other than `NT_OFF`.
+
+- `binding_energies_lotz1970.txt` and `electron_shell_occupancy.txt` have the same layout. The first row that is not
+  a comment gives the number of subshells and the number of elements. Then one row for each element gives the atomic
+  number and one value for each subshell, from K to Q1. The values are the binding energy in eV, or the number of
+  electrons in the neutral atom. The rows must be in the sequence of the atomic number, from 1.
+- `collion.txt` holds the fits of the impact ionisation cross-sections, and only the Spencer-Fano solver reads it.
+  The first row gives the number of rows. Each later row is one shell of one ion:
+
+  ```text
+  <Z> <number of bound electrons> <n> <l> <ionisation potential in eV> <A> <B> <C> <D>
+  ```
+
+  The number of rows must agree with the first row. With u as the ratio of the electron energy to the ionisation
+  potential I in eV, the cross-section in cm^2 is
+  `1e-14 * (A (1 - 1/u) + B (1 - 1/u)^2 + C ln(u) + D ln(u) / u) / (u I^2)`. An ion with no row gets the formula of
+  Lotz with the shells of the two files above, and the log names each such ion.
+- `auger-km1993-table2.txt` is table 2 of Kaastra & Mewe (1993), in the fixed-width layout of the publication. The
+  Spencer-Fano solver reads it when [NT_MAX_AUGER_ELECTRONS](options.md#nt_max_auger_electrons) is above 0. Do not
+  change the widths of the columns.
+
+### chargetransfer.txt
+
+`sn3d` reads this file only with [ENABLE_CHARGE_TRANSFER_REACTIONS](options.md#enable_charge_transfer_reactions). The
+first row that is not a comment gives the number of reactions. Each later row is one reaction:
+
+```text
+<Z_acc> <ionstage_acc> <Z_don> <ionstage_don> <a> <b> <c> <d> <eexp> <tmin> <tmax> <autoreverse>
+```
+
+The acceptor ion takes an electron from the donor ion. The comment lines at the top of the file give the formula of
+the rate coefficient, the meaning of each value, and the source of each reaction. The script
+`makeartischargetransferfile` of [artisatomic](https://github.com/artis-mcrt/artisatomic) writes the file, so change
+the script and not the file.
+
+### xcom_photoion_data.txt
+
+`sn3d` reads this file only with [GAMMA_USE_XCOM_PHOTOION](options.md#gamma_use_xcom_photoion). Each row gives the
+atomic number, the photon energy in MeV, and the photoelectric cross-section in barns for each atom. The file holds
+the elements with the atomic numbers 1 to 100.

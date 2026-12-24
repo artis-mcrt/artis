@@ -2,7 +2,8 @@
 
 A small number of values set the cost, the memory, and the noise of a run. This page says what each value does in
 the code, and how you measure the cost of your own run. It gives no recommended values, because they depend on the
-model. [Example: a nebular spectrum](example.md) shows the effect of some of these values on a small model.
+model. [Reference costs](#reference-costs) gives the cost of two production runs.
+[Example: a nebular spectrum](example.md) shows the effect of some of these values on a small model.
 
 ## The values
 
@@ -82,7 +83,14 @@ The time range also sets how the packets divide over the time:
 
 For a spectrum, allow time for light to travel across the ejecta. A packet from the far side arrives later than
 a packet that escapes at the same time from the near side. The [input check](running.md#check-the-input-before-a-job)
-gives the range of arrival times that have light from the whole model.
+gives the range of {term}`arrival times <arrival time>` that have light from the whole model.
+
+:::{figure} images/arrival_times.svg
+:alt: A circle with one packet at its far side and one packet at its near side, on a line to the observer.
+
+Two packets escape at the same time t from a surface with the speed v. The packet from the far side arrives later by
+2 v t / c than the packet from the near side.
+:::
 
 Let $v$ be the upper limit on the speed of the escape surface and $c$ the speed of packet propagation.
 For a simulation from $t_\mathrm{min}$ to $t_\mathrm{stop}$, the check uses
@@ -177,6 +185,21 @@ the sum of the excited NLTE levels and of the superlevels over all ions:
 ```text
 [info] Total NLTE levels: 1008, of which 11 are superlevels
 ```
+
+## Reference costs
+
+The notes of each [release](https://github.com/artis-mcrt/artis/releases) give the core hours of two production runs.
+This table holds the values of the release `v2026.11.9`. Both runs used 960 cores of AMD EPYC 9654 processors on the
+Virgo cluster:
+
+| Model | Mode | Time range [days] | `NUM_PACKETS` | Core hours |
+| --- | --- | --- | --- | --- |
+| a Type Ia supernova model, `sim2010` in the release notes | classic | 2 to 120 | 5e8 | 4355 |
+| the W7 model of Shingles et al. (2022), MNRAS, 512, 6150-6163, doi:10.1093/mnras/stac902 | NLTE nebular | 150 to 410 | 2e9 | 1156 |
+
+Use these values only as a first estimate. The cost changes with the model, the grid, the level limits, and the
+timestep count, and the release notes do not give the timestep count of these runs. The cost also changes between
+versions of the code. Measure the cost of your own run as the next section describes.
 
 ## Measure the cost of your run
 

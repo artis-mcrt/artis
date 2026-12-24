@@ -81,6 +81,29 @@ Each test uses one preset and a reduced atomic dataset from a release of this re
 `kilonova_1d` is the quickest test. `nebular_1d_3dgrid` covers the physics that most changes touch, so it is the
 default test for a change of the code.
 
+This table gives the model of each test and the methods that the test adds to its preset. The setup script
+`tests/setup_<name>.sh` holds each option that the test changes. Each test also sets a small `NUM_PACKETS`, and most
+tests set `KEEP_ESCAPED_GAMMAS`, `RATECOEFF_TABLESIZE`, and the temperature limits. The table omits these options.
+
+| Test | Model and grid | What the test adds to the preset |
+| --- | --- | --- |
+| `classicmode_1d_3dgrid` | a 1D model on a 3D Cartesian grid | the virtual packets with `VPKT_WRITE_CONTRIBS` |
+| `classicmode_3d` | a 3D Cartesian model of format version 1 | the virtual packets with `VPKT_WRITE_CONTRIBS` and `VPKT_USE_BINNED_OPACITIES` |
+| `classicmode_3d_formatversion2` | the model of `classicmode_3d` in format version 2 | the same options as `classicmode_3d`, and the step `formatcheck` |
+| `kilonova_1d` | a 1D spherical model | `USE_LUT_PHOTOION` |
+| `kilonova_1d_timedepnlte` | the model of `kilonova_1d` with scaled velocities and densities | the NLTE populations with the time term, the charge transfer reactions, the multibin radiation field, and the detailed bound-free estimators |
+| `kilonova_2d` | a 2D cylindrical model | `USE_LUT_PHOTOION` |
+| `kilonova_2d_barnesthermalisation` | the model of `kilonova_2d` | the `BARNES` thermalisation of the particles and of the gamma rays |
+| `kilonova_2d_expansionopac` | the model of `kilonova_2d` | `RPKT_USE_BINNED_OPACITIES` and a thermalisation probability of 1 |
+| `kilonova_2d_xcomgammaphotoion` | the model of `kilonova_2d` | `GAMMA_USE_XCOM_PHOTOION` |
+| `kilonova_2dspherical` | a 2D spherical model of format version 2 | `USE_LUT_PHOTOION` |
+| `kilonova_3dspherical` | a 3D spherical model of format version 2 | `USE_LUT_PHOTOION` |
+| `kilonova_3dspherical_3dgrid` | the model of `kilonova_3dspherical` on a 3D Cartesian grid | `USE_LUT_PHOTOION`, and `GRID_TYPE_OVERRIDE` with 24 cells for each coordinate |
+| `kilonova_3dspherical_mirror` | a 3D spherical model with mirror symmetry in the plane z = 0 | `USE_LUT_PHOTOION` |
+| `nebular_1d_3dgrid` | a 1D model on a 3D Cartesian grid | `WRITE_ION_HEATING_COOLING_RATES` |
+| `nebular_1d_3dgrid_limitbfest` | the model of `nebular_1d_3dgrid` | detailed bound-free estimators for the NLTE levels only, no Auger source term, `FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL`, and `RATECOEFF_INTEGRALS_USE_SIMPSON_RULE` |
+| `nltephotospheric_dynamic_ion_range_1d_1dgrid` | the model of `nebular_1d_3dgrid` on a 1D spherical grid | Fe I to Fe VII, 24 bins of the radiation field, and the output files of each rank (`WRITE_COMBINED_ALLRANK_OUT_FILES` false) |
+
 [Installation](installation.md) lists the library and the commands that the script needs. The script writes the checksums of the run into the model folder, e.g.
 `tests/kilonova_1d_testrun/results_md5_job0.txt`.
 
@@ -153,7 +176,7 @@ A new test needs these parts:
   `input-resume.txt`, or with only the files that are different from the folder of another test;
 - the entry `<name>` in the `testname` matrix of `.github/workflows/ci.yml`;
 - the atomic data archive in the release that `tests/atomic_data_release.txt` names;
-- a row in the table of the tests on this page, if no row names the test.
+- a row in each of the two tables of the tests on this page.
 
 The setup script does these steps:
 

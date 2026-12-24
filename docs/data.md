@@ -21,6 +21,25 @@ A simulation reads three sets of data:
 Keep the source code in a subfolder `artis` of the model folder. The code then finds these files in `artis/data`, and
 you copy nothing.
 
+This table gives the source of each file that the code reads. Cite these sources when you describe the method of your
+results. [Input files](inputfiles.md#the-physics-data-files-of-data) gives the format of each file.
+
+| File | Content | Source |
+| --- | --- | --- |
+| `betaminusdecays.txt`, `alphadecays.txt`, `fissiondecays.txt` | the mean lives, the branching ratios, the Q values, and the mean energies of the decay products | the decay data of ENDF/B-VII.1: Chadwick et al. (2011), Nuclear Data Sheets, 112, 2887-2996, doi:10.1016/j.nds.2011.11.002. The selection of the nuclides is from the [HeatingRate](https://github.com/hotokezaka/HeatingRate) code of Hotokezaka. |
+| `fissionproducts_GEF_100keV.txt` | the yields of the products of the spontaneous fissions | the GEF model code: Schmidt, Jurado, Amouroux & Schmitt (2016), Nuclear Data Sheets, 131, 107-221, doi:10.1016/j.nds.2015.12.009 |
+| `gamma_<nuclide>.txt` | the gamma-ray lines of a nuclide | The files name no source. For Fe52 and Mn52, `decay.cc` names Yang Dong & Huo Junde (2015), Nuclear Data Sheets, 128, 185-314, doi:10.1016/j.nds.2015.08.003. |
+| `collion.txt` | the fit coefficients of the impact ionisation cross-section of each shell | Arnaud & Rothenflug (1985), A&AS, 60, 425-457, bibcode 1985A&AS...60..425A and Arnaud & Raymond (1992), ApJ, 398, 394-406, doi:10.1086/171864, for the formula of Younger (1981), J. Quant. Spectrosc. Radiat. Transfer, 26, 329-337, doi:10.1016/0022-4073(81)90127-8 |
+| `binding_energies_lotz1970.txt` | the binding energies of the subshells of the neutral atoms | Lotz (1970), J. Opt. Soc. Am., 60, 206-210, doi:10.1364/JOSA.60.000206 |
+| `electron_shell_occupancy.txt` | the number of electrons in each subshell of the neutral atoms | The file names no source. |
+| `auger-km1993-table2.txt` | the energies and the probabilities of the Auger electrons after an ionisation of an inner shell | Kaastra & Mewe (1993), A&AS, 97, 443-482, bibcode 1993A&AS...97..443K |
+| `chargetransfer.txt` | the fits of the rate coefficients of the charge transfer reactions | The header of the file names the source of each reaction (see [Methods and references](methods.md#the-nlte-populations)). |
+| `xcom_photoion_data.txt` | the photoelectric cross-sections of the elements for gamma rays | Berger, Hubbell, Seltzer, Chang, Coursey, Sukumar, Zucker & Olsen (2010), XCOM: Photon Cross Sections Database, NIST Standard Reference Database 8 (XGAM), doi:10.18434/T48G6X |
+
+`decay.cc` holds the decay data of the nuclides Ni56, Co56, Ni57, Co57, Cr48, V48, Fe52, Mn52, and Sc44, with the
+reference of each evaluation. The `*-reference.txt` files of `data/` hold the notes of the original tables. The code
+does not read them, and it does not read `collion-auger.txt` or `auger-km1993-table3.txt`.
+
 ## The atomic database
 
 A run reads the levels, the lines, and the photoionisation cross-sections of each ion from the model folder:

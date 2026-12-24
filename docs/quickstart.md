@@ -82,6 +82,9 @@ export PATH="$(uv tool dir --bin):$PATH"
 The export gives the tool folder of `uv` to the current shell, and `uv tool update-shell` adds it to the profile of
 your shell.
 
+The commands of this site need artistools 2026.10.21 or a later version. `artistools --version` gives your version,
+and `uv tool upgrade artistools` installs the newest release.
+
 First, examine the model. Look for 25 spherical shells and an outer velocity of about 143151 km/s.
 
 ```sh

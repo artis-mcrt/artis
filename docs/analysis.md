@@ -1,7 +1,8 @@
 # Analyse the results
 
 [artistools](https://github.com/artis-mcrt/artistools) reads the output files of a {term}`model folder`. The
-[Quickstart](quickstart.md) says how to install it. Each command takes the model folder as a positional argument, and
+[Quickstart](quickstart.md#4-look-at-the-results) says how to install it and which version the commands of this site
+need. Each command takes the model folder as a positional argument, and
 `.` is the current folder. Put the model folder before an option that takes more than one value, e.g. `--filter`. Each plot command writes a PDF file into the current folder. `--help` after a command lists
 its options.
 

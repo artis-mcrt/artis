@@ -60,9 +60,11 @@ This builds the code and runs a small 1D kilonova model in two jobs, and then po
 
 ## Citing ARTIS
 
-If you use ARTIS, please cite it with the Zenodo DOI [10.5281/zenodo.7728326](https://doi.org/10.5281/zenodo.7728326). This DOI always resolves to the newest version. [Citing ARTIS](https://artis-mcrt.readthedocs.io/en/latest/#citing-artis) lists the paper of each feature, and we maintain a list of [papers that use ARTIS](https://ui.adsabs.harvard.edu/user/libraries/g5NyA9gKT5KdDFLY6SixWg).
+If you use ARTIS, please cite it with the Zenodo DOI [10.5281/zenodo.7728326](https://doi.org/10.5281/zenodo.7728326). This DOI always resolves to the newest version, so also give the release tag or the git version that made your results. [Citing ARTIS](https://artis-mcrt.readthedocs.io/en/latest/#citing-artis) lists the paper of each feature, and we maintain a list of [papers that use ARTIS](https://ui.adsabs.harvard.edu/user/libraries/g5NyA9gKT5KdDFLY6SixWg).
 
 An early version of the code is described in [Sim (2007), MNRAS, 375, 154-162, doi:10.1111/j.1365-2966.2006.11271.x](https://ui.adsabs.harvard.edu/abs/2007MNRAS.375..154S/abstract) and [Kromer & Sim (2009), MNRAS, 398, 1809-1826, doi:10.1111/j.1365-2966.2009.15256.x](https://ui.adsabs.harvard.edu/abs/2009MNRAS.398.1809K/abstract).
+
+<!-- docs/index.md includes the text below this line -->
 
 ## Source code availability and license
 
@@ -70,4 +72,4 @@ The ARTIS source code is available under a [BSD 3-Clause license](https://github
 
 ## Support
 
-No one is employed specifically to maintain ARTIS. The developers improve the code when their own research needs it. Thus ARTIS comes as it is, and the developers do not promise to correct a defect or to answer a question. They accept a pull request sometimes. [CONTRIBUTING.md](CONTRIBUTING.md) gives the steps of a change.
+No one is employed specifically to maintain ARTIS. The developers improve the code when their own research needs it. Thus ARTIS comes as it is, and the developers do not promise to correct a defect or to answer a question. They accept a [pull request](https://github.com/artis-mcrt/artis/pulls) sometimes. [CONTRIBUTING.md](https://github.com/artis-mcrt/artis/blob/main/CONTRIBUTING.md) gives the steps of a change.

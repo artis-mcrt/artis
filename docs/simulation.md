@@ -58,6 +58,13 @@ cell. A 1D model on a 3D Cartesian grid is the usual example (see
 [GRID_TYPE_OVERRIDE](options.md#grid_type_override)). The arrays of the gas state hold only the model grid cells that
 contain matter, because an empty cell needs no solution.
 
+:::{figure} images/grids.svg
+:alt: Four spherical shells with the numbers 0 to 3, and a square grid of 10 by 10 cells with the colours of the shells.
+
+A 1D model with four shells on a Cartesian propagation grid. Each propagation cell takes the model grid cell at its
+centre, and a white cell is empty. The figure shows a slice through the centre of the 3D grid.
+:::
+
 ## The timestep loop
 
 `sn3d` repeats these steps for each {term}`timestep`:

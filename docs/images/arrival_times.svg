@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" width="760" height="300" role="img">
+<title>The arrival times of two packets that escape at the same time</title>
+<rect width="760" height="300" fill="#ffffff"/>
+<defs><marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#222222"/></marker></defs>
+<circle cx="300" cy="165" r="110" fill="#e8eef2" stroke="#222222" stroke-width="1.5"/>
+<text x="300" y="41" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#111111">escape surface with the radius v t</text>
+<line x1="190" y1="165" x2="640" y2="165" stroke="#222222" stroke-width="2" marker-end="url(#arrow)"/>
+<circle cx="300" cy="165" r="3.5" fill="#222222"/>
+<text x="300" y="187" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#111111">centre</text>
+<circle cx="190" cy="165" r="6" fill="#b5446e"/>
+<text x="178" y="151" text-anchor="end" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#b5446e">far side packet:</text>
+<text x="178" y="171" text-anchor="end" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#b5446e">arrival time</text>
+<text x="178" y="191" text-anchor="end" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#b5446e">t (1 + v/c)</text>
+<circle cx="410" cy="165" r="6" fill="#1b4965"/>
+<text x="424" y="151" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#1b4965">near side packet:</text>
+<text x="424" y="191" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#1b4965">arrival time t (1 - v/c)</text>
+<text x="700" y="170" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#111111">observer</text>
+</svg>

@@ -550,6 +550,44 @@ Every preset transports the gamma packets with frequency-dependent opacities. Th
 and an analytic thermalisation efficiency. With that efficiency, a gamma packet deposits all of its energy at once
 with the probability of the efficiency, and it escapes if not.
 
+The frequency-dependent opacity of a gamma packet with the comoving frequency $\nu$ is the sum of three terms:
+
+$$
+\chi_\gamma = n_{e,\mathrm{tot}} \, \sigma_\mathrm{KN}(x) + \chi_\mathrm{pe} + \chi_\mathrm{pp},
+\qquad x = \frac{h \nu}{m_e c^2}
+$$
+
+- $n_{e,\mathrm{tot}}$ is the number density of all the electrons, bound and free. $\sigma_\mathrm{KN}$ is the total
+  Klein-Nishina cross section, and the code uses the Thomson cross section for $x < 0.01$.
+- The photoelectric term $\chi_\mathrm{pe}$ and the pair production term $\chi_\mathrm{pp}$ use two species. The
+  iron group has the mass fraction $X_\mathrm{Fe}$ of the `X_Fegroup` column of `model.txt`, with Z = 28 and A = 56.
+  Silicon, with Z = 14 and A = 28, has the remaining mass:
+
+  $$
+  \chi_\mathrm{pe,pp} = \frac{\rho}{m_\mathrm{u}} \left[ \frac{X_\mathrm{Fe}}{56} \, \sigma_\mathrm{Fe}
+  + \frac{1 - X_\mathrm{Fe}}{28} \, \sigma_\mathrm{Si} \right]
+  $$
+
+- With $E$ as the photon energy in units of 100 keV, the photoelectric cross sections are
+  $\sigma_\mathrm{Si} = 1.16 \times 10^{-24} \, E^{-3.13}$ cm$^2$ and
+  $\sigma_\mathrm{Fe} = 25.7 \times 10^{-24} \, E^{-3}$ cm$^2$. With
+  [GAMMA_USE_XCOM_PHOTOION](options.md#gamma_use_xcom_photoion), the code interpolates the XCOM table of each element
+  of the run instead.
+- With $E$ as the photon energy in MeV, the pair production cross section is $Z^2 \times 10^{-27} \, f(E)$ cm$^2$. The
+  factor $f$ is $0.10063 \, (E - 1.022)$ from the threshold at 1.022 MeV to 1.5 MeV, and $0.0481 + 0.301 \, (E - 1.5)$
+  above 1.5 MeV.
+
+Each interaction keeps the packet whole:
+
+- After a Compton scattering that divides the photon energy by the factor $f$, the packet stays a gamma packet with
+  the probability $1 / f$. If not, the packet holds the energy of the fast electron.
+- After a pair production, the packet becomes a gamma packet at 511 keV with the probability 1.022 MeV divided by the
+  photon energy. If not, it holds the kinetic energy of the pair.
+- After a photoelectric absorption, the packet holds the energy of the fast electron.
+
+With [GAMMA_USE_KAPPA_GREY](options.md#gamma_use_kappa_grey), the opacity is that value times the density, and each
+interaction deposits the packet.
+
 - Options:
     - [GAMMA_THERMALISATION_SCHEME](options.md#gamma_thermalisation_scheme) selects the transport or an analytic
       efficiency.
@@ -572,6 +610,25 @@ Code: `grid.cc` and `rpkt.cc` (see [Code map](codemap.md)).
 `input.txt` holds an optical depth limit and a number of grey timesteps (see [Plan a simulation](planning.md)). In
 these first timesteps, a cell with a grey optical depth to the outer boundary at or above the limit is thick. An
 r-packet in a thick cell gets a grey opacity, and a k-packet there emits an r-packet from a Planck function.
+
+The grey optical depth of a cell is
+
+$$
+\tau_\mathrm{grey} = \kappa_\mathrm{grey} \, \rho \, \left( r_\mathrm{max} - r \right)
+$$
+
+$\rho$ is the density of the cell, $r$ is its mean radius, and $r_\mathrm{max}$ is the outer radius of the model, all
+at the midpoint of the timestep. [RPKT_GREY_TYPE](options.md#rpkt_grey_type) selects the opacity
+$\kappa_\mathrm{grey}$:
+
+- `FEGROUP_APPROX`: $0.1 \, (0.9 X + 0.1) / (0.9 \langle X \rangle + 0.1)$ cm$^2$/g. $X$ is the initial
+  iron-group mass fraction of the cell, and $\langle X \rangle$ is the mean of the model.
+- `TANAKA2020_ELECTRONFRAC`: a step function of the initial electron fraction {term}`Ye` of the cell, from table 1
+  of Tanaka, Kato, Gaigalas & Kawaguchi (2020). The values go from 32.2 cm$^2$/g for a Ye of 0.10 to 0.15 down to
+  0.96 cm$^2$/g for a Ye above 0.35.
+- `JUST2022_TEMP_LANTHANIDEFRAC`: a function of the lanthanide mass fraction and of the radiation temperature of the
+  cell, from Just, Kullmann, Goriely, Bauswein, Janka & Collins (2022). The code calculates this opacity again at
+  each timestep.
 
 - Options: [RPKT_GREY_TYPE](options.md#rpkt_grey_type) selects the grey opacity.
 - References: Tanaka, Kato, Gaigalas & Kawaguchi (2020), MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576 and Just,

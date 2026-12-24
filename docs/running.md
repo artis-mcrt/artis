@@ -123,10 +123,22 @@ The [cluster scripts](clusters.md#what-the-job-scripts-do) get this value from S
 `sn3d` always starts the first timestep of a job. From the second timestep, it saves the grid and the packets
 before it tests the remaining wall time.
 
+### When sn3d writes the restart files
+
+`sn3d` writes the {term}`restart files <restart file>` and updates `input.txt` after the grid update of each timestep,
+except the first timestep of a job. It removes the restart files of the timestep before only after each rank writes
+its new files. `input.txt` thus always names the timestep of the newest complete set of restart files, also after a
+crash. A job of one timestep writes no restart files.
+
+### The remaining wall time
+
 `sn3d` measures the time from the start of the previous packet propagation until it saves the current restart files.
 This interval includes the grid update. To continue, `sn3d` needs at least 1.5 times this interval plus 120 seconds.
 For the last requested timestep, it increases the allowance from 120 to 900 seconds for the additional output files.
 The log lines with `TIMED_RESTARTS` show the decision.
+
+### The next step after a job
+
 Read the log of rank 0 to decide what to do next.
 
 | Text in the log | Next step |
