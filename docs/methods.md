@@ -24,7 +24,8 @@ $$
 \left( e_\mathrm{decay} + q \right)
 $$
 
-- Every pellet starts with energy $\varepsilon$ when [UNIFORM_PELLET_ENERGIES](options.md#uniform_pellet_energies) is true.
+- Every pellet starts with energy $\varepsilon$ when [UNIFORM_PELLET_ENERGIES](options.md#uniform_pellet_energies) is
+  true.
 - $N_\mathrm{rank}$ is the number of packets of the rank. Each rank samples the energy of the whole model.
 - $V$ and $\rho$ are the volume and the density of a {term}`propagation cell`.
 - $e_\mathrm{decay}$ is the decay energy per unit mass up to the end of the simulation. The interval starts
@@ -52,10 +53,10 @@ it inverts the cumulative probability of the chain instead.
 
 Code: `rpkt.cc` (see [Code map](codemap.md)).
 
-An {term}`r-packet` moves until it reaches a line, a continuum absorption, or an electron scattering. The default mode gives
-each line its own {term}`Sobolev <Sobolev approximation>` optical depth. The expansion of the ejecta shifts the comoving frequency of the packet
-through the lines one after the other. The continuum opacity is the sum of the electron scattering, the
-bound-free, and the free-free opacities.
+An {term}`r-packet` moves until it reaches a line, a continuum absorption, or an electron scattering. The default mode
+gives each line its own {term}`Sobolev <Sobolev approximation>` optical depth. The expansion of the ejecta shifts the
+comoving frequency of the packet through the lines one after the other. The continuum opacity is the sum of the electron
+scattering, the bound-free, and the free-free opacities.
 
 The Sobolev optical depth of a line from the lower level $l$ to the upper level $u$ is:
 
@@ -74,8 +75,8 @@ optical depth $\chi_\mathrm{cont} \, d$ reaches $\tau_\mathrm{rnd}$. The distanc
       section from the table point at or below the frequency. Without it, the code interpolates between two table
       points.
     - [DIPOLE](options.md#dipole) selects the direction of an electron scattering.
-    - [NU_MIN_R](options.md#nu_min_r) and [NU_MAX_R](options.md#nu_max_r) set the frequency limits of the spectra.
-      They also limit the frequency that a {term}`k-packet` samples from a Planck function, so they change the transport.
+    - [NU_MIN_R](options.md#nu_min_r) and [NU_MAX_R](options.md#nu_max_r) set the frequency limits of the spectra. They
+      also limit the frequency that a {term}`k-packet` samples from a Planck function, so they change the transport.
 - The alternatives are the [binned opacities](#the-binned-opacities-and-the-thermalisation-probability) and the
   [grey opacity of a thick cell](#the-grey-opacity-of-a-thick-cell).
 
@@ -83,8 +84,8 @@ optical depth $\chi_\mathrm{cont} \, d$ reaches $\tau_\mathrm{rnd}$. The distanc
 
 Code: `macroatom.cc` and `kpkt.cc` (see [Code map](codemap.md)).
 
-A {term}`macro atom` makes internal radiative and collisional transitions between the levels and the ions. It stops when it
-emits an r-packet or becomes a k-packet. Each type of absorption has its own result:
+A {term}`macro atom` makes internal radiative and collisional transitions between the levels and the ions. It stops when
+it emits an r-packet or becomes a k-packet. Each type of absorption has its own result:
 
 - In the default mode, an absorption in a line activates a macro atom.
 - A bound-free absorption activates a macro atom with the probability $\min(1, \nu_\mathrm{edge} / \nu)$, where
@@ -151,8 +152,8 @@ integral over the range. The two methods differ in how they calculate this integ
 The grid update solves the state of each {term}`model grid cell` that contains matter: the electron temperature T_e, the
 electron density, and the ion and level populations. Kromer & Sim (2009), MNRAS, 398, 1809-1826,
 doi:10.1111/j.1365-2966.2009.15256.x describes the classic mode. Shingles et al. (2020), MNRAS, 492, 2029-2043,
-doi:10.1093/mnras/stz3412 describes the mode with the non-LTE ({term}`NLTE`) populations. [Option presets](presets.md) says
-which {term}`preset` selects which mode.
+doi:10.1093/mnras/stz3412 describes the mode with the non-LTE ({term}`NLTE`) populations. [Option presets](presets.md)
+says which {term}`preset` selects which mode.
 
 ### The populations without NLTE levels
 
@@ -183,9 +184,9 @@ It uses Boltzmann excitation at the electron temperature for every ion.
 
 Code: `nltepop.cc` (see [Code map](codemap.md)).
 
-The solver puts the radiative rates, the collisional rates, and the non-thermal ionisation and excitation rates of
-all the levels of all the ions of an element into one rate matrix. The solution of the statistical equilibrium gives the level
-populations $n_i$:
+The solver puts the radiative rates, the collisional rates, and the non-thermal ionisation and excitation rates of all
+the levels of all the ions of an element into one rate matrix. The solution of the statistical equilibrium gives the
+level populations $n_i$:
 
 $$
 \sum_{j \neq i} n_j R_{ji} - n_i \sum_{j \neq i} R_{ij} = 0
@@ -195,10 +196,10 @@ $R_{ij}$ is the total rate for one particle from level $i$ to level $j$. With th
 $\sum_i n_i = n_\mathrm{element}$ replaces the first equation of the set. The GTH state elimination
 ([NLTE_USE_GTH_SOLVER](options.md#nlte_use_gth_solver)) solves the full set and then scales the populations to this sum.
 
-Each ion has a ground level and a number of excited levels in full NLTE. An ion with more levels above
-them also has one {term}`superlevel` for those levels. An autoionising level is not in the superlevel, and it keeps its own
-row in the matrix. The cell repeats the solutions of the populations, of T_e, and of the
-non-thermal electrons until the changes of T_e and of the electron density are at or below a tolerance. With
+Each ion has a ground level and a number of excited levels in full NLTE. An ion with more levels above them also has one
+{term}`superlevel` for those levels. An autoionising level is not in the superlevel, and it keeps its own row in the
+matrix. The cell repeats the solutions of the populations, of T_e, and of the non-thermal electrons until the changes of
+T_e and of the electron density are at or below a tolerance. With
 [NLTE_TE_NNE_USE_ANDERSON_ACCEL](options.md#nlte_te_nne_use_anderson_accel) or
 [ENABLE_CHARGE_TRANSFER_REACTIONS](options.md#enable_charge_transfer_reactions), the iteration also tests the change of
 the populations of the significant ions. With the acceleration, it also needs an estimate of the remaining error at or
@@ -318,11 +319,10 @@ $n_l C_{lu}\Delta E$.
 
 With
 [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](options.md#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops),
-the code uses a two-level macro atom for the heating of a line of some ions. These ions have no excited NLTE levels,
-or their element fell back to {term}`LTE` in the last NLTE solve of the cell. The option needs
-[LTEPOP_EXCITATION_USE_TJ](options.md#ltepop_excitation_use_tj) false, so that Boltzmann excitation uses $T_e$. It
-also needs [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](options.md#rpkt_boundbound_thermalisation_probability) with
-no value.
+the code uses a two-level macro atom for the heating of a line of some ions. These ions have no excited NLTE levels, or
+their element fell back to {term}`LTE` in the last NLTE solve of the cell. The option needs
+[LTEPOP_EXCITATION_USE_TJ](options.md#ltepop_excitation_use_tj) false, so that Boltzmann excitation uses $T_e$. It also
+needs [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](options.md#rpkt_boundbound_thermalisation_probability) with no value.
 
 The two-level macro atom gives the heating rate
 
@@ -438,8 +438,8 @@ $\sigma_\mathrm{contr}$ is the cross section of the continuum, multiplied by the
 by a factor for the stimulated recombination. The volume, the width, and $\varepsilon_\mathrm{cmf}$ are the same as
 for the mean intensity.
 
-If the {term}`model folder` holds `recombrates.txt`, the code calibrates the total recombination rate of an ion to that file
-at the temperature [RECOMBCALIBRATION_T_ELEC](options.md#recombcalibration_t_elec).
+If the {term}`model folder` holds `recombrates.txt`, the code calibrates the total recombination rate of an ion to that
+file at the temperature [RECOMBCALIBRATION_T_ELEC](options.md#recombcalibration_t_elec).
 [Input files](inputfiles.md#recombratestxt) gives the rules of the calibration, and the log gives the result for each
 ion.
 
@@ -484,8 +484,8 @@ Auger electrons. The work function approximation is the alternative. It gives io
 rates, and the thermal balance then counts all of the deposited lepton energy as heat.
 
 - Options:
-    - [NT_SCHEME](options.md#nt_scheme) selects the {term}`Spencer-Fano solution`, the work function approximation, or no
-      non-thermal ionisation. With no non-thermal ionisation, the run also has no non-thermal excitation, and all of
+    - [NT_SCHEME](options.md#nt_scheme) selects the {term}`Spencer-Fano solution`, the work function approximation, or
+      no non-thermal ionisation. With no non-thermal ionisation, the run also has no non-thermal excitation, and all of
       the deposited lepton energy heats the gas.
     - [SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF](options.md#sf_re_solve_within_timestep_min_nneperion_fracdiff)
       controls a new solution inside a timestep.
@@ -515,8 +515,8 @@ nuclide without a table gets. The decay particles deposit their energy in one of
 
 - They deposit all of their energy at once.
 - They stay in the gas of their cell and lose their energy over time, at a rate that depends on the density of the cell.
-- With an analytic {term}`thermalisation` efficiency, a packet of particles deposits its energy at once with the probability
-  of that efficiency. If not, the packet escapes and deposits nothing.
+- With an analytic {term}`thermalisation` efficiency, a packet of particles deposits its energy at once with the
+  probability of that efficiency. If not, the packet escapes and deposits nothing.
 
 The fragments of a spontaneous fission are an exception. They always deposit all of their energy at once.
 
@@ -545,10 +545,10 @@ the positrons goes to the non-thermal electrons (see [the non-thermal electrons]
 
 Code: `gammapkt.cc` (see [Code map](codemap.md)).
 
-A {term}`gamma packet` gives its energy to the gas by Compton scattering, by photoelectric absorption, or by pair production.
-Every preset transports the gamma packets with frequency-dependent opacities. The alternatives are a grey opacity
-and an analytic thermalisation efficiency. With that efficiency, a gamma packet deposits all of its energy at once
-with the probability of the efficiency, and it escapes if not.
+A {term}`gamma packet` gives its energy to the gas by Compton scattering, by photoelectric absorption, or by pair
+production. Every preset transports the gamma packets with frequency-dependent opacities. The alternatives are a grey
+opacity and an analytic thermalisation efficiency. With that efficiency, a gamma packet deposits all of its energy at
+once with the probability of the efficiency, and it escapes if not.
 
 The frequency-dependent opacity of a gamma packet with the comoving frequency $\nu$ is the sum of three terms:
 
@@ -640,11 +640,11 @@ $\kappa_\mathrm{grey}$:
 Code: `vpkt.cc` (see [Code map](codemap.md)).
 
 With [POL_ON](options.md#pol_on), the code follows the Stokes parameters of the packets. With
-[VPKT_ON](options.md#vpkt_on), it also sends {term}`virtual packets <virtual packet>` towards the observer directions of `vpkt.txt` at an
-emission or a scattering event of a real packet. An event in a cell with the grey opacity
-sends none, and `vpkt.txt` gives the range of the arrival times and the wavelength ranges of the events that send
-them. `vpkt.txt` can also give a limit of the grey optical depth. A cell above that limit sends no virtual packet,
-also after the timesteps of the grey opacity.
+[VPKT_ON](options.md#vpkt_on), it also sends {term}`virtual packets <virtual packet>` towards the observer directions of
+`vpkt.txt` at an emission or a scattering event of a real packet. An event in a cell with the grey opacity sends none,
+and `vpkt.txt` gives the range of the arrival times and the wavelength ranges of the events that send them. `vpkt.txt`
+can also give a limit of the grey optical depth. A cell above that limit sends no virtual packet, also after the
+timesteps of the grey opacity.
 
 Each virtual packet adds its rest-frame energy to the spectrum of its direction with the weight `pn * exp(-tau)`.
 `tau` is the optical depth from the event to the observer. `pn` is the probability for each unit of solid angle that

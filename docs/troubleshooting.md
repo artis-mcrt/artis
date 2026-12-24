@@ -6,7 +6,8 @@ This page gives the messages that stop a build or a run, and what each one needs
 
 ### make cannot find artisoptions.h
 
-The build needs an `artisoptions.h` in the repository root, and git does not track that file. Symlink a {term}`preset` to it:
+The build needs an `artisoptions.h` in the repository root, and git does not track that file. Symlink a {term}`preset`
+to it:
 
 ```sh
 ln -s artisoptions_classic.h artisoptions.h
@@ -27,7 +28,8 @@ environment variable, e.g. `export OMPI_CXX=g++-16`.
 
 ### gcc is older than the minimum version
 
-The build needs gcc 14 or a later version. Load a newer gcc. With Open MPI you can also export `OMPI_CXX` with the name of the newer g++.
+The build needs gcc 14 or a later version. Load a newer gcc. With Open MPI you can also export `OMPI_CXX` with the name
+of the newer g++.
 
 ### The binary does not hold your change
 
@@ -39,8 +41,8 @@ repository root (see [Make options](makeoptions.md#the-build-folders)).
 
 ### The photoionisation data needs phixsdata.txt or phixsdata_v2.txt
 
-The {term}`model folder` holds no photoionisation file. [Atomic and model data](data.md) gives the datasets, and each dataset holds such a
-file. A run also needs `adata.txt`, `transitiondata.txt`, and `compositiondata.txt`.
+The {term}`model folder` holds no photoionisation file. [Atomic and model data](data.md) gives the datasets, and each
+dataset holds such a file. A run also needs `adata.txt`, `transitiondata.txt`, and `compositiondata.txt`.
 
 ### Not enough slots available
 
@@ -49,10 +51,10 @@ Open MPI stops when the rank count is higher than the core count of the machine.
 
 ### The log has the line RESTART_NEEDED
 
-This is the clean end of a job, and not an error. `sn3d` writes that text when the job stops because too little wall time remains
-for another {term}`timestep`. The {term}`restart files <restart file>` and `input.txt` are then already current (see
-[When sn3d writes the restart files](running.md#when-sn3d-writes-the-restart-files)). The next job continues the
-simulation. The job scripts of `scripts/` search the log for the text and submit the next job.
+This is the clean end of a job, and not an error. `sn3d` writes that text when the job stops because too little wall
+time remains for another {term}`timestep`. The {term}`restart files <restart file>` and `input.txt` are then already
+current (see [When sn3d writes the restart files](running.md#when-sn3d-writes-the-restart-files)). The next job
+continues the simulation. The job scripts of `scripts/` search the log for the text and submit the next job.
 
 ### A resumed run stops at a restart file
 
@@ -130,9 +132,9 @@ Read the selected mode and timestep in its log.
 grep -E 'input: (resuming simulation|starting a new simulation)|sn3d stops before timestep' inputcheck/output_0-0.txt
 ```
 
-For a restart, the log must show `resuming simulation from saved point` and the timestep of the restart files.
-If it shows a new simulation, correct `input.txt` before you run `sn3d`.
-A new simulation [removes the previous output and restart files](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).
+For a restart, the log must show `resuming simulation from saved point` and the timestep of the restart files. If it
+shows a new simulation, correct `input.txt` before you run `sn3d`. A new simulation
+[removes the previous output and restart files](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).
 
 ## The results
 

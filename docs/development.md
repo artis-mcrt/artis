@@ -105,6 +105,24 @@ dashboard. `latest` comes from the `main` branch. A local build shows no version
 `artisoptions_doc.md` and the `artisoptions_*.h` presets, and a pre-commit hook runs the script. Change the comment of
 the option in `artisoptions_doc.md`, not the generated text.
 
+The lines of the pages have a maximum of 120 characters, as the lines of the code have. A pre-commit hook runs
+`scripts/wrap_docs.py`, which fills each paragraph that has a longer line. The script does not change a table row, a
+code block, or a line that it cannot divide, e.g. one long link.
+
+### The figures
+
+`docs/images/` holds the figures of the pages. An artistools plot command writes a PNG file when the name after `-o`
+ends in `.png`. Make a figure again after a change of the results or of the plot, with the model folder of its page:
+
+| Figure | Model folder | Command |
+| --- | --- | --- |
+| `lightcurve.png` | `tests/kilonova_1d_testrun` of the [Quickstart](quickstart.md) | `artistools plotlightcurves <model folder> -o docs/images/lightcurve.png` |
+| `spectrum.png` | the same folder | `artistools plotspectra -t 1 <model folder> -o docs/images/spectrum.png` |
+| `nebular_te.png` | the model folder of [Example: a nebular spectrum](example.md) | `artistools plotestimators Te -x timestep --cell 0 <model folder> -o docs/images/nebular_te.png` |
+| `nebular_emission.png` | the same folder | `artistools plotspectra -t 220 --emissionabsorption <model folder> -o docs/images/nebular_emission.png` |
+
+`grids.svg` and `arrival_times.svg` are drawings. Change their SVG text in an editor.
+
 ## A new compile-time option
 
 A new option must go into every `artisoptions_*.h` preset and into `artisoptions_doc.md`, under the same heading and at

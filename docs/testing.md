@@ -52,8 +52,8 @@ these steps:
    on damaged copies of them. `sn3d` must read each model and must stop with the correct message for each damaged
    copy. A cylindrical model and a spherical model each use mirror symmetry in the plane z = 0. For each model, the
    script compares its masses with those of a full two-dimensional model in the same coordinates.
-4. It checks the input and the {term}`restart files <restart file>` with `sn3d -c`, and it resumes the simulation from the restart files. It
-   then removes the restart files and runs `exspec`.
+4. It checks the input and the {term}`restart files <restart file>` with `sn3d -c`, and it resumes the simulation from
+   the restart files. It then removes the restart files and runs `exspec`.
 5. It compares the checksums of the output files with `results_md5_final.txt`.
 
 The script stops at the first step that fails, except a checksum step that finds different checksums. The other steps
@@ -104,8 +104,8 @@ tests set `KEEP_ESCAPED_GAMMAS`, `RATECOEFF_TABLESIZE`, and the temperature limi
 | `nebular_1d_3dgrid_limitbfest` | the model of `nebular_1d_3dgrid` | detailed bound-free estimators for the NLTE levels only, no Auger source term, `FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL`, and `RATECOEFF_INTEGRALS_USE_SIMPSON_RULE` |
 | `nltephotospheric_dynamic_ion_range_1d_1dgrid` | the model of `nebular_1d_3dgrid` on a 1D spherical grid | Fe I to Fe VII, 24 bins of the radiation field, and the output files of each rank (`WRITE_COMBINED_ALLRANK_OUT_FILES` false) |
 
-[Installation](installation.md) lists the library and the commands that the script needs. The script writes the checksums of the run into the model folder, e.g.
-`tests/kilonova_1d_testrun/results_md5_job0.txt`.
+[Installation](installation.md) lists the library and the commands that the script needs. The script writes the
+checksums of the run into the model folder, e.g. `tests/kilonova_1d_testrun/results_md5_job0.txt`.
 
 :::{note}
 CI makes the reference checksums on an arm64 runner with g++-16, so a different compiler or CPU type can give

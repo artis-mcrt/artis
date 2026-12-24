@@ -1,9 +1,8 @@
 # Input files
 
-Put these files in the {term}`model folder`. Keep the ARTIS source folder, or a symlink to it, in the model folder with the
-name `artis`. The code looks for an input file in the model folder, then in `data/`, and then in `artis/data/`. It
-thus finds the physics data that comes with the source, and you copy nothing (see
-[Atomic and model data](data.md)).
+Put these files in the {term}`model folder`. Keep the ARTIS source folder, or a symlink to it, in the model folder with
+the name `artis`. The code looks for an input file in the model folder, then in `data/`, and then in `artis/data/`. It
+thus finds the physics data that comes with the source, and you copy nothing (see [Atomic and model data](data.md)).
 
 A build with libzstd also reads a text input file in zstd compressed form, e.g. `model.txt.zst`,
 `transitiondata.txt.zst`, or `packets/packets00_0000.out.zst` for `exspec`. Within each folder, the plain file has
@@ -60,9 +59,9 @@ The {term}`timesteps <timestep>`:
   `timestep_start`, and it must not be more than `ntimesteps`.
 - Give the number of timesteps as the stop value for the whole model. Long simulations run in several jobs, and the
   wall-time mechanism (`sn3d -w`) advances the start timestep at each restart and keeps the stop value.
-- A smaller stop value makes the simulation stop earlier, e.g. to examine the partial results. The simulation
-  continues only after you edit `input.txt`. The last {term}`restart files <restart file>` of such a run hold the start of its last
-  timestep. The continuation job therefore propagates that timestep again and writes its spectra and light curves
+- A smaller stop value makes the simulation stop earlier, e.g. to examine the partial results. The simulation continues
+  only after you edit `input.txt`. The last {term}`restart files <restart file>` of such a run hold the start of its
+  last timestep. The continuation job therefore propagates that timestep again and writes its spectra and light curves
   again.
 - Give a job at least two timesteps. A job of one timestep writes no restart files (see
   [When sn3d writes the restart files](running.md#when-sn3d-writes-the-restart-files)).
@@ -75,9 +74,8 @@ The {term}`LTE` timesteps and the grey cells:
 - With a nonzero `RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY`, `num_lte_timesteps` must be `ntimesteps` or larger.
 - With the Spencer-Fano solver (`NT_SCHEME`), the first solution comes at the timestep `num_lte_timesteps` + 1.
 - `sn3d` estimates the grey optical depth of each cell as its grey opacity, times its density, times the distance from
-  the cell to the outer boundary of the model. A cell with a depth of
-  `optical_depth_is_thick` or more gets the {term}`grey opacity` treatment. This applies to each timestep before the timestep
-  `num_grey_timesteps`.
+  the cell to the outer boundary of the model. A cell with a depth of `optical_depth_is_thick` or more gets the
+  {term}`grey opacity` treatment. This applies to each timestep before the timestep `num_grey_timesteps`.
 
 At the start of a new simulation, `sn3d` writes the rank count and the standard comments to `input.txt`.
 It saves a copy in `input-newrun.txt`. At each restart point, it updates only `input.txt`.
@@ -288,10 +286,10 @@ The cells:
 - Each cell line must have one value for each name of the key `columns`. This also applies to the line of an empty
   cell. `sn3d` stops for a line with fewer values or with more values. It also stops for a value outside the limits
   of its column in the line of an empty cell, e.g. a negative mass fraction, although it stores no value of that cell.
-- The cell id is the index of the cell in the grid of the edges, and the first index is 0. The index of the first
-  axis changes fastest. For example, the cell of a 3D spherical model with the indices i_r, i_costheta, and i_phi
-  has the id i_r + n_r * (i_costheta + n_costheta * i_phi). The index i_costheta counts from the -z axis. A Cartesian model has x as its first axis, and a cylindrical model
-  has rcyl.
+- The cell id is the index of the cell in the grid of the edges, and the first index is 0. The index of the first axis
+  changes fastest. For example, the cell of a 3D spherical model with the indices i_r, i_costheta, and i_phi has the id
+  i_r + n_r * (i_costheta + n_costheta * i_phi). The index i_costheta counts from the -z axis. A Cartesian model has x
+  as its first axis, and a cylindrical model has rcyl.
 - The cell ids must increase through the file. A cell with no line is an empty cell. Thus the file needs a line only
   for a cell that is not empty, and it must have one cell line or more.
 - `sn3d` calculates the number of cells as the product of the numbers of cells on the axes. `sn3d` stops if a cell id
@@ -309,12 +307,12 @@ The cells:
 A 1D spherical, a 2D cylindrical, or a 3D Cartesian model gives the same grid in format version 1 and in format
 version 2. The density of a 1D cell can differ in the last digits, because version 1 holds its logarithm.
 
-For a 2D spherical or a 3D spherical model without [GRID_TYPE_OVERRIDE](options.md#grid_type_override), the
-propagation grid has the cells of the model. A boundary of cos(theta) is a cone around the z axis, and a boundary of
-phi is a half of a plane through the z axis. These boundaries have constant velocity coordinates, thus they do not move
-in the homologous expansion. A ray through the centre enters the cell of its outgoing direction. A ray that misses
-the centre crosses each angular boundary that it meets. `sn3d` stops if the outer radius of the first radial shell is not
-above 1e5 cm at the start time.
+For a 2D spherical or a 3D spherical model without [GRID_TYPE_OVERRIDE](options.md#grid_type_override), the propagation
+grid has the cells of the model. A boundary of cos(theta) is a cone around the z axis, and a boundary of phi is a half
+of a plane through the z axis. These boundaries have constant velocity coordinates, thus they do not move in the
+homologous expansion. A ray through the centre enters the cell of its outgoing direction. A ray that misses the centre
+crosses each angular boundary that it meets. `sn3d` stops if the outer radius of the first radial shell is not above 1e5
+cm at the start time.
 
 ### Mirror symmetry
 
@@ -529,8 +527,8 @@ An ion with a table for an excited level must also have a table for its ground l
 ## vpkt.txt
 
 Required when virtual packets are enabled (`VPKT_ON` in `artisoptions.h`). The file sets the observer directions, the
-number of spectra for each observer, and the ranges of time and wavelength. `artistools makevpktinput` writes the
-file for a model. See
+number of spectra for each observer, and the ranges of time and wavelength. `artistools makevpktinput` writes the file
+for a model. See
 [tests/classicmode_3d_inputfiles/vpkt.txt](https://github.com/artis-mcrt/artis/blob/main/tests/classicmode_3d_inputfiles/vpkt.txt)
 for an example.
 
@@ -562,10 +560,10 @@ The opacity value of a spectrum removes one part of the opacity along the path o
 | -4 | no electron scattering opacity |
 | a positive number Z | no line opacity of the element with the atomic number Z. A run with `VPKT_USE_BINNED_OPACITIES` cannot use this value. |
 
-The ranges have limits. The time range of the spectra must be inside the range from `VSPEC_TIMEMIN` to
-`VSPEC_TIMEMAX` and inside the time range of the model. The wavelength ranges of the spectra must be inside the
-range that the frequencies `VSPEC_NUMAX` and `VSPEC_NUMIN` of `vpkt.h` give, which is 3500 to 10000 Angstroms. The ranges of the velocity grid map must be inside the ranges of the
-spectra.
+The ranges have limits. The time range of the spectra must be inside the range from `VSPEC_TIMEMIN` to `VSPEC_TIMEMAX`
+and inside the time range of the model. The wavelength ranges of the spectra must be inside the range that the
+frequencies `VSPEC_NUMAX` and `VSPEC_NUMIN` of `vpkt.h` give, which is 3500 to 10000 Angstroms. The ranges of the
+velocity grid map must be inside the ranges of the spectra.
 
 ## Ye.txt
 
@@ -575,8 +573,8 @@ Only a model with a `model.txt` of format version 1 can have this file. `sn3d` s
 fraction.
 
 Each value must be in the range from 0 to 1, and `sn3d` accepts a value up to 1.001 for the rounding. With
-`RPKT_GREY_TYPE = TANAKA2020_ELECTRONFRAC`, each cell with matter
-needs an electron fraction above 0 from this file or from that column, or the run stops. The file can have no comment lines.
+`RPKT_GREY_TYPE = TANAKA2020_ELECTRONFRAC`, each cell with matter needs an electron fraction above 0 from this file or
+from that column, or the run stops. The file can have no comment lines.
 
 ```text
 <number of rows>
@@ -638,8 +636,9 @@ transition:
 
 ## The gamma-ray line files
 
-The `data` folder of the repository holds the gamma-ray lines of many nuclides, but not of each nuclide. The file of a nuclide has the name
-`gamma_<nuclide>.txt` with lower-case letters, e.g. `gamma_ni56.txt`. The file can have comment lines.
+The `data` folder of the repository holds the gamma-ray lines of many nuclides, but not of each nuclide. The file of a
+nuclide has the name `gamma_<nuclide>.txt` with lower-case letters, e.g. `gamma_ni56.txt`. The file can have comment
+lines.
 
 ```text
 <number of lines>

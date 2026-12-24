@@ -1,6 +1,7 @@
 # Quickstart
 
-This page gives a first simulation, a check of the results, and a plot. Everything here runs on a laptop. The test model takes a few minutes on four cores.
+This page gives a first simulation, a check of the results, and a plot. Everything here runs on a laptop. The test model
+takes a few minutes on four cores.
 
 ## 1. Install a compiler and MPI
 
@@ -56,7 +57,8 @@ works. [Testing](testing.md) describes the steps and how you run one step by nam
 
 ## 4. Look at the results
 
-The model folder `tests/kilonova_1d_testrun` now holds the output files, e.g. `light_curve.out.zst` and `spec.out.zst`. [Output files](outputfiles.md) describes each one.
+The model folder `tests/kilonova_1d_testrun` now holds the output files, e.g. `light_curve.out.zst` and `spec.out.zst`.
+[Output files](outputfiles.md) describes each one.
 
 [artistools](https://github.com/artis-mcrt/artistools) plots and analyses them. It needs
 [uv](https://docs.astral.sh/uv/), which section 1 does not install:
@@ -165,8 +167,8 @@ ln -s artisoptions_kilonova_lte.h artis/artisoptions.h
 clone gets the same options. Give a model folder its own clone when it needs its own options.
 :::
 
-The preset has a value of `NUM_PACKETS` for about 1000 MPI {term}`ranks <rank>`. A laptop needs a much smaller value. Change it in
-`artis/artisoptions.h`:
+The preset has a value of `NUM_PACKETS` for about 1000 MPI {term}`ranks <rank>`. A laptop needs a much smaller value.
+Change it in `artis/artisoptions.h`:
 
 ```c++
 constexpr std::int64_t NUM_PACKETS = 1e6;
@@ -202,7 +204,8 @@ log file. [Running sn3d](running.md) describes the command-line options, the log
 
 These pages follow the Quickstart, in this order:
 
-1. [Example: a nebular spectrum](example.md): a complete {term}`NLTE` run of a small model, with the checks and a spectrum.
+1. [Example: a nebular spectrum](example.md): a complete {term}`NLTE` run of a small model, with the checks and a
+   spectrum.
 2. [Make your own model](ownmodel.md): the model files of a new model, and a first run of it.
 3. [Plan a simulation](planning.md): the values that set the cost, the memory, and the noise of a run.
 4. [Runs on a cluster](clusters.md): the version for a production run, and the Slurm job scripts.

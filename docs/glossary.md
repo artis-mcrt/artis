@@ -106,8 +106,9 @@ rank
 
 restart file
   A file that holds the state of a run at the start of a timestep, e.g. `gridsave_ts*.tmp` or `packets_*_ts*.tmp`. A run
-  with virtual packets writes more of these files (see [Output files](outputfiles.md#the-files-of-the-whole-simulation)).
-  A resumed run must use the binary that wrote the file.
+  with virtual packets writes more of these files (see
+  [Output files](outputfiles.md#the-files-of-the-whole-simulation)). A resumed run must use the binary that wrote the
+  file.
 
 snapshot time
   The time after the start of the expansion at which `model.txt` gives the densities and the positions of the cells.

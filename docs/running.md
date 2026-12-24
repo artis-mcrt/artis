@@ -11,9 +11,9 @@ tail -F output_0-0.txt
 
 ## The logs
 
-`sn3d` writes one line with the name of the {term}`job folder` to the standard output, and then nothing more unless a crash
-occurs. Each MPI rank n writes a log file `output_n-t.txt` into the job folder, where t is the thread of that rank (see
-[Output files](outputfiles.md)). A run without threads writes only the files of thread 0. `sn3d` keeps a symlink
+`sn3d` writes one line with the name of the {term}`job folder` to the standard output, and then nothing more unless a
+crash occurs. Each MPI rank n writes a log file `output_n-t.txt` into the job folder, where t is the thread of that rank
+(see [Output files](outputfiles.md)). A run without threads writes only the files of thread 0. `sn3d` keeps a symlink
 `output_0-0.txt` in the model folder that points to the log of rank 0 and thread 0.
 
 The log of rank 0 starts with these lines:
@@ -179,5 +179,6 @@ The log of a complete job ends with the line `sn3d finished (job: ...)`. A job w
 Each MPI rank holds its share of `NUM_PACKETS` in memory and updates its own range of cells (see
 [Plan a simulation](planning.md#the-ranks)).
 
-A build with `OPENMP=ON` or with `STDPAR=ON` can add threads inside each rank, and `STDPAR=ON GPU=ON` runs the loops
-on a GPU. [Make options](makeoptions.md) says which compiler gives threads with each option. A multithreaded run gives no reproducible results.
+A build with `OPENMP=ON` or with `STDPAR=ON` can add threads inside each rank, and `STDPAR=ON GPU=ON` runs the loops on
+a GPU. [Make options](makeoptions.md) says which compiler gives threads with each option. A multithreaded run gives no
+reproducible results.

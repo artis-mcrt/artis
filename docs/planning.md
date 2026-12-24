@@ -39,11 +39,11 @@ Each rank also writes its packets to a {term}`restart file`, `packets_nnnn_ts*.t
 of its packets in memory. `sn3d` removes the files of the previous timestep only after it writes the new files,
 so the model folder needs space for two sets.
 
-The spectrum of a timestep holds the escaped packets that arrive at the observer in that timestep, so their number
-sets the noise of the spectrum. The relative noise of a sum of N packets of equal energy is 1/sqrt(N). The log of
-each rank gives the packets that escaped during the propagation of a timestep. This count is only a guide. It
-counts each type of escaped packet, also the {term}`gamma packets <gamma packet>`, and the spectrum holds only the {term}`r-packets <r-packet>`. The light
-travel time also moves a packet to the timestep of its arrival:
+The spectrum of a timestep holds the escaped packets that arrive at the observer in that timestep, so their number sets
+the noise of the spectrum. The relative noise of a sum of N packets of equal energy is 1/sqrt(N). The log of each rank
+gives the packets that escaped during the propagation of a timestep. This count is only a guide. It counts each type of
+escaped packet, also the {term}`gamma packets <gamma packet>`, and the spectrum holds only the
+{term}`r-packets <r-packet>`. The light travel time also moves a packet to the timestep of its arrival:
 
 ```text
 During timestep 33 on MPI process 0, 47523 pellets decayed and 48972 packets escaped. (t=220.124 [d])
@@ -63,8 +63,8 @@ Each timestep has one grid update, one propagation of all the packets, and one s
 
 - the number of grid updates and of writes of the restart files;
 - the time resolution of `spec.out` and of `light_curve.out`, because `sn3d` writes one spectrum for each timestep;
-- the number of iterations of the gas state. The grid update of a timestep uses the {term}`estimators <estimator>` of the timestep
-  before it, so the gas state needs some timesteps to follow a change.
+- the number of iterations of the gas state. The grid update of a timestep uses the {term}`estimators <estimator>` of
+  the timestep before it, so the gas state needs some timesteps to follow a change.
 
 With [NLTE_TIME_DEPENDENT_FIRST_TIMESTEP](options.md#nlte_time_dependent_first_timestep), the error of the time term
 is first order in the ratio of the width of a timestep to its midpoint time. `sn3d` writes a warning to the log when
@@ -123,10 +123,10 @@ The first timesteps of a run use approximations:
 
 - The first `num_lte_timesteps` timesteps solve the ionisation balance in LTE. The value must be 1 or more. With the
   Spencer-Fano solver, the first solution is at timestep `num_lte_timesteps` + 1.
-- In the first `num_grey_timesteps` timesteps, a cell is thick when its grey optical depth to the outer boundary is
-  at or above `optical_depth_is_thick`. A thick cell gets a {term}`grey opacity`, and its {term}`k-packets <k-packet>` emit from a Planck
-  function (see [Methods and references](methods.md#the-grey-opacity-of-a-thick-cell)). The log of the rank names
-  each thick cell at each timestep.
+- In the first `num_grey_timesteps` timesteps, a cell is thick when its grey optical depth to the outer boundary is at
+  or above `optical_depth_is_thick`. A thick cell gets a {term}`grey opacity`, and its {term}`k-packets <k-packet>` emit
+  from a Planck function (see [Methods and references](methods.md#the-grey-opacity-of-a-thick-cell)). The log of the
+  rank names each thick cell at each timestep.
 - [MULTIBIN_RADFIELD_FIRST_TIMESTEP](options.md#multibin_radfield_first_timestep) and
   [DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP](options.md#detailed_bf_estimators_first_timestep) give the first timestep
   of two methods. When `MULTIBIN_RADFIELD_FIRST_TIMESTEP` has a value, `num_lte_timesteps` must be at or below it,
@@ -139,10 +139,10 @@ the timestep, and how many timesteps the solution needs to become stable there. 
 
 Each rank does two types of work in each timestep:
 
-- **The grid update.** `sn3d` divides the {term}`model grid cells <model grid cell>` that contain matter equally among the ranks, in the order
-  of the cells. Each rank solves the state of its own cells. `modelgridrankassignments.out` and the log of each
-  rank give the cells of that rank. When the rank count is at or above the number of model grid cells, each of the
-  first ranks gets one cell, and the other ranks update no cell.
+- **The grid update.** `sn3d` divides the {term}`model grid cells <model grid cell>` that contain matter equally among
+  the ranks, in the order of the cells. Each rank solves the state of its own cells. `modelgridrankassignments.out` and
+  the log of each rank give the cells of that rank. When the rank count is at or above the number of model grid cells,
+  each of the first ranks gets one cell, and the other ranks update no cell.
 - **The propagation.** Each rank moves its own share of the packets through the whole grid.
 
 The ranks wait for each other after the grid update and after the propagation. The slowest rank therefore sets the
@@ -158,12 +158,13 @@ or above the rank count. [Running sn3d](running.md) describes the threads.
 
 ## The grid
 
-Each model grid cell that contains matter needs one solution of the gas state at each timestep. The packets move
-through the {term}`propagation cells <propagation cell>`. With [GRID_TYPE_OVERRIDE](options.md#grid_type_override), a 1D, a 2D, or a 3D spherical model goes on a
-3D Cartesian grid, and [CUBOID_NCOORDGRID_X](options.md#cuboid_ncoordgrid_x) and the two other values set the size of
-that grid. The number of solutions of the gas state stays the same, because more than one propagation cell then
-shares one model grid cell. A model grid cell that holds the centre of no propagation cell is the exception. It
-becomes an empty cell and gets no solution, so use a grid that is fine enough for the thinnest cell of the model.
+Each model grid cell that contains matter needs one solution of the gas state at each timestep. The packets move through
+the {term}`propagation cells <propagation cell>`. With [GRID_TYPE_OVERRIDE](options.md#grid_type_override), a 1D, a 2D,
+or a 3D spherical model goes on a 3D Cartesian grid, and [CUBOID_NCOORDGRID_X](options.md#cuboid_ncoordgrid_x) and the
+two other values set the size of that grid. The number of solutions of the gas state stays the same, because more than
+one propagation cell then shares one model grid cell. A model grid cell that holds the centre of no propagation cell is
+the exception. It becomes an empty cell and gets no solution, so use a grid that is fine enough for the thinnest cell of
+the model.
 
 ## The atomic data and the NLTE levels
 

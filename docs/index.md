@@ -1,8 +1,8 @@
 # ARTIS
 
-ARTIS is a 3D Monte Carlo radiative transfer code for ejecta in homologous expansion, e.g. supernovae and kilonovae.
-It follows indivisible energy packets through the ejecta, and it gives the light curves and the spectra.
-[Lucy (2002), A&A, 384, 725-735, doi:10.1051/0004-6361:20011756](https://ui.adsabs.harvard.edu/abs/2002A%26A...384..725L/abstract)
+ARTIS is a 3D Monte Carlo radiative transfer code for ejecta in homologous expansion, e.g. supernovae and kilonovae. It
+follows indivisible energy packets through the ejecta, and it gives the light curves and the spectra. [Lucy (2002), A&A,
+384, 725-735, doi:10.1051/0004-6361:20011756](https://ui.adsabs.harvard.edu/abs/2002A%26A...384..725L/abstract)
 describes the packets, and [How a simulation works](simulation.md) describes the method of ARTIS.
 
 Go to the page for your task:
@@ -46,8 +46,8 @@ and the spectrum of each observer direction (see [Output files](outputfiles.md))
 ### Parallel runs
 
 - **MPI.** A run can use many hundreds of ranks over many nodes, and each node holds one copy of the atomic data.
-- **Threads and GPUs.** `OPENMP=ON` adds OpenMP threads inside each rank with gcc, clang, or nvc++, and `STDPAR=ON GPU=ON` builds for a GPU
-  with nvc++ or with hipcc (see [Make options](makeoptions.md)).
+- **Threads and GPUs.** `OPENMP=ON` adds OpenMP threads inside each rank with gcc, clang, or nvc++, and
+  `STDPAR=ON GPU=ON` builds for a GPU with nvc++ or with hipcc (see [Make options](makeoptions.md)).
 
 ## The programs
 
@@ -64,7 +64,8 @@ output files.
 ## Citing ARTIS
 
 ADS holds a list of [papers that use ARTIS](https://ui.adsabs.harvard.edu/user/libraries/g5NyA9gKT5KdDFLY6SixWg) and a
-list of [papers that use ARTIS with non-LTE enabled](https://ui.adsabs.harvard.edu/user/libraries/CX8fnPInSu2q1rAE4wWQrg).
+list of
+[papers that use ARTIS with non-LTE enabled](https://ui.adsabs.harvard.edu/user/libraries/CX8fnPInSu2q1rAE4wWQrg).
 
 If you use ARTIS, please cite it with the Zenodo DOI
 [10.5281/zenodo.7728326](https://doi.org/10.5281/zenodo.7728326). This DOI always resolves to the newest version.
@@ -73,10 +74,10 @@ the git version of the build (see [Runs on a cluster](clusters.md#which-version-
 Zenodo page lists the DOI of each version.
 
 These papers describe an early version of the code: [Sim (2007), MNRAS, 375, 154-162,
-doi:10.1111/j.1365-2966.2006.11271.x](https://ui.adsabs.harvard.edu/abs/2007MNRAS.375..154S/abstract) and
-[Kromer & Sim (2009), MNRAS, 398, 1809-1826,
-doi:10.1111/j.1365-2966.2009.15256.x](https://ui.adsabs.harvard.edu/abs/2009MNRAS.398.1809K/abstract). These papers describe
-specific features:
+doi:10.1111/j.1365-2966.2006.11271.x](https://ui.adsabs.harvard.edu/abs/2007MNRAS.375..154S/abstract) and [Kromer & Sim
+(2009), MNRAS, 398, 1809-1826,
+doi:10.1111/j.1365-2966.2009.15256.x](https://ui.adsabs.harvard.edu/abs/2009MNRAS.398.1809K/abstract). These papers
+describe specific features:
 
 - Polarisation and virtual packets: [Bulla, Sim & Kromer (2015), MNRAS, 450, 967-981,
   doi:10.1093/mnras/stv657](https://ui.adsabs.harvard.edu/abs/2015MNRAS.450..967B/abstract)

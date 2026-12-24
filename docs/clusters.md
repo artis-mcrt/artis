@@ -1,7 +1,7 @@
 # Runs on a cluster
 
-Each simulation has its own {term}`model folder`. Keep the source code and the git metadata in a subfolder `artis` of the model
-folder, not only the executables. The code then finds its data files in `artis/data`.
+Each simulation has its own {term}`model folder`. Keep the source code and the git metadata in a subfolder `artis` of
+the model folder, not only the executables. The code then finds its data files in `artis/data`.
 
 ## Which version to use
 
@@ -54,8 +54,9 @@ cp artis/scripts/input-template.txt input.txt
 
 The second command copies the template of the tag, because the lines of `input.txt` can change between versions. The
 tags from `v2023.10` to `v2026.5.15` have no template. For such a tag, copy
-`artis/tests/classicmode_1d_3dgrid_inputfiles/input-newrun.txt` to `input.txt` instead. That file is the `input.txt`
-of a test of the tag, so its lines agree with the code of the tag. The tags before `v2023.10` have no template and no such file of the test.
+`artis/tests/classicmode_1d_3dgrid_inputfiles/input-newrun.txt` to `input.txt` instead. That file is the `input.txt` of
+a test of the tag, so its lines agree with the code of the tag. The tags before `v2023.10` have no template and no such
+file of the test.
 
 Next, go into the source folder:
 
@@ -75,9 +76,10 @@ Next, symlink an options {term}`preset` to `artisoptions.h`:
 ln -s artisoptions_classic.h artisoptions.h
 ```
 
-[Option presets](presets.md) says what each {term}`preset` is for, and [Compile-time options](options.md) describes every
-option. Set the number of packets of all {term}`ranks <rank>` together (`NUM_PACKETS`) for your rank count, e.g. with
-`vim artisoptions.h`. The value of a preset is not always correct for a production run (see [Option presets](presets.md#which-preset)).
+[Option presets](presets.md) says what each {term}`preset` is for, and [Compile-time options](options.md) describes
+every option. Set the number of packets of all {term}`ranks <rank>` together (`NUM_PACKETS`) for your rank count, e.g.
+with `vim artisoptions.h`. The value of a preset is not always correct for a production run (see
+[Option presets](presets.md#which-preset)).
 
 Next, compile and go up a level to the model folder:
 
@@ -87,9 +89,10 @@ cd ..
 ```
 
 Then make sure that the model folder holds a full set of input files: `model.txt`, `abundances.txt` (only for a
-`model.txt` of format version 1), an atomic database (see [Atomic and model data](data.md)), and `input.txt`. The `input.txt` of the template holds the values of
-a test model. Set the lines with the labels 1 to 3, 18, and 19 for your model: the {term}`timesteps <timestep>`, the times, and the {term}`LTE` and grey
-timesteps (see [Input files](inputfiles.md)).
+`model.txt` of format version 1), an atomic database (see [Atomic and model data](data.md)), and `input.txt`. The
+`input.txt` of the template holds the values of a test model. Set the lines with the labels 1 to 3, 18, and 19 for your
+model: the {term}`timesteps <timestep>`, the times, and the {term}`LTE` and grey timesteps (see
+[Input files](inputfiles.md)).
 
 ## Submit the job
 

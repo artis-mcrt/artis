@@ -2,9 +2,9 @@
 
 [artistools](https://github.com/artis-mcrt/artistools) reads the output files of a {term}`model folder`. The
 [Quickstart](quickstart.md#4-look-at-the-results) says how to install it and which version the commands of this site
-need. Each command takes the model folder as a positional argument, and
-`.` is the current folder. Put the model folder before an option that takes more than one value, e.g. `--filter`. Each plot command writes a PDF file into the current folder. `--help` after a command lists
-its options.
+need. Each command takes the model folder as a positional argument, and `.` is the current folder. Put the model folder
+before an option that takes more than one value, e.g. `--filter`. Each plot command writes a PDF file into the current
+folder. `--help` after a command lists its options.
 
 ## Start with the checks
 
@@ -57,8 +57,8 @@ A 1D input model gives only the angle average of the r-packets, even on a 3D pro
 The gamma-ray files always give the angle average. The [virtual packets](outputfiles.md#the-virtual-packet-files)
 use the directions in `vpkt.txt`.
 
-If you ran the simulation manually, [merge the direction bins](exspec.md#read-the-spectra-of-each-direction) before you plot the spectra or light curves.
-Each number after `--plotviewingangle` selects one bin.
+If you ran the simulation manually, [merge the direction bins](exspec.md#read-the-spectra-of-each-direction) before you
+plot the spectra or light curves. Each number after `--plotviewingangle` selects one bin.
 
 ```sh
 artistools plotspectra -t <days> <model folder> --plotviewingangle 0
@@ -81,17 +81,17 @@ that noise is the square root of the sum of the squared packet energies, divided
 The check reads the packet files, so it is slow. With packets of equal energy, 100 times more packets give 10 times
 less noise (see [Plan a simulation](planning.md#the-packets)).
 
-The {term}`estimators <estimator>` have their own noise, and the check above does not measure it. Run the model again with a different
-packet count, and compare T_e and the ionisation of the cells. The results are sufficient when the difference is small
-for your purpose.
+The {term}`estimators <estimator>` have their own noise, and the check above does not measure it. Run the model again
+with a different packet count, and compare T_e and the ionisation of the cells. The results are sufficient when the
+difference is small for your purpose.
 
 ## Is the timestep count sufficient?
 
 Run the model again with more timesteps. Compare the light curve, the spectra, and T_e of the cells at the same times.
 Also examine these points:
 
-- Plot T_e of a cell against the timestep, and look at the first timesteps after the {term}`LTE` and the grey timesteps. The
-  gas state needs some timesteps to become stable (see [Plan a simulation](planning.md#the-first-timesteps)).
+- Plot T_e of a cell against the timestep, and look at the first timesteps after the {term}`LTE` and the grey timesteps.
+  The gas state needs some timesteps to become stable (see [Plan a simulation](planning.md#the-first-timesteps)).
 - A warning `timestep ... has a width of ... times its midpoint time` in the log says that a timestep is too wide for
   the time-dependent solutions.
 - The row of the temperature limits of `artistools check` gives the cells at `MINTEMP` or `MAXTEMP`.
