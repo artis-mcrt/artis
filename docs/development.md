@@ -121,6 +121,9 @@ ends in `.png`. Make a figure again after a change of the results or of the plot
 | `nebular_te.png` | the model folder of [Example: a nebular spectrum](example.md) | `artistools plotestimators Te -x timestep --cell 0 <model folder> -o docs/images/nebular_te.png` |
 | `nebular_emission.png` | the same folder | `artistools plotspectra -t 220 --emissionabsorption <model folder> -o docs/images/nebular_emission.png` |
 
+| `directions_dirbins.png` | the model folder of [Example: the directions of a 3D model](directions.md) | `artistools plotspectra -t 5 <model folder> --plotviewingangle 0 90 --average-over-phi-angle -o docs/images/directions_dirbins.png` |
+| `directions_vspecpol.png` | the same folder | `artistools plotspectra -t 5 <model folder> --plotvspecpol 0 1 2 -o docs/images/directions_vspecpol.png` |
+
 `grids.svg` and `arrival_times.svg` are drawings. Change their SVG text in an editor.
 
 ## A new compile-time option

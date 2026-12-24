@@ -294,4 +294,4 @@ By then, T_e of cell 0 is stable.
 - **The checks.** Examine each warning of `artistools check`. Make sure that T_e of each cell is between the limits
   and is stable at the times of the spectra that you use.
 
-Next: [Make your own model](ownmodel.md).
+Next: [Example: the directions of a 3D model](directions.md).

@@ -206,10 +206,12 @@ These pages follow the Quickstart, in this order:
 
 1. [Example: a nebular spectrum](example.md): a complete {term}`NLTE` run of a small model, with the checks and a
    spectrum.
-2. [Make your own model](ownmodel.md): the model files of a new model, and a first run of it.
-3. [Plan a simulation](planning.md): the values that set the cost, the memory, and the noise of a run.
-4. [Runs on a cluster](clusters.md): the version for a production run, and the Slurm job scripts.
-5. [Analyse the results](analysis.md): the artistools command for each task.
+2. [Example: the directions of a 3D model](directions.md): the direction bins, the virtual packets, and the
+   polarisation of a small 3D model.
+3. [Make your own model](ownmodel.md): the model files of a new model, and a first run of it.
+4. [Plan a simulation](planning.md): the values that set the cost, the memory, and the noise of a run.
+5. [Runs on a cluster](clusters.md): the version for a production run, and the Slurm job scripts.
+6. [Analyse the results](analysis.md): the artistools command for each task.
 
 [Option presets](presets.md), [Compile-time options](options.md), and [Input files](inputfiles.md) give the options
 and the formats.

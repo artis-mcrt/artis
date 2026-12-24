@@ -82,10 +82,45 @@ so the code calibrates the recombination rate of each ion at `RECOMBCALIBRATION_
 Column 5 of its `compositiondata.txt` is -1, so a run reads every level of each ion. Put a level count there for a
 quicker run. A build without libzstd reads no compressed input file, so decompress each `.zst` file of the archive.
 
-The maintainers will publish the databases of the other model types. Until then, make a database with
+### A database from artisatomic
+
+The repository has no production database for the other model types, e.g. for a kilonova. Make one with
 [artisatomic](https://github.com/artis-mcrt/artisatomic), which converts atomic data of several published sources into
 the ARTIS format. An archive that artisatomic made holds an `atomic_data_logs` folder with the log of that conversion
 for each ion.
+
+This example makes the files for neodymium from the Japan-Lithuania opacity database for kilonovae of Tanaka, Kato,
+Gaigalas & Kawaguchi (2020), MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576. That database holds the ion stages I
+to IV of most elements from iron (Z = 26) to thorium (Z = 90). artisatomic needs Python 3.13 or later:
+
+```sh
+git clone https://github.com/artis-mcrt/artisatomic.git
+cd artisatomic
+python3 -m pip install -e .
+(cd atomic-data-tanaka-jplt && . ./setup_jplt_data.sh)
+(cd atomic-data-hillier && . ./setup_cmfgen_data.sh)
+printf '%s\n' '[[60, [[1, "tanakajplt"], [2, "tanakajplt"], [3, "tanakajplt"], [4, "tanakajplt"], [5, "gsnist"]]]]' > nd.json
+makeartisatomicfiles -ionhandlersfile nd.json --output-folder artis_files_nd
+```
+
+The commands do these tasks:
+
+- The two setup scripts download the data sets. The download of the first script has 1.4 GiB, and the download of
+  the second script has 363 MiB.
+- `nd.json` selects the ions and the reader of each ion. The entry of an element holds its atomic number and one pair
+  for each ion stage. Nd I to Nd IV come from the database. Nd V is the top ion, and the `gsnist` reader gives only its
+  ground level.
+- The database has no photoionisation cross-sections. artisatomic then writes hydrogenic cross-sections, and it reads
+  the hydrogen tables of the CMFGEN data set for them. The second setup script gets that data set.
+
+The folder `artis_files_nd` then holds `adata.txt`, `transitiondata.txt`, `phixsdata_v2.txt`, and
+`compositiondata.txt`. Copy these four files into the model folder. `artisatomiclog.txt` in the same folder gives the
+source and the warnings of each ion, so read it before you use the files. To add an element, add its entry to the
+list of `nd.json`. The [documentation of artisatomic](https://artisatomic.readthedocs.io) describes the other data
+sources and the rules of the ion selection.
+
+Run the [input check](running.md#check-the-input-before-a-job) after you copy the files. It reads the atomic data, and
+it lists the elements of the model that have no ion in `compositiondata.txt`.
 
 ## The model of the ejecta
 

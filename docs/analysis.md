@@ -52,7 +52,8 @@ The row `arrival times` of `artistools check` gives that range. `plotnltepops` n
 
 ## Direction-resolved results
 
-A 2D or a 3D input model gives an r-packet spectrum and a light curve for each direction bin.
+A 2D or a 3D input model gives an r-packet spectrum and a light curve for each {term}`direction bin`.
+[Example: the directions of a 3D model](directions.md) shows each step for a small model.
 A 1D input model gives only the angle average of the r-packets, even on a 3D propagation grid.
 The gamma-ray files always give the angle average. The [virtual packets](outputfiles.md#the-virtual-packet-files)
 use the directions in `vpkt.txt`.

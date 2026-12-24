@@ -16,6 +16,7 @@ The full documentation is at [artis-mcrt.readthedocs.io](https://artis-mcrt.read
 - Tutorials:
   - [Quickstart](https://artis-mcrt.readthedocs.io/en/latest/quickstart.html)
   - [Example: a nebular spectrum](https://artis-mcrt.readthedocs.io/en/latest/example.html)
+  - [Example: the directions of a 3D model](https://artis-mcrt.readthedocs.io/en/latest/directions.html)
   - [Make your own model](https://artis-mcrt.readthedocs.io/en/latest/ownmodel.html)
 - Guides:
   - [Installation](https://artis-mcrt.readthedocs.io/en/latest/installation.html)
