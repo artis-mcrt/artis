@@ -348,6 +348,8 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
   double fracdiff_nne_prev = 0.;
   double fracdiff_nnion_prev = 0.;
   double fracdiff_levelpop_prev = 0.;
+  // the T_e that the finder gave in the previous pass. A negative value is no sample.
+  double T_e_of_finder_prev = -1.;
   // the map changed, e.g. a significant ion entered or left a solved range: the history is useless,
   // and the next pass must reach the element solves
   bool map_changed = false;
@@ -445,6 +447,9 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
     }
 
     const double fracdiff_T_e = fabs((grid::Te_allcells[nonemptymgi] / prev_T_e) - 1);
+    const double fracdiff_T_e_of_finder =
+        (T_e_of_finder_prev > 0.) ? fabs((grid::Te_allcells[nonemptymgi] / T_e_of_finder_prev) - 1) : fracdiff_T_e;
+    T_e_of_finder_prev = grid::Te_allcells[nonemptymgi];
     bool test_convergence_after_element_solves = !NLTE_TE_NNE_USE_ANDERSON_ACCEL;
 
     if constexpr (NLTE_TE_NNE_USE_ANDERSON_ACCEL) {
@@ -467,11 +472,14 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
       }
       const auto log_state_solved = get_log_te_nne_ionpops(nonemptymgi, significant_ions);
       if (nlte_iter > 0) {
-        // the grid held the injected state before this pass, so the changes are the residuals at that state
-        const std::array<double, 3> change{fracdiff_T_e, fracdiff_nne_prev, fracdiff_levelpop_prev};
+        // The grid held the injected state before this pass, so the changes are the residuals at that state. The T_e
+        // residual holds the step of the accelerator, which does not contract. The estimate therefore uses the
+        // change of the T_e of the finder between two passes.
+        const std::array<double, 3> change{fracdiff_T_e_of_finder, fracdiff_nne_prev, fracdiff_levelpop_prev};
         const double error_estimate = get_remaining_error_estimate(change, change_prev);
         if (change_is_contraction_sample) {
-          change_prev = change;
+          // the first pass starts from the state of the previous timestep, so its nne and level changes are no sample
+          change_prev = (nlte_iter > 1) ? change : std::array<double, 3>{change[0], -1., -1.};
         }
         printlnlog("NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: estimated error {:g}", mgi, nts,
                    nlte_iter, error_estimate);
@@ -482,8 +490,8 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
         // error useless, but the measured changes stay valid, so the cell converges on them alone. Without
         // this, a cell where the set of solved ions oscillates but the populations stay constant always reaches
         // NLTE_TE_NNE_MAXITER.
-        const bool changes_converged =
-            std::ranges::max(change) <= NLTE_TE_NNE_RELTOL && fracdiff_nnion_prev <= NLTE_TE_NNE_RELTOL;
+        const bool changes_converged = std::ranges::max(change) <= NLTE_TE_NNE_RELTOL &&
+                                       fracdiff_T_e <= NLTE_TE_NNE_RELTOL && fracdiff_nnion_prev <= NLTE_TE_NNE_RELTOL;
         // The charge transfer rates of an element read the solved ion range of a partner element from
         // the last solve of that partner (see sum_reaction_list() in chargetransfer.cc). The elements
         // solve in order, so a pass that changed the range of a later element gave the earlier elements
@@ -517,9 +525,11 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
             !element_left_lte_fallback_in_previous_pass && changes_converged &&
             (range_changed_in_two_passes || error_estimate <= NLTE_TE_NNE_RELTOL)) {
           printlnlog(
-              "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: converged with an estimated error "
-              "{:g} <= {:g} (T_e change {:g}, nne change {:g}, map changed {})",
-              mgi, nts, nlte_iter, error_estimate, NLTE_TE_NNE_RELTOL, change[0], change[1], map_changed ? 1 : 0);
+              "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: converged with tolerance {:g} "
+              "(estimated error {:g}, T_e change {:g}, nne change {:g}, level population change {:g}, solved ion "
+              "range changed in two passes {})",
+              mgi, nts, nlte_iter, NLTE_TE_NNE_RELTOL, error_estimate, fracdiff_T_e, change[1], change[2],
+              range_changed_in_two_passes ? 1 : 0);
           break;
         }
         if (nlte_iter == last_nlte_iter || map_changed) {
@@ -684,17 +694,22 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
       // population changes only the equations, and the ion population test measures every change that
       // it makes.
       const std::array<double, 3> change{fracdiff_T_e, fracdiff_nne, fracdiff_levelpop};
-      const double error_estimate = get_remaining_error_estimate(change, change_prev);
-      printlnlog("NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: estimated error {:g}", mgi, nts,
-                 nlte_iter, error_estimate);
-      if (!NLTE_TE_NNE_USE_ANDERSON_ACCEL && nlte_iter > 0) {
+      bool changes_converged = std::ranges::max(change) <= NLTE_TE_NNE_RELTOL && fracdiff_nnion <= NLTE_TE_NNE_RELTOL;
+      // with the acceleration, the test before the element solves holds the estimate of the remaining error
+      if constexpr (!NLTE_TE_NNE_USE_ANDERSON_ACCEL) {
+        if (!change_is_contraction_sample) {
+          change_prev = {-1., -1., -1.};
+        }
+        const double error_estimate = get_remaining_error_estimate(change, change_prev);
+        printlnlog("NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: estimated error {:g}", mgi, nts,
+                   nlte_iter, error_estimate);
         // the first pass starts from the state of the previous timestep, so its change is no sample
-        change_prev = change;
+        if (nlte_iter > 0 && change_is_contraction_sample) {
+          change_prev = change;
+        }
+        // a solved ion range that oscillates makes the estimate useless, but the measured changes stay valid
+        changes_converged = changes_converged && (range_changed_in_two_passes || error_estimate <= NLTE_TE_NNE_RELTOL);
       }
-      // a solved ion range that oscillates makes the estimate useless, but the measured changes stay valid
-      const bool changes_converged = std::ranges::max(change) <= NLTE_TE_NNE_RELTOL &&
-                                     fracdiff_nnion <= NLTE_TE_NNE_RELTOL &&
-                                     (range_changed_in_two_passes || error_estimate <= NLTE_TE_NNE_RELTOL);
       if (changes_converged && !excitation_list_has_stale_lte_fallback_state) {
         // The charge transfer rates of an element read the solved ion range of a partner element
         // from the last solve of that partner (see sum_reaction_list() in chargetransfer.cc). The
@@ -716,9 +731,10 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
           }
         } else {
           printlnlog(
-              "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: nne converged to tolerance {:g} <= "
-              "{:g} and T_e to tolerance {:g} <= {:g}",
-              mgi, nts, nlte_iter, fracdiff_nne, NLTE_TE_NNE_RELTOL, fracdiff_T_e, NLTE_TE_NNE_RELTOL);
+              "NLTE (Spencer-Fano/Te/pops) solver mgi {} timestep {} iteration {}: converged with tolerance {:g} (T_e "
+              "change {:g}, nne change {:g}, level population change {:g}, solved ion range changed in two passes {})",
+              mgi, nts, nlte_iter, NLTE_TE_NNE_RELTOL, fracdiff_T_e, fracdiff_nne, fracdiff_levelpop,
+              range_changed_in_two_passes ? 1 : 0);
           break;
         }
       }

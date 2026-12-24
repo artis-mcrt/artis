@@ -847,8 +847,8 @@ void absorb_or_escape_gamma(Packet& pkt, const double f_gamma) {
   }
 }
 
-// Barnes treatment: packet is either getting absorbed immediately and locally
-// creating a k-packet or it escapes. The absorption probability matches the
+// Barnes treatment: the packet deposits its energy immediately and locally,
+// or it escapes. The absorption probability matches the
 // Barnes thermalization efficiency of Barnes J., Kasen D., Wu M.-R., Martinez-Pinedo G., 2016, ApJ, 829, 110,
 // doi:10.3847/0004-637X/829/2/110
 void barnes_thermalisation(Packet& pkt) {

@@ -19,6 +19,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -918,9 +919,21 @@ void set_element_pops_lte(const int nonemptymgi, const int element) {
          NLTE_SIGNIFICANT_ION_FRACTION * std::ranges::fold_left(popvec, 0., add_abs);
 }
 
+[[nodiscard]] auto get_inversion_outcome_text(const double inversion_factor, const bool solve_failed)
+    -> std::string_view {
+  if (solve_failed) {
+    return "large pop inversion so matrix solve failed";
+  }
+  if (inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL) {
+    return "large pop inversion in an ion without a significant population so continue with NLTE solution";
+  }
+  return "relatively small pop inversion so continue with NLTE solution";
+}
+
 [[nodiscard]] auto solution_pops_are_valid(const int nonemptymgi, const int element, std::span<double> popvec,
                                            const std::span<const double> superlevel_partfuncs, const int first_ion_used,
                                            const int nions_used) -> bool {
+  int ion_of_last_kept_large_inversion = -1;
   const size_t nlte_dimension = popvec.size();
   for (auto index = 0ZU; index < nlte_dimension; index++) {
     const auto [ion, level] = get_ion_level_of_nlte_vector_index(index, element, first_ion_used, nions_used);
@@ -1013,15 +1026,23 @@ void set_element_pops_lte(const int nonemptymgi, const int element) {
           if (inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING) {
             const bool solve_failed = (inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL) &&
                                       ion_pop_is_significant(popvec, element, ion, first_ion_used);
-            printlnlog(
-                "  [warning] cell {} ts {}: pop inversion greater than factor {:g}: (g_pop {:g})/(e_pop {:g}) = {:g} "
-                "is less than (g_sw {:g})/(e_sw {:g}) = {:g} for index {} Z={} ionstage {} level {} (factor {:g} "
-                "inversion) - {}",
-                nltelog.modelgridindex, nltelog.timestep, STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING,
-                ground_pop, population, ground_pop / population, statweight_ground, statweight,
-                statweight_ground / statweight, index, get_atomicnumber(element), ionstage, level, inversion_factor,
-                solve_failed ? "large pop inversion so matrix solve failed"
-                             : "relatively small pop inversion so continue with NLTE solution");
+            // one line for each ion reports the large inversions that the solver keeps
+            const bool large_inversion_kept =
+                !solve_failed && inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL;
+            if (!large_inversion_kept || ion != ion_of_last_kept_large_inversion) {
+              printlnlog(
+                  "  [warning] cell {} ts {}: pop inversion greater than factor {:g}: (g_pop {:g})/(e_pop {:g}) = {:g} "
+                  "is less than (g_sw {:g})/(e_sw {:g}) = {:g} for index {} Z={} ionstage {} level {} (factor {:g} "
+                  "inversion) - {}",
+                  nltelog.modelgridindex, nltelog.timestep,
+                  STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING, ground_pop, population,
+                  ground_pop / population, statweight_ground, statweight, statweight_ground / statweight, index,
+                  get_atomicnumber(element), ionstage, level, inversion_factor,
+                  get_inversion_outcome_text(inversion_factor, solve_failed));
+            }
+            if (large_inversion_kept) {
+              ion_of_last_kept_large_inversion = ion;
+            }
             if (solve_failed) {
               return false;
             }
@@ -1037,15 +1058,23 @@ void set_element_pops_lte(const int nonemptymgi, const int element) {
             assert_testmodeonly(ion_has_superlevel(element, ion));
             const bool solve_failed = (inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL) &&
                                       ion_pop_is_significant(popvec, element, ion, first_ion_used);
-            printlnlog(
-                "  [warning] cell {} ts {}: superlevel pop inversion greater than factor {:g}: (g_pop "
-                "{:g})/(SL_first_level_pop {:g}) = {:g} is less than (g_sw {:g})/(SL_first_level_sw {:g}) = {:g} for "
-                "index {} Z={} ionstage {} level {} (factor {:g} inversion) - {}",
-                nltelog.modelgridindex, nltelog.timestep, STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING,
-                ground_pop, sublevel_pop, ground_pop / sublevel_pop, statweight_ground, statweight,
-                statweight_ground / statweight, index, get_atomicnumber(element), ionstage, level, inversion_factor,
-                solve_failed ? "large pop inversion so matrix solve failed"
-                             : "relatively small pop inversion so continue with NLTE solution");
+            // one line for each ion reports the large inversions that the solver keeps
+            const bool large_inversion_kept =
+                !solve_failed && inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL;
+            if (!large_inversion_kept || ion != ion_of_last_kept_large_inversion) {
+              printlnlog(
+                  "  [warning] cell {} ts {}: superlevel pop inversion greater than factor {:g}: (g_pop "
+                  "{:g})/(SL_first_level_pop {:g}) = {:g} is less than (g_sw {:g})/(SL_first_level_sw {:g}) = {:g} for "
+                  "index {} Z={} ionstage {} level {} (factor {:g} inversion) - {}",
+                  nltelog.modelgridindex, nltelog.timestep,
+                  STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING, ground_pop, sublevel_pop,
+                  ground_pop / sublevel_pop, statweight_ground, statweight, statweight_ground / statweight, index,
+                  get_atomicnumber(element), ionstage, level, inversion_factor,
+                  get_inversion_outcome_text(inversion_factor, solve_failed));
+            }
+            if (large_inversion_kept) {
+              ion_of_last_kept_large_inversion = ion;
+            }
             if (solve_failed) {
               return false;
             }
@@ -1592,8 +1621,8 @@ auto nltepop_solve_matrix_with_ion_reduction(const int element, const int nonemp
   for (int ion = 0; ion < get_nions(element); ion++) {
     const bool ion_is_solved = (ion >= first_ion_used && ion < first_ion_used + nions_used);
     const int nlevels_excited_nlte = get_nlevels_excited_nlte(element, ion);
-    const int index_last = nlevels_excited_nlte + (ion_has_superlevel(element, ion) ? 1 : 0);
-    for (int level = 0; level <= index_last; level++) {
+    const int last_nlte_level = nlevels_excited_nlte + (ion_has_superlevel(element, ion) ? 1 : 0);
+    for (int level = 0; level <= last_nlte_level; level++) {
       double pop_before = 0.;
       if (level == 0) {
         pop_before = get_groundlevelpop(nonemptymgi, element, ion);
@@ -1866,8 +1895,9 @@ auto solve_nlte_pops_element(const int element, const int nonemptymgi, const int
         "Not solving for NLTE populations in cell {} at timestep {} NLTE iteration {} for element Z={} due to low "
         "temperature Te=MINTEMP={:g} [K]",
         modelgridindex, timestep, nlte_iter, atomic_number, cell_Te);
+    const bool element_had_nlte_solution = elem_has_nlte_solution(nonemptymgi, element);
     set_element_pops_lte(nonemptymgi, element);
-    return 0.;
+    return element_had_nlte_solution ? 1. : 0.;
   }
 
   const auto sys_time_start_nltesolver = std::chrono::steady_clock::now();
@@ -1931,6 +1961,7 @@ auto solve_nlte_pops_element(const int element, const int nonemptymgi, const int
       nltepop_solve_matrix_with_ion_reduction(element, nonemptymgi, t_mid, nnelement, s_renorm_allions,
                                               superlevel_partfuncs, rate_matrices, popvec, dt_time_dependent);
 
+  const bool element_had_nlte_solution = elem_has_nlte_solution(nonemptymgi, element);
   double levelpop_fracdiff = 0.;
   if (!matrix_solve_success) {
     printlnlog(
@@ -1944,6 +1975,10 @@ auto solve_nlte_pops_element(const int element, const int nonemptymgi, const int
                                                   first_ion_used, nions_used);
     nltepop_apply_solution(element, nonemptymgi, timestep, nlte_iter, nnelement, superlevel_partfuncs, popvec,
                            rate_matrices, first_ion_used, nions_used);
+  }
+  // a change between the NLTE solution and the LTE fallback replaces every level population of the element
+  if (!elem_has_nlte_solution(nonemptymgi, element)) {
+    levelpop_fracdiff = element_had_nlte_solution ? 1. : 0.;
   }
 
   if (const auto duration_nltesolver =

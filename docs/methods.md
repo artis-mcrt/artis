@@ -198,8 +198,8 @@ $\sum_i n_i = n_\mathrm{element}$ replaces the first equation of the set. The GT
 Each ion has a ground level and a number of excited levels in full NLTE. An ion with more levels above
 them also has one {term}`superlevel` for those levels. An autoionising level is not in the superlevel, and it keeps its own
 row in the matrix. The cell repeats the solutions of the populations, of T_e, and of the
-non-thermal electrons until the changes of T_e, of the electron density, and of the significant level populations are
-at or below a tolerance. A significant level holds at least 1 % of its element. An estimate of the error that remains
+non-thermal electrons. It stops when the changes of T_e, of the electron density, and of the significant level
+populations are at or below a tolerance. A significant level holds at least 1 % of its element. An estimate of the error that remains
 must also be at or below the tolerance (see [NLTE_TE_NNE_RELTOL](options.md#nlte_te_nne_reltol)). With
 [NLTE_TE_NNE_USE_ANDERSON_ACCEL](options.md#nlte_te_nne_use_anderson_accel) or
 [ENABLE_CHARGE_TRANSFER_REACTIONS](options.md#enable_charge_transfer_reactions), the iteration also tests the change of
@@ -293,16 +293,22 @@ $$
 One grid update can include several iterations of the temperature and population calculation. In each iteration,
 the temperature solver limits its result to between half and twice the value of T_e at the start of that iteration.
 
-The heating rates $H$ are the bound-free heating, the free-free heating, the collisional de-excitation, and the
-non-thermal heating. The non-thermal heating is:
+The heating rates $H$ are the bound-free heating, the free-free heating, the collisional heating, and the
+non-thermal heating. The collisional heating holds the collisional de-excitation and the collisional (three-body)
+recombination. The non-thermal heating is:
 
 $$
 H_\mathrm{dep} = f_\mathrm{heat} \, D_\mathrm{lepton} + D_\mathrm{alpha} + D_\mathrm{fission}
 $$
 
-$D$ is a deposition rate density of the Monte Carlo estimators of the previous timestep. With
-[DEPOSITION_RATE_USE_CURRENT_DENSITY](options.md#deposition_rate_use_current_density), the code scales it to the density
-of the current timestep. $f_\mathrm{heat}$ is the heating fraction of the non-thermal solution. It
+$D$ is a deposition rate density. The gamma-ray part comes from the Monte Carlo estimators of the previous timestep.
+The fission part is always the analytic emission rate of the current timestep. With `INSTANTFULLDEPOSITION` of
+[PARTICLE_THERMALISATION_SCHEME](options.md#particle_thermalisation_scheme), the positron, electron, and alpha parts
+are also analytic. With the other schemes, they come from the estimators. With
+[DEPOSITION_RATE_USE_CURRENT_DENSITY](options.md#deposition_rate_use_current_density), the code scales the estimators
+to the density of the current timestep.
+
+$f_\mathrm{heat}$ is the heating fraction of the non-thermal solution. It
 includes the excitation energy of the transitions outside the stored list
 ([MAX_NT_EXCITATIONS_STORED](options.md#max_nt_excitations_stored)), which the packets convert to k-packets. With
 [COLLISIONAL_HEATING_FROM_LEVELPOPS](options.md#collisional_heating_from_levelpops), the stored list holds no
@@ -314,7 +320,8 @@ bound-free heating (see [the radiation field model](#the-radiation-field-model))
 from a Monte Carlo estimator, which also holds the collisional recombination heating.
 
 With [COLLISIONAL_HEATING_FROM_LEVELPOPS](options.md#collisional_heating_from_levelpops), the code calculates the
-heating by the collisional (three-body) recombination to each level from the population of the upper ion. It also
+heating by the collisional (three-body) recombination to each level. This heating uses the population of each
+target level of the upper ion. The code also
 calculates collisional heating for each line. A line with upper population $n_u$ usually gives $n_u C_{ul}\Delta E$ of heating
 per unit volume and time. $C_{ul}$ and $C_{lu}$ are the collisional rates per atom. $\Delta E$ is the energy of the
 transition. For Boltzmann populations at $T_e$, this heating exactly cancels the collisional excitation cooling

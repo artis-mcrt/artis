@@ -474,7 +474,7 @@ Use the radiation temperature T_J instead of T_e in the Boltzmann factor of the 
 
 `bool FORCE_SAHA_ION_BALANCE(int element_z)`
 
-Force the Saha ionisation balance of an element. The NLTE solver replaces the ground level row of each ion above the lowest solved ion with the Saha constraint, and the elements without NLTE levels use the Saha phi function. The rate equations of the element then hold only the transitions inside each ion, so they have no ionisation, recombination, or charge transfer. The element also gets no time-dependent ionisation term, and always the LU solver.
+Force the Saha ionisation balance of an element. The NLTE solver replaces the ground level row of each ion above the lowest solved ion with the Saha constraint, and the elements without NLTE levels use the Saha phi function. The rate equations of the element then hold only the transitions inside each ion, so they have no ionisation, recombination, or charge transfer. The element also gets no time-dependent ionisation term, and always the LU solver. Each NLTE level of the element then needs a bound-bound transition (see [NLEVELS_ADD_MISSING_COLLISIONAL_TRANSITIONS](#nlevels_add_missing_collisional_transitions)). A level without one makes the matrix singular.
 
 **Preset values:**
 
@@ -540,7 +540,9 @@ The convergence test comes before the injection, so a converged cell keeps the o
 
 The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e, nne, and the level populations that hold at least 1 % of their element. The loop stops when the change of each value between two passes and an estimate of the remaining error are at or below the tolerance.
 
-The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.99]. A value without two samples uses rho = 0.99. The first pass of a timestep gives no sample. The largest estimate of the three values counts. The loop skips the estimate if the solved ion range of a significant ion changes in two consecutive passes. With the charge transfer reactions or the acceleration, the same value is the tolerance of the ion population test. With the acceleration, it is also the limit for the difference of nne per ion between two non-thermal solutions (see [NLTE_TE_NNE_USE_ANDERSON_ACCEL](#nlte_te_nne_use_anderson_accel)).
+The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.99]. A value without two samples uses rho = 0.99. The first pass of a timestep gives no sample for nne and for the level populations. A pass with a new non-thermal solution gives no sample, unless the previous pass also had a new one. The largest estimate of the three values counts.
+
+With the acceleration, the T_e value of the estimate is the change of the T_e that the T_e solver finds between two passes. With the charge transfer reactions or the acceleration, the same tolerance is the tolerance of the ion population test. The loop then also skips the estimate if the solved ion range of a significant ion changes in two consecutive passes. With the acceleration, this value is also the limit for the difference of nne per ion between two non-thermal solutions (see [NLTE_TE_NNE_USE_ANDERSON_ACCEL](#nlte_te_nne_use_anderson_accel)).
 
 **Preset values:** classic `0.04`, kilonova_lte `0.01`, nltenebular `0.04`, nltephotospheric `0.04`
 
@@ -634,7 +636,9 @@ The reverse rates come from detailed balance. The rates enter the NLTE rate matr
 
 `bool DEPOSITION_RATE_USE_CURRENT_DENSITY`
 
-Scale the Monte Carlo deposition rate per volume to the density of the current timestep. The grid update of a timestep takes the deposition estimators of the previous timestep, and their volume is the volume at the middle of that timestep. With this option, the rate gets the factor (t_previous / t_current)^3 of the two middle times, so the energy per atom stays the same. With false (classic ARTIS), the energy per atom is too high by the inverse factor. The thermal balance, the Spencer-Fano solution, and the non-thermal ionisation rates use this rate. The option does not change the analytic deposition rates of INSTANTFULLDEPOSITION.
+Scale the Monte Carlo deposition rate per volume to the density of the current timestep. The grid update of a timestep takes the deposition estimators of the previous timestep, and their volume is the volume at the middle of that timestep. With this option, the rate gets the factor (t_previous / t_current)^3 of the two middle times, so the energy per atom stays the same. With false (classic ARTIS), the energy per atom is too high by the inverse factor.
+
+The thermal balance, the non-thermal ionisation rates, and the non-thermal excitation rates use this rate. The Spencer-Fano solution does not depend on it, because the solution is for one unit of deposited energy. The option does not change an analytic deposition rate. These are the fission rate and the particle rates of INSTANTFULLDEPOSITION.
 
 **Preset values:** classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `true`
 
@@ -825,9 +829,9 @@ How the code deposits the energy of the non-thermal leptons. NT_OFF: no non-ther
 
 - the timestep num_lte_timesteps has NLTE populations with the ionisation rates of the work function approximation;
 
-- the timestep num_lte_timesteps + 1 and each later timestep have the Spencer-Fano solution.
+- the timestep num_lte_timesteps + 1 and each later timestep have the Spencer-Fano solution, except in a thick cell.
 
-For example, with num_lte_timesteps = 2, timestep 2 has the approximation and timestep 3 has the first solution. Until the first Spencer-Fano solution, a cell has no non-thermal excitation and only single ionisations. Its lepton packets give 97 percent of their energy to heat and 3 percent to ionisation. A cell with no lepton deposition also has these values.
+For example, with num_lte_timesteps = 2, timestep 2 has the approximation and timestep 3 has the first solution. Until the first Spencer-Fano solution, a cell has no non-thermal excitation and only single ionisations. Its lepton packets give 97 percent of their energy to heat and 3 percent to ionisation. A cell with no lepton deposition also has these values, and so does a cell after an LTE or thick timestep until its next solution.
 
 **Preset values:** classic `NonThermalScheme::NT_OFF`, kilonova_lte `NonThermalScheme::NT_OFF`, nltenebular `NonThermalScheme::NT_SPENCERFANO`, nltephotospheric `NonThermalScheme::NT_SPENCERFANO`
 
@@ -1045,7 +1049,7 @@ The grey opacity of a thick cell:
 
 - TANAKA2020_ELECTRONFRAC: a fit to the electron fraction Y_e (Tanaka, Kato, Gaigalas & Kawaguchi 2020, MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576);
 
-- JUST2022_TEMP_LANTHANIDEFRAC: a fit to the temperature and the lanthanide fraction (Just, Kullmann, Goriely, Bauswein, Janka & Collins 2022, MNRAS, 510, 2820-2840, doi:10.1093/mnras/stab3327). The code recomputes this opacity at each timestep. The fraction is the sum of the mass fractions of the lanthanides and the actinides, also of the elements with no ions in compositiondata.txt.
+- JUST2022_TEMP_LANTHANIDEFRAC: a fit to the temperature and the lanthanide fraction (Just, Kullmann, Goriely, Bauswein, Janka & Collins 2022, MNRAS, 510, 2820-2840, doi:10.1093/mnras/stab3327). The code recomputes this opacity at each timestep. The fraction is the sum of the mass fractions of the lanthanides and the actinides that have a row in compositiondata.txt. A row with zero ions is sufficient.
 
 **Preset values:** classic `RpktGreyType::FEGROUP_APPROX`, kilonova_lte `RpktGreyType::TANAKA2020_ELECTRONFRAC`, nltenebular `RpktGreyType::FEGROUP_APPROX`, nltephotospheric `RpktGreyType::FEGROUP_APPROX`
 

@@ -2180,7 +2180,7 @@ auto sfmatrix_solve(const std::span<const double> sfmatrixuppertri) -> std::arra
 }  // anonymous namespace
 
 // Set the cell to the Axelrod fractions and to no effective ion potentials. These values apply until the
-// first Spencer-Fano solution of the cell.
+// next Spencer-Fano solution of the cell.
 void set_axelrod_solution(const ptrdiff_t nonemptymgi) {
   nt_solution[nonemptymgi].frac_heating = 0.97;
   nt_solution[nonemptymgi].frac_ionisation = 0.03;
@@ -2769,9 +2769,9 @@ void reset_stats() { nt_energy_deposited = 0.; }
 void print_stats(const double modelvolume, const double deltat) {
   const double deposition_rate_density_montecarlo = nt_energy_deposited / EV / modelvolume / deltat;
 
-  // nt_energy_deposited includes the gamma, lepton, alpha, and fission deposition. modelvolume includes the
-  // empty cells.
-  printlnlog("mean non-thermal deposition rate density over the model volume = {:g} [eV/s/cm^3]",
+  // nt_energy_deposited includes the gamma, lepton, alpha, and fission deposition. modelvolume holds only the
+  // non-empty cells.
+  printlnlog("mean non-thermal deposition rate density over the volume of the non-empty cells = {:g} [eV/s/cm^3]",
              deposition_rate_density_montecarlo);
 }
 

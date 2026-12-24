@@ -350,7 +350,7 @@ void allocate_nonemptymodelcells() {
 
 // Return the midpoint of a cell of the Cartesian grid at tmin. In a mirrored model, a cell with z < 0 uses the z values
 // of its mirror cell. Rounding then cannot give the two cells different model cells.
-[[nodiscard]] auto get_cartesiancell_midpoint_tmin(const int cellindex) -> Vec3d {
+[[nodiscard]] auto get_cartesian_cell_midpoint_tmin(const int cellindex) -> Vec3d {
   const int index_z = get_cellcoordindex(cellindex, 2);
   const int index_z_upper = model_mirror_z ? std::max(index_z, ncoordgrid[2] - 1 - index_z) : index_z;
   const int cellindex_upper_z = cellindex + ((index_z_upper - index_z) * ncoordgrid[0] * ncoordgrid[1]);
@@ -381,7 +381,7 @@ void map_1dmodelto3dgrid() {
 // Map 2D cylindrical model onto 3D Cartesian propagation grid
 void map_2dmodelto3dgrid() {
   for (int cellindex = 0; cellindex < ngrid; cellindex++) {
-    const auto pos_mid = get_cartesiancell_midpoint_tmin(cellindex);
+    const auto pos_mid = get_cartesian_cell_midpoint_tmin(cellindex);
 
     const double rcylindrical = std::sqrt(pow2(pos_mid[0]) + pow2(pos_mid[1]));
 
@@ -410,7 +410,7 @@ void map_2dmodelto3dgrid() {
 // model cell that holds its midpoint.
 void map_sphericalmodelto3dgrid() {
   for (int cellindex = 0; cellindex < ngrid; cellindex++) {
-    const auto pos_mid = get_cartesiancell_midpoint_tmin(cellindex);
+    const auto pos_mid = get_cartesian_cell_midpoint_tmin(cellindex);
     const int mgi = get_spherical_model_mgi_from_pos_tmin(pos_mid);
     // the corner cells outside the outermost shell are empty, and so is a cell of a model cell with zero density
     set_propcell_modelgridindex(cellindex, (mgi >= 0 && modelgrid_input[mgi].rhoinit > 0) ? mgi : -1);
@@ -1059,7 +1059,7 @@ void do_MPI_Bcast_nlte_solution_ranges(const ptrdiff_t nstart_nonempty, const pt
       double X_lan = 0.;
       for (int element = 0; element < get_nelements(); element++) {
         const int z = get_atomicnumber(element);
-        // X_lan of the paper holds the lanthanides and the actinides
+        // the lanthanide fraction of Just et al. (2022) holds the lanthanides and the actinides
         if ((z >= 57 && z <= 71) || (z >= 89 && z <= 103)) {
           X_lan += get_elem_massfrac(nonemptymgi, element);
         }
