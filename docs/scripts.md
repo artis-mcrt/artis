@@ -44,7 +44,8 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
 - `make_options_docs.py`: write the [Compile-time options](options.md) page from `artisoptions_doc.md` and the
   {term}`presets <preset>`. The script also writes the comparison table of [Option presets](presets.md).
 - `check_docs.py`: compare the make options, the quoted log messages, and the `input.txt` table of `docs/` with the
-  source.
+  source. With `--quickstart-testrun`, it also compares the values that the [Quickstart](quickstart.md) quotes with a
+  run of the `kilonova_1d` test.
 - `wrap_docs.py`: wrap the long lines of the pages of `docs/` at 120 characters.
 - `text_only_change.py`: tell CI if a branch changes only text files. CI then runs no simulation (see
   [Testing](testing.md)).

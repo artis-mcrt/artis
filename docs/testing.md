@@ -130,6 +130,11 @@ light curves, and the spectra of most tests. A change of the format of these fil
 CI installs the artistools requirement of `tests/artistools_requirement.txt`. A pull request can set it to a branch of
 artistools, but the merge queue accepts only a release.
 
+After the `kilonova_1d` test, CI runs `scripts/check_docs.py --quickstart-testrun`. This check compares the values
+that the [Quickstart](quickstart.md) and [Plan a simulation](planning.md) quote for that test with the output files of
+the run, e.g. the range of the arrival times and the time of the peak of the light curve. Correct the text of the page
+when this check fails after an intended change of the results.
+
 Once each week, a separate workflow builds the site with the `linkcheck` builder of Sphinx and tests every link.
 
 A change that must not alter the numerical results has to give identical checksums. For such a change, a mismatch is an
