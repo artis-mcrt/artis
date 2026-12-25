@@ -1591,7 +1591,7 @@ void test_phixs_table_lookup() {
   check(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge * 0.99) == 0.,
         "cross section is zero below the threshold");
 
-  // Fast math can move the table position at the threshold to either side of zero.
+  // With interpolation, fast maths can move the table position at the threshold to either side of zero.
   check(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge) == photoion_xs[0],
         "the cross section at the threshold equals the first table value");
   if constexpr (PHIXS_CLASSIC_NO_INTERPOLATION) {
