@@ -544,10 +544,10 @@ struct SampledDecayPath {
 // Sample a decay path of the cell in proportion to the decay energy that it releases in the simulation time. The result
 // has no value if the sample is the initial thermal energy of the cell (INITIAL_PACKETS_ON).
 [[nodiscard]] auto sample_decaypath(const int nonemptymgi,
-                                    const std::span<const double> max_energy_per_massoftopnuc_decaypath,
+                                    const std::span<const double> energy_per_massoftopnuc_decaypath_max_over_cells,
                                     rngstate_type& rngstate) -> std::optional<SampledDecayPath> {
-  assert_testmodeonly(std::ssize(max_energy_per_massoftopnuc_decaypath) == get_num_decaypaths());
-  const int num_decaypaths = static_cast<int>(std::ssize(max_energy_per_massoftopnuc_decaypath));
+  assert_testmodeonly(std::ssize(energy_per_massoftopnuc_decaypath_max_over_cells) == get_num_decaypaths());
+  const int num_decaypaths = static_cast<int>(std::ssize(energy_per_massoftopnuc_decaypath_max_over_cells));
   const auto mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
 
   // decay channels include all radioactive decay paths, and possibly also an initial cell energy channel
@@ -559,7 +559,7 @@ struct SampledDecayPath {
   // add the radioactive decay paths
   for (int decaypathindex = 0; decaypathindex < num_decaypaths; decaypathindex++) {
     energysum += grid::get_modelinitnucmassfrac(mgi, decaypath_topnucindex[decaypathindex]) *
-                 max_energy_per_massoftopnuc_decaypath[decaypathindex];
+                 energy_per_massoftopnuc_decaypath_max_over_cells[decaypathindex];
     cumulative_en_sum[decaypathindex] = energysum;
   }
 
@@ -585,7 +585,8 @@ struct SampledDecayPath {
       return std::nullopt;
     }
 
-    const double max_energy_per_massoftopnuc = max_energy_per_massoftopnuc_decaypath[decaychannelindex];
+    const double energy_per_massoftopnuc_max_over_cells =
+        energy_per_massoftopnuc_decaypath_max_over_cells[decaychannelindex];
     if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
       // A rejection with the energy of this cell gives the correct distribution, and it needs no Bateman sum for the
       // other decay paths.
@@ -594,7 +595,7 @@ struct SampledDecayPath {
       const double fdecayed_tmax = calc_decaypath_unitfactor(decaychannelindex, globals::tmax, lorentz_factor, false);
       const double energy_per_massoftopnuc =
           get_decaypath_energy_per_massoftopnuc(decaychannelindex, fdecayed_tmin, fdecayed_tmax);
-      if ((rng_uniform(rngstate) * max_energy_per_massoftopnuc) < energy_per_massoftopnuc) {
+      if ((rng_uniform(rngstate) * energy_per_massoftopnuc_max_over_cells) < energy_per_massoftopnuc) {
         return SampledDecayPath{
             .decaypathindex = decaychannelindex,
             .fdecayed_tmin = fdecayed_tmin,
@@ -609,7 +610,7 @@ struct SampledDecayPath {
           .decaypathindex = decaychannelindex,
           .fdecayed_tmin = decaypath_fdecayed_tmin[decaychannelindex],
           .fdecayed_tmax = decaypath_fdecayed_tmax[decaychannelindex],
-          .energy_per_massoftopnuc = max_energy_per_massoftopnuc,
+          .energy_per_massoftopnuc = energy_per_massoftopnuc_max_over_cells,
       };
     }
   }
@@ -660,7 +661,7 @@ auto sample_decaytime(const SampledDecayPath& sampled_decaypath, const double td
   return tdecay;
 }
 
-// Get the total decay power per mass [erg/s/g] for a given decaypath, as the comoving energy per proper time.
+// Get the total decay power per mass [erg/s/g] for a given decay path, as the comoving energy per proper time.
 // We only count the power from the last decay in the chain to avoid double counting of decay energy (all sub paths are
 // handled separately)
 [[nodiscard]] auto get_decaypath_power_per_ejectamass(const int decaypathindex, const int nonemptymgi,
@@ -1601,9 +1602,9 @@ void output_isotopic_densities(std::ostream& estimators_file, const int nonempty
 }
 
 void setup_radioactive_pellet(const double e_cmf_per_packet, const int nonemptymgi, Packet& pkt,
-                              const std::span<const double> max_energy_per_massoftopnuc_decaypath) {
+                              const std::span<const double> energy_per_massoftopnuc_decaypath_max_over_cells) {
   const auto sampled_decaypath =
-      sample_decaypath(nonemptymgi, max_energy_per_massoftopnuc_decaypath, get_rngstate(pkt));
+      sample_decaypath(nonemptymgi, energy_per_massoftopnuc_decaypath_max_over_cells, get_rngstate(pkt));
 
   // initial cell energy selected
   if (!sampled_decaypath.has_value()) {

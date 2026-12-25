@@ -180,11 +180,9 @@ void output_isotopic_densities(std::ostream& estimators_file, int nonemptymgi, i
                                std::span<const double> nuc_massfracs);
 // Construct an indivisible radioactive pellet by energy-weighted sampling a decay path or the optional initial-energy
 // channel, then sample its release time and record the emitting nuclide and decay type.
-// max_energy_per_massoftopnuc_decaypath holds the maximum over the cells of the energies of
-// calc_energy_per_massoftopnuc_decaypath().
 // Lucy (2005), A&A, 429, 19-30, doi:10.1051/0004-6361:20041656.
 void setup_radioactive_pellet(double e_cmf_per_packet, int nonemptymgi, Packet& pkt,
-                              std::span<const double> max_energy_per_massoftopnuc_decaypath);
+                              std::span<const double> energy_per_massoftopnuc_decaypath_max_over_cells);
 
 }  // namespace decay
 

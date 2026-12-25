@@ -217,7 +217,8 @@ The emission and absorption files stay separate for each bin.
 
 `deposition.out` has a header row that starts with `#` and names the columns. Then it has one row for each complete
 timestep. A column with `Lsun` in its name is a luminosity [L_sun], and a column with `erg/s/g` is a power for each
-gram of the model.
+gram of the model. Each power is the comoving energy for each second in the rest frame, also with
+[USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) true.
 
 | Column | Meaning |
 | --- | --- |
@@ -253,7 +254,7 @@ timestep 0 modelgridindex 1 titeration 0 TR 17366.9 Te 17366.9 W 1 TJ 17366.9 gr
 | `TR`, `W` | The radiation temperature [K] and the dilution factor of the radiation field model. |
 | `Te` | The electron temperature [K]. |
 | `TJ` | The temperature [K] of a blackbody with the mean intensity of the cell. |
-| `grey_depth` | The grey optical depth from the cell to the outer boundary. |
+| `grey_depth` | The grey optical depth from the cell to the outer boundary. With [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) true, it has the comoving density and is a factor $\gamma$ lower. |
 | `thick` | 0 for a cell with the detailed opacities, 1 for a cell with the grey opacity treatment, and 2 for a cell that is thick only for the virtual packets. |
 | `nne` | The number density of the free electrons [cm^-3]. |
 | `Ye` | The electron fraction. |
@@ -283,7 +284,8 @@ The number densities are those of the rest frame. With
 [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) true, they are comoving
 densities, also in the nlte files. The number of particles in a cell is then the comoving density times $\gamma$ times
 the volume in the rest frame. [The frame of the density and of the time](methods.md#the-frame-of-the-density-and-of-the-time)
-defines the Lorentz factor $\gamma$ of a cell. The rates in erg/s/cm^3 need no Lorentz factor.
+defines the Lorentz factor $\gamma$ of a cell. The rates in erg/s/cm^3 need no Lorentz factor. A rate coefficient in
+1/s is then a rate for each second of proper time.
 
 The first timestep of a resumed job has no thermal balance in the grid update, so its blocks have no `heating:` line
 and no `cooling:` line. The job folder of the earlier job holds these rates for that timestep.

@@ -712,9 +712,10 @@ matter. The composition of a cell changes only by the decays.
   optical depth of a line is then a factor $\gamma^2$ too large.
 - With [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length) false, which
   every preset has, the path-length {term}`estimators <estimator>` of the r-packets add $\varepsilon_\mathrm{cmf} \, ds$
-  for a path $ds$ in the rest frame (see [the radiation field model](#the-radiation-field-model)). The mean intensity is
-  then $\gamma (J + \beta H)$ and not $J$. $H$ is the radial Eddington flux in the comoving frame, and $\beta = v/c$.
-  The estimator of the gamma-ray deposition always has the comoving path length.
+  for a path $ds$ in the rest frame (see [the radiation field model](#the-radiation-field-model)). With the full
+  Doppler factor, the mean intensity is then $\gamma (J + \beta H)$ and not $J$. With the first-order Doppler factor,
+  it is $J + \beta H$ to first order in $\beta$. $H$ is the radial Eddington flux in the comoving frame, and
+  $\beta = v/c$. The estimator of the gamma-ray deposition always has the comoving path length.
 
 ### The gas state
 

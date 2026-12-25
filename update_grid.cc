@@ -1081,13 +1081,9 @@ void update_grid(JobFolderOutputFile& estimators_file, const int nts, const int 
     }
   }
 
-  // For each cell of this rank, update these quantities in this order:
-  // - the elemental abundances, with the radioactive decays to the timestep midpoint;
-  // - the mass density;
-  // - the total electron number density;
-  // - the deposition rate densities.
-  // The decay coefficients depend only on the proper time, so all cells use one set without
-  // USE_COMOVING_DENSITY_AND_PROPER_TIME.
+  // The total electron density needs the new abundances and the new mass density. The deposition rate densities need
+  // the new mass density. Without USE_COMOVING_DENSITY_AND_PROPER_TIME, all cells have the same proper time, so they
+  // use one set of decay coefficients.
   auto nuc_massfrac_coeffs = decay::calc_nuc_massfrac_coeffs(tmid, 1.);
   auto emission_power_per_mass = decay::calc_ana_emission_power_per_mass(nuc_massfrac_coeffs);
 #ifdef _OPENMP

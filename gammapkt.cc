@@ -863,8 +863,9 @@ void barnes_thermalisation(Packet& pkt) {
 }
 
 // The optical depth of a grey gamma-ray opacity kappa [cm^2/g] along a ray from the packet position to the edge of
-// the grid. The density is evaluated at the time that the ray reaches each cell, or at the midpoint of the path in the
-// cell with USE_COMOVING_DENSITY_AND_PROPER_TIME.
+// the grid. The function takes the density at the time when the ray enters each cell. With
+// USE_COMOVING_DENSITY_AND_PROPER_TIME, it takes the comoving density and the Doppler factor at the midpoint of the
+// path in each cell.
 auto get_grey_tau_to_escape(const Packet& pkt, const Vec3d& dir, const double kappa) -> double {
   Packet pkt_copy = pkt;
   pkt_copy.dir = dir;

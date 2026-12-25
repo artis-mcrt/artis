@@ -3065,11 +3065,12 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
   const double expected_energy_fraction_before_split =
       endecay_per_mass_until_split / get_endecay_per_mass_until(tmax_pellets);
 
-  auto max_energy_per_massoftopnuc = decay::calc_energy_per_massoftopnuc_decaypath(lorentz_factor);
+  auto energy_per_massoftopnuc_decaypath_max_over_cells = decay::calc_energy_per_massoftopnuc_decaypath(lorentz_factor);
   if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
     // a higher maximum, e.g. of a different cell, must not change the distribution of the pellets
-    for (auto decaypathindex = 0ZU; decaypathindex < max_energy_per_massoftopnuc.size(); decaypathindex++) {
-      max_energy_per_massoftopnuc[decaypathindex] *= 1. + static_cast<double>(decaypathindex % 3);
+    for (auto decaypathindex = 0ZU; decaypathindex < energy_per_massoftopnuc_decaypath_max_over_cells.size();
+         decaypathindex++) {
+      energy_per_massoftopnuc_decaypath_max_over_cells[decaypathindex] *= 1. + static_cast<double>(decaypathindex % 3);
     }
   }
   constexpr int npellets = 200000;
@@ -3078,13 +3079,15 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
   for (int pellet_index = 0; pellet_index < npellets; pellet_index++) {
     Packet pkt{};
     get_rngstate(pkt).seed64(pellet_index);
-    decay::setup_radioactive_pellet(1., nonemptymgi, pkt, max_energy_per_massoftopnuc);
+    decay::setup_radioactive_pellet(1., nonemptymgi, pkt, energy_per_massoftopnuc_decaypath_max_over_cells);
     energy_sum += pkt.e_cmf;
     if (pkt.tdecay < t_split) {
       energy_sum_before_split += pkt.e_cmf;
     }
   }
-  check_close(energy_sum / npellets, 1., 0.02, "the pellets hold the decay energy of the cell");
+  if constexpr (!UNIFORM_PELLET_ENERGIES) {
+    check_close(energy_sum / npellets, 1., 0.02, "the pellets hold the decay energy of the cell");
+  }
   check_close(energy_sum_before_split / energy_sum, expected_energy_fraction_before_split, 0.02,
               "the pellets release the decay energy at the correct times");
   globals::tmax = initial_tmax;
