@@ -1,4 +1,3 @@
-
 #include "mpi_logging.h"
 
 #include <array>

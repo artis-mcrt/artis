@@ -1180,8 +1180,6 @@ void read_input_and_initialise_simulation(std::span<Packet> packets) {
 
   printlnlog("timesteps {}", globals::ntimesteps);
 
-  // See precalculate_rate_coefficient_integrals() for the correction for stimulated recombination in the optional
-  // photoionisation table.
   ratecoefficients_init();
 
   MPI_Barrier_allranks();

@@ -247,8 +247,8 @@ constexpr bool align_to_avoid_false_sharing = false;
 #define ALIGNAS_AVOID_FALSE_SHARING
 #endif
 
-// Concurrent writes must be atomic even if all threads write the same value to the continuum cache.
-// Relaxed atomic reads and writes suffice because the order of these operations has no effect.
+// Several threads can write the same value to the continuum cache at the same time, so atomicload() and atomicstore()
+// must be atomic. The relaxed memory order is sufficient, because the order of these operations has no effect.
 #ifdef _OPENMP
 #define atomicadd(var, val)                  \
   {                                          \
