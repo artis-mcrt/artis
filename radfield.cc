@@ -117,6 +117,10 @@ constexpr auto get_bin_nu_upper(const int binindex) -> double {
   if (binindex == RADFIELDBINCOUNT - 1) {
     return RADFIELDBINS_T_E_SUPERBIN_NU_MAX;
   }
+  // The sum of the bin widths can differ from the lower edge of the superbin by one rounding unit.
+  if (binindex == RADFIELDBINCOUNT - 2) {
+    return RADFIELDBINS_NU_MAX;
+  }
   return RADFIELDBINS_NU_MIN + ((binindex + 1) * radfieldbins_delta_nu);
 }
 

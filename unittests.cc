@@ -1479,11 +1479,16 @@ auto get_emissivity_integral_below(const std::span<const float> photoion_xs, con
   return emissivity_integral;
 }
 
+void set_photoionisation_table_grid(const int point_count, const double nu_over_edge_step,
+                                    const bool use_v2_grid = true) {
+  globals::NPHIXSPOINTS = point_count;
+  globals::NPHIXSNUINCREMENT = nu_over_edge_step;
+  set_phixs_integration_range(use_v2_grid);
+}
+
 void test_continuum_quantiles_structured_table() {
   std::println("free-bound quantiles of a table with structure against a fine integral...");
-  globals::NPHIXSPOINTS = 100;
-  globals::NPHIXSNUINCREMENT = 0.03;
-  set_phixs_integration_range(true);
+  set_photoionisation_table_grid(100, 0.03);
   // The cross-section is zero at the threshold and has a resonance.
   std::vector<float> photoion_xs(globals::NPHIXSPOINTS, 1e-18F);
   std::fill_n(photoion_xs.begin(), 10, 0.F);
@@ -1517,9 +1522,7 @@ void test_continuum_quantiles_structured_table() {
 
 void test_continuum_quantiles_zero_at_table_point() {
   std::println("free-bound quantiles where the cross-section is zero at one end of a table interval...");
-  globals::NPHIXSPOINTS = 2;
-  globals::NPHIXSNUINCREMENT = 0.03;
-  set_phixs_integration_range(true);
+  set_photoionisation_table_grid(2, 0.03);
   constexpr double nu_threshold = 13.6 * EV / H;
   const double nu_table_step = nu_threshold * globals::NPHIXSNUINCREMENT;
   // With the linear interpolation, the emissivity is zero at one end of the table interval, and the integral is
@@ -1548,9 +1551,7 @@ void test_continuum_quantiles_zero_at_table_point() {
 }
 
 void test_continuum_quantiles_small_step() {
-  globals::NPHIXSPOINTS = 2;
-  globals::NPHIXSNUINCREMENT = 1.12e-16;
-  set_phixs_integration_range(true);
+  set_photoionisation_table_grid(2, 1.12e-16);
   constexpr std::array photoion_xs{1e-18F, 1e-18F};
   constexpr double nu_threshold = 1e15;
   check(phixs_interval_count == 1, "A table with two points has one interval for a small step.");
@@ -1564,9 +1565,7 @@ void test_continuum_quantiles_small_step() {
 void test_continuum_quantiles_range_below_last_table_point() {
   std::println("free-bound quantiles of a table with points above the upper limit of the range...");
   // the table of phixsdata.txt without phixsdata_v2.txt: the range ends at table point 90 of 100
-  globals::NPHIXSPOINTS = 100;
-  globals::NPHIXSNUINCREMENT = 0.1;
-  set_phixs_integration_range(false);
+  set_photoionisation_table_grid(100, 0.1, false);
   check(phixs_interval_count == 90 && last_phixs_nuovernuedge == 10., "The classic grid stops at ten times nu_edge.");
   // A sampler that uses the points above the range gives almost all samples there.
   std::vector<float> photoion_xs(globals::NPHIXSPOINTS, 1e-18F);
@@ -1594,9 +1593,7 @@ void test_continuum_distribution_independent() {
   std::println("free-bound distribution against an analytic integral...");
   constexpr double nu_threshold = 13.6 * EV / H;
   for (const int table_point_count : {20, 100}) {
-    globals::NPHIXSPOINTS = table_point_count;
-    globals::NPHIXSNUINCREMENT = 0.03;
-    set_phixs_integration_range(true);
+    set_photoionisation_table_grid(table_point_count, 0.03);
     const std::vector<float> photoion_xs(table_point_count, 1e-18F);
     for (const float T_e : {500.F, 1000.F, 3000.F, 10000.F, 50000.F}) {
       const double thermal_width = T_e / HOVERKB;
@@ -1629,9 +1626,7 @@ void test_continuum_distribution_independent() {
 
 void test_phixs_table_lookup() {
   std::println("photoionisation cross-section table lookup...");
-  globals::NPHIXSPOINTS = 10;
-  globals::NPHIXSNUINCREMENT = 0.1;
-  set_phixs_integration_range(true);
+  set_photoionisation_table_grid(10, 0.1);
 
   std::vector<float> photoion_xs(globals::NPHIXSPOINTS);
   for (int i = 0; i < globals::NPHIXSPOINTS; i++) {
@@ -2549,9 +2544,7 @@ void test_simpson_integrator() {
   if constexpr (RATECOEFF_INTEGRALS_USE_SIMPSON_RULE) {
     // the table layout of a phixsdata.txt file without phixsdata_v2.txt, which has 90 table intervals below the upper
     // limit of the integrals
-    globals::NPHIXSPOINTS = 100;
-    globals::NPHIXSNUINCREMENT = 0.1;
-    set_phixs_integration_range(false);
+    set_photoionisation_table_grid(100, 0.1, false);
     check_close(ratecoeff_integrator(zigzag_times_exp, 0., 0.9, 1e-10), integral_simpson, 1e-12,
                 "ratecoeff_integrator has a sample at each table point and at the middle of each table interval");
   }
