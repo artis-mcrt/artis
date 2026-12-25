@@ -629,7 +629,6 @@ DEVICE_FUNC void do_kpkt(Packet& pkt, const double t2, const int nts) {
     assert_always(contrib > rndcool_ion_process);
 
     stats::increment(stats::Counter::MA_STAT_ACTIVATION_COLLEXC);
-    stats::increment(stats::Counter::K_STAT_TO_MA_COLLEXC);
 
     pkt.trueemissiontype = EMTYPE_NOTSET;
     pkt.trueem_pos = {NAN, NAN, NAN};
@@ -643,7 +642,6 @@ DEVICE_FUNC void do_kpkt(Packet& pkt, const double t2, const int nts) {
     const int upper = get_phixsupperlevel(element, ion, coolinglist_level[i], coolinglist_phixstargetindex[i]);
 
     stats::increment(stats::Counter::MA_STAT_ACTIVATION_COLLION);
-    stats::increment(stats::Counter::K_STAT_TO_MA_COLLION);
 
     pkt.trueemissiontype = EMTYPE_NOTSET;
     pkt.trueem_pos = {NAN, NAN, NAN};

@@ -247,15 +247,14 @@ constexpr bool align_to_avoid_false_sharing = false;
 #define ALIGNAS_AVOID_FALSE_SHARING
 #endif
 
+// Concurrent writes must be atomic even if all threads write the same value to the continuum cache.
+// Relaxed atomic reads and writes suffice because the order of these operations has no effect.
 #ifdef _OPENMP
 #define atomicadd(var, val)                  \
   {                                          \
     _Pragma("omp atomic update") var += val; \
   }
 
-// relaxed atomic read/write for values that concurrent workers may lazily fill with identical
-// values (e.g. the continuum caches in the cell cache): the atomicity makes the unsynchronised
-// same-value stores well-defined without imposing any ordering
 template <typename T>
 [[nodiscard]] auto atomicload(T& var) -> T {
   T val{};
@@ -278,9 +277,6 @@ constexpr void atomicadd(T& var, U&& val) {
   std::atomic_ref<T>(var).fetch_add(std::forward<U>(val), std::memory_order_relaxed);
 }
 
-// relaxed atomic read/write for values that concurrent workers may lazily fill with identical
-// values (e.g. the continuum caches in the cell cache): the atomicity makes the unsynchronised
-// same-value stores well-defined without imposing any ordering
 template <typename T>
 [[nodiscard]] constexpr auto atomicload(T& var) -> T {
   return std::atomic_ref<T>(var).load(std::memory_order_relaxed);

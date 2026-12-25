@@ -221,7 +221,7 @@ static_assert(closest_transition(8., 0, test_closest_transition_linelist_nu) == 
 static_assert(closest_transition(8., 4, test_closest_transition_linelist_nu) == -1);  // no more line interactions
 
 // Whether a bound-free continuum contributes to the opacity of a cell, i.e. whether the cell contains enough
-// of the involved atomic species. See CellCache::allcont_nnlevel for how the cell cache stores the result.
+// of the involved atomic species. See CellCache::allcont_keepbits for how the cell cache stores the result.
 // nnetot is passed in rather than looked up here so that callers can hoist it out of their loop: it is
 // [[gnu::pure]] but defined in another translation unit, so LICM cannot lift it over a loop that stores.
 [[gnu::pure]] [[nodiscard]] inline auto keep_this_cont(const int element, const int ion, const int level,

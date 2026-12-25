@@ -68,10 +68,8 @@ inline void setup_mpi_vars() {
   // make an intra-node communicator (group ranks that can share memory)
   MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, globals::my_rank, MPI_INFO_NULL, &globals::mpi_comm_node);
 
-  // get the local rank within this node
   MPI_Comm_rank(globals::mpi_comm_node, &globals::rank_in_node);
 
-  // get the number of ranks on the node
   MPI_Comm_size(globals::mpi_comm_node, &globals::node_nprocs);
 
   MPI_Barrier_allranks();
@@ -371,7 +369,6 @@ template <typename T>
   requires std::is_trivially_copyable_v<T>
 class MPI_shared_array {
   friend class MPI_shared_array<const T>;  // allow conversion from non-const to const version
-  friend class MPI_shared_array<std::remove_const_t<T>>;
 
  private:
   MPI_Win _win{MPI_WIN_NULL};
@@ -399,12 +396,9 @@ class MPI_shared_array {
   // copy constructor is deleted to avoid multiple owners of the same MPI window, but move constructor is allowed
   MPI_shared_array(const MPI_shared_array&) = delete;
   MPI_shared_array(MPI_shared_array&& other) noexcept
-      : _win(other._win), _span(other._span), _allocation(other._allocation) {
-    // prevent the other object from freeing the window or the memory in its destructor
-    other._win = MPI_WIN_NULL;
-    other._span = {};
-    other._allocation = nullptr;
-  }
+      : _win(std::exchange(other._win, MPI_WIN_NULL)),
+        _span(std::exchange(other._span, {})),
+        _allocation(std::exchange(other._allocation, nullptr)) {}
 
   template <typename U>
     requires(std::is_same_v<T, const U> && !std::is_const_v<U>)
@@ -444,7 +438,6 @@ class MPI_shared_array {
   ~MPI_shared_array() { reset(); }
 
   auto allocate(const ptrdiff_t num_allranks, const T& initval = {}) {
-    // should not be allocating if we already own a window or memory
     assert_always(_span.empty() && (_win == MPI_WIN_NULL) && (_allocation == nullptr));
     if (globals::node_nprocs > 1) {
       int initialized = 0;
@@ -491,31 +484,20 @@ class MPI_shared_array {
   explicit operator std::span<U>() {
     return aligned_span();
   }
-  // Mutable span accessor.
   [[nodiscard]] auto span() -> std::span<T> { return aligned_span(); }  // cppcheck-suppress functionConst
-  // Read-only span accessor.
   [[nodiscard]] auto span() const -> std::span<const T> { return aligned_span(); }
-  // Mutable data pointer.
   [[nodiscard]] auto data() -> T* { return aligned_span().data(); }
-  // Read-only data pointer.
   [[nodiscard]] auto data() const -> const T* { return aligned_span().data(); }
-  // Iterators for mutable access.
   [[nodiscard]] auto begin() { return aligned_span().begin(); }  // cppcheck-suppress functionConst
   [[nodiscard]] auto end() { return _span.end(); }
-  // Iterators for read-only access.
   [[nodiscard]] auto begin() const { return std::span<const T>{aligned_span()}.begin(); }
   [[nodiscard]] auto end() const { return std::span<const T>{_span}.end(); }
   [[nodiscard]] auto empty() const -> bool { return _span.empty(); }
-  // Mutable subspan accessor.
   [[nodiscard]] auto subspan(const size_t offset, const size_t count) -> std::span<T> {
     return _span.subspan(offset, count);
   }
-  // Read-only subspan accessor.
   [[nodiscard]] auto subspan(const size_t offset, const size_t count) const -> std::span<const T> {
     return std::span<const T>{_span}.subspan(offset, count);
-  }
-  [[nodiscard]] auto first(const size_t count) -> std::span<T> {  // cppcheck-suppress functionConst
-    return aligned_span().first(count);
   }
   [[nodiscard]] auto first(const size_t count) const -> std::span<const T> {
     return std::span<const T>{aligned_span()}.first(count);
@@ -524,7 +506,6 @@ class MPI_shared_array {
   // (std::span has no ssize() member, so compute the signed size from size())
   [[nodiscard]] auto ssize() const -> ptrdiff_t { return static_cast<ptrdiff_t>(_span.size()); }
 
-  // define operator[] to allow direct indexing into the span
   auto operator[](const size_t index) noexcept -> T& { return _span[index]; }
   auto operator[](const size_t index) const noexcept -> const T& { return std::span<const T>{_span}[index]; }
 };
@@ -659,14 +640,14 @@ inline void MPI_Reduce_safe(R&& data, MPI_Op op, const int root, MPI_Comm comm) 
 constexpr std::array<std::string_view, 4> JOBFOLDER_OUTFILE_BASENAMES{"estimators", "nlte", "radfield", "macroatom"};
 constexpr std::string_view ALLRANKS_OUTFILE_SUFFIX = "_allranks.out";
 
+[[nodiscard]] constexpr auto is_decimal_number(const std::string_view str) -> bool {
+  return !str.empty() && std::ranges::all_of(str, [](const char c) { return c >= '0' && c <= '9'; });
+}
+
 // exactly match the generated per-rank output filenames: output_<rank>-<thread>.txt and the
 // estimators/nlte/radfield/macroatom _<rank>.out files, with or without a compression extension. sn3d
 // writes the .out files as .zst, and exspec-after.sh compresses the logs.
 [[nodiscard]] inline auto is_rank_outfile_name(std::string_view filename) -> bool {
-  const auto alldigits = [](const std::string_view str) {
-    return !str.empty() && std::ranges::all_of(str, [](const char c) { return c >= '0' && c <= '9'; });
-  };
-
   for (const std::string_view compressext : {".zst", ".gz", ".xz"}) {
     if (filename.ends_with(compressext)) {
       filename.remove_suffix(compressext.size());
@@ -677,14 +658,14 @@ constexpr std::string_view ALLRANKS_OUTFILE_SUFFIX = "_allranks.out";
   if (constexpr std::string_view logprefix = "output_"; filename.starts_with(logprefix) && filename.ends_with(".txt")) {
     const auto rank_thread = filename.substr(logprefix.size(), filename.size() - logprefix.size() - 4);
     const auto dashpos = rank_thread.find('-');
-    return dashpos != std::string_view::npos && alldigits(rank_thread.substr(0, dashpos)) &&
-           alldigits(rank_thread.substr(dashpos + 1));
+    return dashpos != std::string_view::npos && is_decimal_number(rank_thread.substr(0, dashpos)) &&
+           is_decimal_number(rank_thread.substr(dashpos + 1));
   }
 
   if (filename.ends_with(".out")) {
     for (const auto basename : JOBFOLDER_OUTFILE_BASENAMES) {
       if (filename.starts_with(basename) && filename.substr(basename.size()).starts_with('_')) {
-        return alldigits(filename.substr(basename.size() + 1, filename.size() - basename.size() - 5));
+        return is_decimal_number(filename.substr(basename.size() + 1, filename.size() - basename.size() - 5));
       }
     }
   }
@@ -697,10 +678,6 @@ constexpr std::string_view ALLRANKS_OUTFILE_SUFFIX = "_allranks.out";
 // estimators_allranks.out.parquet and the batch caches of an earlier artistools version, e.g.
 // estimbatch00_0000_0099.out.parquet.tmp.
 [[nodiscard]] inline auto is_allranks_outfile_or_cache_name(const std::string_view filename) -> bool {
-  const auto alldigits = [](const std::string_view str) {
-    return !str.empty() && std::ranges::all_of(str, [](const char c) { return c >= '0' && c <= '9'; });
-  };
-
   for (const auto basename : JOBFOLDER_OUTFILE_BASENAMES) {
     if (filename.starts_with(basename) && filename.substr(basename.size()).starts_with(ALLRANKS_OUTFILE_SUFFIX)) {
       const auto extension = filename.substr(basename.size() + ALLRANKS_OUTFILE_SUFFIX.size());
@@ -726,9 +703,9 @@ constexpr std::string_view ALLRANKS_OUTFILE_SUFFIX = "_allranks.out";
   const auto firstseparator = batchname.find('_');
   const auto lastseparator = batchname.rfind('_');
   return firstseparator != std::string_view::npos && lastseparator != firstseparator &&
-         alldigits(batchname.substr(0, firstseparator)) &&
-         alldigits(batchname.substr(firstseparator + 1, lastseparator - firstseparator - 1)) &&
-         alldigits(batchname.substr(lastseparator + 1));
+         is_decimal_number(batchname.substr(0, firstseparator)) &&
+         is_decimal_number(batchname.substr(firstseparator + 1, lastseparator - firstseparator - 1)) &&
+         is_decimal_number(batchname.substr(lastseparator + 1));
 }
 
 [[nodiscard]] inline auto fopen_required(const std::string& filename, std::span<const char> mode) -> FILE* {
@@ -813,21 +790,9 @@ class ALIGNAS_AVOID_FALSE_SHARING PaddedMutex {
   int lock_{0};
 
   friend class ScopedMutex;
-
- public:
-  constexpr PaddedMutex() = default;
-  constexpr explicit PaddedMutex(const int lock) : lock_(lock) {}
-
-  constexpr auto operator=(const int lock) noexcept -> PaddedMutex& {
-    lock_ = lock;
-    return *this;
-  }
 };
 
-static_assert(!align_to_avoid_false_sharing || alignof(PaddedMutex) >= DESTRUCTIVE_INTERFERENCE_SIZE);
 static_assert(!align_to_avoid_false_sharing || alignof(PaddedMutex) % DESTRUCTIVE_INTERFERENCE_SIZE == 0);
-static_assert(!align_to_avoid_false_sharing || sizeof(PaddedMutex) >= DESTRUCTIVE_INTERFERENCE_SIZE);
-static_assert(!align_to_avoid_false_sharing || sizeof(PaddedMutex) % DESTRUCTIVE_INTERFERENCE_SIZE == 0);
 
 class ScopedMutex {
  private:
