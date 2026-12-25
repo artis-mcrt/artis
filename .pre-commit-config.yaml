@@ -30,7 +30,7 @@ repos:
           - id: trailing-whitespace
             exclude: ^(third_party/)
     - repo: https://github.com/astral-sh/ruff-pre-commit
-      rev: v0.17.6
+      rev: v0.17.8
       hooks:
           - id: ruff-check
             files: ^scripts/.*\.py$
@@ -59,7 +59,7 @@ repos:
             require_serial: true
             files: ^scripts/(.*\.py|ty\.toml)$
     - repo: https://github.com/pre-commit/mirrors-clang-format
-      rev: v23.1.5
+      rev: v23.1.8
       hooks:
           - id: clang-format
             files: '\.(c|cc|cpp|h|hpp|cxx|hh|inc)$'
@@ -86,6 +86,3 @@ repos:
             # a commit that changes no source file and no build file needs no compile.
             # pre-commit skips a hook when no file matches, also with pass_filenames: false
             files: '(\.(c|cc|cpp|h|hpp|cxx|hh|inc)$|^Makefile$)'
-ci:
-    # pre-commit.ci has no Python 3.14 for the type checkers. The workflow ci-checks.yml runs them
-    skip: [make, pyrefly, ty]

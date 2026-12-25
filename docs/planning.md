@@ -9,8 +9,8 @@ model. [Example: a nebular spectrum](example.md) shows the effect of some of the
 | Value | Where | What it sets |
 | --- | --- | --- |
 | `NUM_PACKETS` | `artisoptions.h` | the memory of the packets, the work of the propagation, and the noise |
-| `ntimesteps`, `tmin_days`, `tmax_days` | `input.txt`, lines `# 1:` and `# 3:` | the time grid |
-| `timestep_start`, `timestep_finish` | `input.txt`, line `# 2:` | the timesteps of this job |
+| `ntimesteps`, `tmin_days`, `tmax_days` | `input.txt`, lines `#  1:` and `#  3:` | the time grid |
+| `timestep_start`, `timestep_finish` | `input.txt`, line `#  2:` | the timesteps of this job |
 | `num_lte_timesteps` | `input.txt`, line `# 18:` | the timesteps that solve the gas state in LTE |
 | `optical_depth_is_thick`, `num_grey_timesteps` | `input.txt`, line `# 19:` | the grey treatment of the first timesteps |
 | the rank count | `mpirun -np` or the job script | the share of the packets and of the cells of each rank |

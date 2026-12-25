@@ -94,6 +94,12 @@ void read_gamma_spectrum(const int nucindex, const std::string& filename) {
     ssline.clear();
     ssline.str(line);
     assert_always(ssline >> en_mev >> prob);
+    if (!(en_mev >= 0.) || !(prob >= 0.)) {
+      fatal_crash(
+          "{} has a gamma-ray line with the energy {:g} MeV and {:g} photons for each decay, but both must be 0 or "
+          "more",
+          filename, en_mev, prob);
+    }
     gamma_spectra[nucindex].push_back({.energy = en_mev * MEV, .probability = prob});
     E_gamma_avg += en_mev * MEV * prob;
   }
