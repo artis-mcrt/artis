@@ -1596,10 +1596,11 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
           const double ntcollexc_ratecoeff = ntexc.ratecoeffperdeposition * deposition_rate_density;
           const auto statweight_upper = stat_weight(upper_uniquelevelindex);
 
-          const double t_mid = globals::timesteps[timestep].mid;
+          const double proper_time_since_explosion =
+              globals::timesteps[timestep].mid / grid::get_lorentz_factor(nonemptymgi);
           const double radexc_ratecoeff = rad_excitation_ratecoeff(
               nonemptymgi, statweight_upper, globals::alltrans.einstein_A[alltransindex], epsilon_trans, nnlevel_lower,
-              nnlevel_upper, statweight_lower, alltransindex, t_mid);
+              nnlevel_upper, statweight_lower, alltransindex, proper_time_since_explosion);
 
           const double collexc_ratecoeff =
               col_excitation_ratecoeff(T_e, grid::get_clumpfactor(nonemptymgi) * nne, epsilon_trans, statweight_upper,
@@ -2310,13 +2311,9 @@ void init() {
 // Set the dep_* and eps_*_ana rates of the cell, and store the lepton deposition rate density (gamma, positron,
 // and electron). Call this after the packet propagation of the timestep and after
 // normalise_deposition_estimators().
-void calculate_deposition_rate_density(const int nonemptymgi, const int nts, const int nts_prev,
-                                       HeatingCoolingRates& heatingcoolingrates,
+void calculate_deposition_rate_density(const int nonemptymgi, HeatingCoolingRates& heatingcoolingrates,
                                        const decay::AnaEmissionPowerPerMass& emission_power_per_mass) {
-  // the estimators hold the deposition of timestep nts_prev per volume at the middle of that timestep
-  const double estimator_density_factor =
-      DEPOSITION_RATE_USE_CURRENT_DENSITY ? pow3(globals::timesteps[nts_prev].mid / globals::timesteps[nts].mid) : 1.;
-  heatingcoolingrates.dep_gamma = globals::dep_estimator_gamma[nonemptymgi] * estimator_density_factor;
+  heatingcoolingrates.dep_gamma = globals::dep_estimator_gamma[nonemptymgi];
 
   const double rho = grid::get_rho(nonemptymgi);
 
@@ -2344,9 +2341,9 @@ void calculate_deposition_rate_density(const int nonemptymgi, const int nts, con
     heatingcoolingrates.dep_alpha = heatingcoolingrates.eps_alpha_ana;
   } else {
     // with time-dependent deposition, we don't have an analytic rate, so we use the Monte Carlo rate
-    heatingcoolingrates.dep_positron = globals::dep_estimator_positron[nonemptymgi] * estimator_density_factor;
-    heatingcoolingrates.dep_electron = globals::dep_estimator_electron[nonemptymgi] * estimator_density_factor;
-    heatingcoolingrates.dep_alpha = globals::dep_estimator_alpha[nonemptymgi] * estimator_density_factor;
+    heatingcoolingrates.dep_positron = globals::dep_estimator_positron[nonemptymgi];
+    heatingcoolingrates.dep_electron = globals::dep_estimator_electron[nonemptymgi];
+    heatingcoolingrates.dep_alpha = globals::dep_estimator_alpha[nonemptymgi];
   }
 
   // spontaneous fission contribution is always treated as instant deposition

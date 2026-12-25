@@ -12,6 +12,12 @@ make unittests && ./unittests
 Continuous integration (CI) runs them for the classic and the {term}`NLTE` nebular {term}`presets <preset>`. The
 harness is hand-written, so there is no gtest and no catch.
 
+CI also runs them for the NLTE nebular preset with these three relativistic options true:
+
+- [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift)
+- [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time)
+- [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length)
+
 The last tests write a small model atom and a model with one cell into a temporary folder, and run the initialisation
 of `sn3d`. The cell has a Planck radiation field with T_R = T_e and a dilution factor W = 1. In this thermodynamic
 equilibrium, the tests compare these results with the known solution:
@@ -52,8 +58,8 @@ these steps:
    on damaged copies of them. `sn3d` must read each model and must stop with the correct message for each damaged
    copy. A cylindrical model and a spherical model each use mirror symmetry in the plane z = 0. For each model, the
    script compares its masses with those of a full two-dimensional model in the same coordinates.
-4. It checks the input and the {term}`restart files <restart file>` with `sn3d -c`, and it resumes the simulation from the restart files. It
-   then removes the restart files and runs `exspec`.
+4. It checks the input and the {term}`restart files <restart file>` with `sn3d -c`, and it resumes the simulation from
+   the restart files. It then removes the restart files and runs `exspec`.
 5. It compares the checksums of the output files with `results_md5_final.txt`.
 
 The script stops at the first step that fails, except a checksum step that finds different checksums. The other steps
@@ -81,8 +87,31 @@ Each test uses one preset and a reduced atomic dataset from a release of this re
 `kilonova_1d` is the quickest test. `nebular_1d_3dgrid` covers the physics that most changes touch, so it is the
 default test for a change of the code.
 
-[Installation](installation.md) lists the library and the commands that the script needs. The script writes the checksums of the run into the model folder, e.g.
-`tests/kilonova_1d_testrun/results_md5_job0.txt`.
+This table gives the model of each test and the methods that the test adds to its preset. The setup script
+`tests/setup_<name>.sh` holds each option that the test changes. Each test also sets a small `NUM_PACKETS`, and most
+tests set `KEEP_ESCAPED_GAMMAS`, `RATECOEFF_TABLESIZE`, and the temperature limits. The table omits these options.
+
+| Test | Model and grid | What the test adds to the preset |
+| --- | --- | --- |
+| `classicmode_1d_3dgrid` | a 1D model on a 3D Cartesian grid | the virtual packets with `VPKT_WRITE_CONTRIBS` |
+| `classicmode_3d` | a 3D Cartesian model of format version 1 | the virtual packets with `VPKT_WRITE_CONTRIBS` and `VPKT_USE_BINNED_OPACITIES` |
+| `classicmode_3d_formatversion2` | the model of `classicmode_3d` in format version 2 | the same options as `classicmode_3d`, and the step `formatcheck` |
+| `kilonova_1d` | a 1D spherical model | `USE_LUT_PHOTOION` |
+| `kilonova_1d_timedepnlte` | the model of `kilonova_1d` with scaled velocities and densities | the NLTE populations with the time term, the charge transfer reactions, the multibin radiation field, and the detailed bound-free estimators |
+| `kilonova_2d` | a 2D cylindrical model | `USE_LUT_PHOTOION` |
+| `kilonova_2d_barnesthermalisation` | the model of `kilonova_2d` | the `BARNES` thermalisation of the particles and of the gamma rays |
+| `kilonova_2d_expansionopac` | the model of `kilonova_2d` | `RPKT_USE_BINNED_OPACITIES` and a thermalisation probability of 1 |
+| `kilonova_2d_xcomgammaphotoion` | the model of `kilonova_2d` | `GAMMA_USE_XCOM_PHOTOION` |
+| `kilonova_2dspherical` | a 2D spherical model of format version 2 | `USE_LUT_PHOTOION` |
+| `kilonova_3dspherical` | a 3D spherical model of format version 2 | `USE_LUT_PHOTOION` |
+| `kilonova_3dspherical_3dgrid` | the model of `kilonova_3dspherical` on a 3D Cartesian grid | `USE_LUT_PHOTOION`, and `GRID_TYPE_OVERRIDE` with 24 cells for each coordinate |
+| `kilonova_3dspherical_mirror` | a 3D spherical model with mirror symmetry in the plane z = 0 | `USE_LUT_PHOTOION` |
+| `nebular_1d_3dgrid` | a 1D model on a 3D Cartesian grid | `WRITE_ION_HEATING_COOLING_RATES` |
+| `nebular_1d_3dgrid_limitbfest` | the model of `nebular_1d_3dgrid` | detailed bound-free estimators for the NLTE levels only, no Auger source term, `FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL`, and `RATECOEFF_INTEGRALS_USE_SIMPSON_RULE` |
+| `nltephotospheric_dynamic_ion_range_1d_1dgrid` | the `model.txt` of `nebular_1d_3dgrid` with a different `abundances.txt`, on a 1D spherical grid | Fe I to Fe VII, 24 bins of the radiation field, and the output files of each rank (`WRITE_COMBINED_ALLRANK_OUT_FILES` false) |
+
+[Installation](installation.md) lists the library and the commands that the script needs. The script writes the
+checksums of the run into the model folder, e.g. `tests/kilonova_1d_testrun/results_md5_job0.txt`.
 
 :::{note}
 CI makes the reference checksums on an arm64 runner with g++-16, so a different compiler or CPU type can give
@@ -93,20 +122,29 @@ change that must not alter the results, a mismatch in CI is an error in the chan
 ## Continuous integration
 
 CI runs on every push, except on a branch whose name starts with `classic`. For a branch that changes only text files,
-e.g. the pages of `docs/`, the tests run no simulation. `ci.yml` finds such a branch from the files that changed since
+e.g. most pages of `docs/`, the tests run no simulation. `ci.yml` finds such a branch from the files that changed since
 its merge base on `main`, and `scripts/text_only_change.py` holds the list of the text files. The required checks of the
 tests then pass in seconds. The merge queue and `main` always run the simulations.
 
 CI builds with `REPRODUCIBLE=ON ZSTD=ON FASTMATH=OFF MAX_NODE_SIZE=2` and compares md5 checksums of the
 output files with the reference checksums in the `tests/*_inputfiles` folders. It also compiles every
 `artisoptions_*.h` preset with gcc and clang, and the classic and the NLTE nebular presets additionally with Apple
-Clang, nvc++, and hipcc, including the GPU code paths. CI installs artistools. It reads the estimator files and
-`deposition.out` of each test, and the NLTE and radiation field files of the tests that write them. It also plots the
-light curves, and the spectra of most tests. A change of the format of these files fails CI there.
+Clang, nvc++, and hipcc, including the GPU code paths. The GPU builds of the NLTE nebular preset have the three
+relativistic options of [the unit tests](#the-unit-tests) true.
+
+CI installs artistools. It reads the estimator files and `deposition.out` of each test, and the NLTE and radiation
+field files of the tests that write them. It also plots the light curves, and the spectra of most tests. A change of
+the format of these files fails CI there.
 
 CI installs the artistools requirement of `tests/artistools_requirement.txt`. A pull request can set it to a branch of
 artistools. The CI of `main` and of the merge queue accepts only a release, so change the file to a release before the
 merge.
+
+After the `kilonova_1d` test, CI runs `scripts/check_docs.py --quickstart-testrun tests/kilonova_1d_testrun`. This
+check compares the values that the [Quickstart](quickstart.md) and [Plan a simulation](planning.md) quote for that test
+with the output files of the run. Examples are the range of the arrival times and the time of the peak of the light
+curve. Correct the text of the page when this check fails after an intended change of the results. A branch that
+changes one of these two pages runs the simulations, because this check reads them.
 
 Once each week, a separate workflow builds the site with the `linkcheck` builder of Sphinx and tests every link.
 
@@ -156,7 +194,8 @@ A new test needs these parts:
 - the checks of the test in the required status checks of the ruleset of `main`, which are a setting of the repository
   on GitHub;
 - the atomic data archive in the release that `tests/atomic_data_release.txt` names;
-- a row in the table of the tests on this page, if no row names the test.
+- a row in the table of the models and the methods on this page;
+- a row in the table of the presets on this page, if no row there names the test.
 
 The setup script does these steps:
 

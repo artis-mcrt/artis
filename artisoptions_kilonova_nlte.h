@@ -115,8 +115,6 @@ constexpr bool ENABLE_CHARGE_TRANSFER_REACTIONS = false;
 
 // --- Heating and cooling ---
 
-constexpr bool DEPOSITION_RATE_USE_CURRENT_DENSITY = true;
-
 constexpr bool COLLISIONAL_HEATING_FROM_LEVELPOPS = true;
 
 constexpr bool COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS = false;
@@ -188,6 +186,10 @@ constexpr bool DIPOLE = false;
 constexpr bool POL_ON = false;
 
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT = true;
+
+constexpr bool USE_COMOVING_DENSITY_AND_PROPER_TIME = true;
+
+constexpr bool RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH = true;
 
 constexpr bool FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL = false;
 

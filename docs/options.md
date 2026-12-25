@@ -73,7 +73,6 @@ each description. Click the name of an option to read its full description.
 
 | Option | Description | Preset values |
 | --- | --- | --- |
-| [DEPOSITION_RATE_USE_CURRENT_DENSITY](#deposition_rate_use_current_density) | Scale the Monte Carlo deposition rate per volume to the density of the current timestep. | classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `true` |
 | [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops) | Sum the collisional heating from the level populations instead of the Monte Carlo estimator. | classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `true` |
 | [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops) | Give each line of an ion with Boltzmann level populations at T_e the heat of a two-level macro atom. | every preset: `false` |
 | [BFCOOLING_USELEVELPOPNOTIONPOP](#bfcooling_uselevelpopnotionpop) | The bound-free cooling coefficient of each (level, target) continuum is per population of the target level of the upper ion, like the spontaneous recombination coefficient alpha_sp. | classic `false`, kilonova_lte `false`, nltenebular `true`, nltephotospheric `true` |
@@ -127,6 +126,8 @@ each description. Click the name of an option to read its full description.
 | [DIPOLE](#dipole) | Sample the electron scattering direction of a real packet from the dipole phase function of Thomson scattering, 1 + cos^2(theta) for unpolarised light. | classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false` |
 | [POL_ON](#pol_on) | Track the Stokes parameters and write specpol.out, emissionpol.out, and absorptionpol.out. | classic `true`, kilonova_lte `false`, nltenebular `false`, nltephotospheric `false` |
 | [USE_RELATIVISTIC_DOPPLER_SHIFT](#use_relativistic_doppler_shift) | Use the full relativistic Doppler factor instead of the first-order 1 - n.v/c. | classic `false`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `false` |
+| [USE_COMOVING_DENSITY_AND_PROPER_TIME](#use_comoving_density_and_proper_time) | Select the frame of the density and of the time in the calculation of the gas state, the opacities, and the decays. | every preset: `false` |
+| [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](#rpkt_estimators_use_comoving_path_length) | Use the comoving path length in the path-length estimators of the r-packets. | every preset: `false` |
 | [FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL](#freebound_nu_analytic_emissivity_integral) | Select how sn3d samples the frequency of a free-bound photon. | every preset: `false` |
 | [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability) | Replace the macroatom with a thermalisation probability P for each bound-bound absorption, and a scattering with probability 1 - P. | every preset: no value |
 | [RPKT_GREY_TYPE](#rpkt_grey_type) | The grey opacity of a thick cell. | classic `FEGROUP_APPROX`, kilonova_lte `TANAKA2020_ELECTRONFRAC`, nltenebular `FEGROUP_APPROX`, nltephotospheric `FEGROUP_APPROX` |
@@ -632,16 +633,6 @@ The reverse rates come from detailed balance. The rates enter the NLTE rate matr
 
 ## Heating and cooling
 
-### DEPOSITION_RATE_USE_CURRENT_DENSITY
-
-`bool DEPOSITION_RATE_USE_CURRENT_DENSITY`
-
-Scale the Monte Carlo deposition rate per volume to the density of the current timestep. The grid update of a timestep takes the deposition estimators of the previous timestep, and their volume is the volume at the middle of that timestep. With this option, the rate gets the factor (t_previous / t_current)^3 of the two middle times, so the energy per atom stays the same. With false (classic ARTIS), the energy per atom is too high by the inverse factor.
-
-The thermal balance, the non-thermal ionisation rates, and the non-thermal excitation rates use this rate. The Spencer-Fano solution does not depend on it, because the solution is for one unit of deposited energy. The option does not change an analytic deposition rate. These are the fission rate and the particle rates of INSTANTFULLDEPOSITION.
-
-**Preset values:** classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `true`
-
 ### COLLISIONAL_HEATING_FROM_LEVELPOPS
 
 `bool COLLISIONAL_HEATING_FROM_LEVELPOPS`
@@ -945,7 +936,7 @@ ParticleThermalisationScheme::INSTANTFULLDEPOSITION
 
 The thermalisation of the gamma-ray photons. FREQUENCYDEPENDENT transports the gamma rays with the Monte Carlo method, with frequency-dependent opacities unless [GAMMA_USE_KAPPA_GREY](#gamma_use_kappa_grey) has a value. BARNES, WOLLAEGER, and GUTTMAN deposit a fraction of the gamma energy at once, from an analytic thermalisation efficiency. See [PARTICLE_THERMALISATION_SCHEME](#particle_thermalisation_scheme) for the first two references. GUTTMAN: Guttman, Shenhar, Sarkar & Waxman 2024, MNRAS, 533, 994-1011, doi:10.1093/mnras/stae1795.
 
-The deposited fraction is 1 - exp(-tau). BARNES takes tau = (t_ineff / t)^2, with t_ineff from the ejecta mass and the mean ejecta velocity. WOLLAEGER takes the radial optical depth to the edge of the grid of a grey opacity of 0.1 cm^2/g. GUTTMAN takes the mean over 100 random directions of 1 - exp(-tau) with a grey opacity of 0.03 cm^2/g. These opacities are constants in gammapkt.cc, and no option changes them.
+The deposited fraction is 1 - exp(-tau). BARNES takes tau = (t_ineff / t)^2, with t_ineff from the ejecta mass and the mean ejecta velocity. WOLLAEGER takes the radial optical depth to the edge of the grid of a grey opacity of 0.1 cm^2/g. GUTTMAN takes the mean over 100 random directions of 1 - exp(-tau) with a grey opacity of 0.03 cm^2/g. The directions are isotropic in the rest frame, or in the comoving frame with [USE_COMOVING_DENSITY_AND_PROPER_TIME](#use_comoving_density_and_proper_time). These opacities are constants in gammapkt.cc, and no option changes them.
 
 **Every preset:** `GammaThermalisationScheme::FREQUENCYDEPENDENT`
 
@@ -1016,6 +1007,52 @@ Track the Stokes parameters and write specpol.out, emissionpol.out, and absorpti
 Use the full relativistic Doppler factor instead of the first-order 1 - n.v/c. The line resonance distance and the walk over the binned opacities then use a linear interpolation of the frequency along the path. The aberration of a direction and the solid-angle factor of a virtual packet are exact for both values.
 
 **Preset values:** classic `false`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `false`
+
+### USE_COMOVING_DENSITY_AND_PROPER_TIME
+
+`bool USE_COMOVING_DENSITY_AND_PROPER_TIME`
+
+Select the frame of the density and of the time in the calculation of the gas state, the opacities, and the decays:
+
+- false: the densities are the mass and the particle numbers per volume in the rest frame, and the time is the time t since the explosion in the rest frame.
+
+- true: the densities are the comoving densities, which are a factor gamma lower, and the time of the matter is the proper time t / gamma. gamma is 1 / sqrt(1 - \<v^2> / c^2), and \<v^2> is the volume average of v^2 in the model cell.
+
+With true, these quantities change:
+
+- each number density and each mass density, and thus each opacity and each rate that depends on them;
+
+- the Sobolev optical depth of a line, tau = (B_lu n_l - B_ul n_u) (h c / 4 pi) t / gamma, because the comoving velocity gradient of a relativistic homologous flow is gamma / t in each direction (Jeffery 1995, ApJ, 440, 810-814, doi:10.1086/175315). The detailed line estimators of [DETAILED_LINE_ESTIMATORS_ON](#detailed_line_estimators_on) use the same time;
+
+- the adiabatic cooling rate 3 p gamma / t, and the time interval of [NLTE_TIME_DEPENDENT_FIRST_TIMESTEP](#nlte_time_dependent_first_timestep);
+
+- the decays and their energy release, which are slower by a factor gamma in the rest frame;
+
+- the collisional energy loss of the non-thermal particles of [PARTICLE_THERMALISATION_SCHEME](#particle_thermalisation_scheme);
+
+- the gamma-ray optical depth of the WOLLAEGER and the GUTTMAN schemes, which also gets the Doppler factor. The density and the Doppler factor are then those at the midpoint of the path in each cell. The random directions of GUTTMAN are then isotropic in the comoving frame;
+
+- the grey optical depth that selects the thick cells, and the column grey_depth of the estimator files. Both are a factor gamma lower, because the estimate multiplies the comoving density by the distance in the rest frame.
+
+The densities of model.txt stay densities in the rest frame at the snapshot time, so the masses do not change. The decays start at the snapshot time. The number densities in the estimator files and in the nlte files are comoving densities, so their product with the volume in the rest frame is a factor gamma too low. The analytic powers in deposition.out are the comoving energy per time in the rest frame. The BARNES schemes use the time in the rest frame for both values. True needs [USE_RELATIVISTIC_DOPPLER_SHIFT](#use_relativistic_doppler_shift).
+
+**Every preset:** `false`
+
+### RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH
+
+`bool RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH`
+
+Use the comoving path length in the path-length estimators of the r-packets. A path ds in the rest frame has the length D ds in the comoving frame, with the Doppler factor D = nu_cmf / nu_rf. The mean intensity is then J = sum(e_cmf D ds) / (4 pi V dt), because V dt has the same value in both frames. The r-packets see the comoving opacity times D, so the estimated heating then agrees with the energy that the packets lose. The option applies to the estimators of:
+
+- J, nu J, and the bins of the radiation field;
+
+- the free-free heating and the bound-free heating;
+
+- the photoionisation rates.
+
+The option does not change the estimators of [DETAILED_LINE_ESTIMATORS_ON](#detailed_line_estimators_on). They use the time of the Sobolev optical depth, so the excitation rates agree with the absorptions of the packets. J of these lines is exact only with [USE_COMOVING_DENSITY_AND_PROPER_TIME](#use_comoving_density_and_proper_time) true. With the value false, the sum has the path ds of the rest frame. J is then too large by a term of order v/c where the radiation flows outwards in the comoving frame. Equation 152 of Noebauer & Sim (2019), Living Reviews in Computational Astrophysics, 5, 1, doi:10.1007/s41115-019-0004-9 has the comoving energy and path length.
+
+**Every preset:** `false`
 
 ### FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL
 
