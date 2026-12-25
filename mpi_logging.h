@@ -521,8 +521,6 @@ class MPI_shared_array {
     return std::span<const T>{aligned_span()}.first(count);
   }
   [[nodiscard]] auto size() const -> size_t { return _span.size(); }
-  // (std::span has no ssize() member, so compute the signed size from size())
-  [[nodiscard]] auto ssize() const -> ptrdiff_t { return static_cast<ptrdiff_t>(_span.size()); }
 
   // define operator[] to allow direct indexing into the span
   auto operator[](const size_t index) noexcept -> T& { return _span[index]; }

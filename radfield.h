@@ -37,8 +37,7 @@ void do_MPI_Bcast(ptrdiff_t nstart_nonempty, ptrdiff_t ndo_nonempty, int root, i
 void write_restart_data(FILE* gridsave_file);
 void read_restart_data(FILE* gridsave_file);
 void normalise_bf_estimators(int nts, int nts_prev, double deltat);
-[[nodiscard]] DEVICE_FUNC auto get_bfrate_estimator(int element, int lowerion, int lower, int phixstargetindex,
-                                                    int nonemptymgi) -> double;
+[[nodiscard]] DEVICE_FUNC auto get_bfrate_estimator(int allphixstargetindex, int nonemptymgi) -> double;
 
 // Compute the integral of the Planck function (or nu times the Planck function) between frequency nu=nu_low to
 // nu=nu_high. Units are ergs/s/sr/cm2 for the integral of the Planck function, and ergs/s2/sr/cm2 for the integral of
