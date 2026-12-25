@@ -295,16 +295,12 @@ DEVICE_FUNC inline auto get_nphixstargets(const int element, const int ion, cons
   return globals::elements[element].anumber;
 }
 
-[[gnu::pure]] [[nodiscard]] inline auto nlte_excited_level_limit(const int element, const int ion) -> int {
-  return ION_NLEVELS_EXCITED_NLTE(get_atomicnumber(element), get_ionstage(element, ion));
-}
-
 // Return true if (element,ion,level) is to be treated in NLTE.
 // (note this function returns true for the ground state,
 //  although it is stored separately from the excited NLTE states)
 [[gnu::pure]] [[nodiscard]] inline auto is_nlte(const int element, const int ion, const int level) -> bool {
   testmodeassert_valid_level(element, ion, level);
-  return level <= nlte_excited_level_limit(element, ion);
+  return level <= ION_NLEVELS_EXCITED_NLTE(get_atomicnumber(element), get_ionstage(element, ion));
 }
 
 // Return the elementindex associated with a given atomic number, or -1 if there is no element with the

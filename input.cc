@@ -2075,8 +2075,10 @@ void setup_nlte_levels() {
     if (globals::rank_in_node == 0 && elem_has_nlte_levels(element)) {
       for (int ion = 0; ion < get_nions(element); ion++) {
         const int nlevels = get_nlevels(element, ion);
+        const int nlevels_excited_nlte_max =
+            ION_NLEVELS_EXCITED_NLTE(get_atomicnumber(element), get_ionstage(element, ion));
         globals::elements[element].ions[ion].nlevels_excited_nlte =
-            nlevels > 1 ? std::clamp(nlte_excited_level_limit(element, ion), 0, nlevels - 1) : 0;
+            nlevels > 1 ? std::clamp(nlevels_excited_nlte_max, 0, nlevels - 1) : 0;
       }
     }
   }
