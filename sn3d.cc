@@ -1031,16 +1031,23 @@ void print_arrival_time_range(const std::vector<double>& spectrum_times_days) {
     if (spectrum_timestep.start < arrival_time_first || spectrum_timestep_end > arrival_time_last) {
       coverage = "It does not have the light of all the ejecta.";
       if (spectrum_timestep.start < arrival_time_first) {
-        coverage += std::format(" For this spectrum, the simulation must start at {:.2f} days or earlier.",
-                                spectrum_timestep.start / (1. + escape_surface_speed_on_c) / DAY);
+        const double latest_start_days = spectrum_timestep.start / (1. + escape_surface_speed_on_c) / DAY;
+        // A start at zero is invalid. Keep the precision of a limit below 0.01 days.
+        const double start_days =
+            latest_start_days < 0.01 ? latest_start_days : std::floor(latest_start_days * 100.) / 100.;
+        coverage += std::format(" For this spectrum, the simulation must start at {} days or earlier.", start_days);
       }
       if (spectrum_timestep_end > arrival_time_last) {
         // with FORCE_SPHERICAL_ESCAPE_SURFACE, the limit of the escape surface speed can be at or above c
-        coverage += (escape_surface_speed_on_c < 1.)
-                        ? std::format(" For this spectrum, the run must stop at {:.2f} days or later.",
-                                      spectrum_timestep_end / (1. - escape_surface_speed_on_c) / DAY)
-                        : " The limit of the escape surface speed is at or above the speed of light, so no stop "
-                          "time gives this spectrum.";
+        if (escape_surface_speed_on_c < 1.) {
+          const double earliest_stop_days = spectrum_timestep_end / (1. - escape_surface_speed_on_c) / DAY;
+          coverage += std::format(" For this spectrum, the run must stop at {:.2f} days or later.",
+                                  std::ceil(earliest_stop_days * 100.) / 100.);
+        } else {
+          coverage +=
+              " The limit of the escape surface speed is at or above the speed of light, so no stop "
+              "time gives this spectrum.";
+        }
       }
     }
     std::println("input check: the spectrum at {} days is the spectrum of timestep {}, from {:.2f} to {:.2f} days. {}",
@@ -1348,10 +1355,14 @@ void log_job_end(const bool terminate_early) {
   MPI_Barrier_allranks();
   const auto real_time_end = std::chrono::steady_clock::now();
   const auto wallclock_hours = std::chrono::duration<double>(real_time_end - real_time_start).count() / HOUR;
+  const auto timestep_range =
+      globals::timestep == globals::timestep_initial
+          ? std::string{"no timesteps"}
+          : std::format("pktprop ts {} to ts {} grid-preprop", globals::timestep_initial, globals::timestep - 1);
   printlnlog(
-      "sn3d finished (job: pktprop ts {} to ts {} grid-preprop, {:.3f} wallclock hours * {} processes * {} "
+      "sn3d finished (job: {}, {:.3f} wallclock hours * {} processes * {} "
       "threads = {:.3f} core hours)",
-      globals::timestep_initial, globals::timestep - 1, wallclock_hours, globals::nprocs, get_max_threads(),
+      timestep_range, wallclock_hours, globals::nprocs, get_max_threads(),
       wallclock_hours * globals::nprocs * get_max_threads());
 }
 

@@ -13,7 +13,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <format>
 #include <functional>
@@ -766,49 +765,30 @@ void set_nucdecayenergygamma(const int nucindex, const double value) { nuclides[
 // The neutron (Z = 0) is not an element, thus only the mass number 1 separates it from nitrogen: n1 and N1 are the
 // neutron, and each other mass number gives nitrogen, e.g. n14 and N14.
 auto get_nucstring_z(const std::string& strnuc) -> int {
-  const auto to_lowercase = [](const std::string_view text) {
-    std::string lowercase_text;
-    for (const unsigned char c : text) {
-      lowercase_text.push_back(static_cast<char>(std::tolower(c)));
-    }
-    return lowercase_text;
-  };
-
-  std::string elsymbol_lowercase = to_lowercase(strnuc);
-  std::erase_if(elsymbol_lowercase, [](const unsigned char c) { return std::isdigit(c) != 0; });
-
   const int a = get_nucstring_a(strnuc);
-  if (elsymbol_lowercase == "n" && a == 1) {
+  const auto elsymbol = std::string_view{strnuc}.substr(0, strnuc.find_first_of("0123456789"));
+  if (a == 1 && (elsymbol == "n" || elsymbol == "N")) {
     return 0;
   }
 
-  for (int z = 1; z <= Z_MAX; z++) {
-    if (elsymbol_lowercase == to_lowercase(elsymbols.at(z))) {
-      if (a < z) {
-        fatal_crash("the nuclide string '{}' has the mass number {}, which is below its atomic number {}", strnuc, a,
-                    z);
-      }
-      return z;
-    }
+  const int z = get_atomic_number_of_elsymbol(elsymbol);
+  if (z < 0) {
+    fatal_crash("Could not match the nuclide string '{}' to an element", strnuc);
   }
-  fatal_crash("Could not match the nuclide string '{}' to an element", strnuc);
+  if (a < z) {
+    fatal_crash("the nuclide string '{}' has the mass number {}, which is below its atomic number {}", strnuc, a, z);
+  }
+  return z;
 }
 
-// convert something like Ni56 to integer 56
 auto get_nucstring_a(const std::string& strnuc) -> int {
-  // find first digit character
-  auto i = 0ZU;
-  for (; i < strnuc.length(); i++) {
-    if (std::isdigit(static_cast<unsigned char>(strnuc[i])) != 0) {
-      break;
-    }
+  const auto first_digit = strnuc.find_first_of("0123456789");
+  if (first_digit == 0 || first_digit == std::string::npos) {
+    fatal_crash("The nuclide '{}' must have an element symbol and a mass number.", strnuc);
   }
-
-  // remove the non-digit charts
-  const std::string strmassnum = strnuc.substr(i);
-
-  const int a = std::atoi(strmassnum.c_str());
-  if (a <= 0) {
+  auto mass_number = std::string_view{strnuc}.substr(first_digit);
+  int a = 0;
+  if (!parse_next_token(mass_number, a) || !mass_number.empty() || a <= 0) {
     fatal_crash("the nuclide string '{}' must end with a positive mass number", strnuc);
   }
   return a;
