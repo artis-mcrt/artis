@@ -9,6 +9,16 @@ tail -F output_0-0.txt
 
 `tail -F` waits until `sn3d` makes the log file. Press Ctrl+C to stop following it.
 
+## The model folder lock
+
+Only one job can use the model folder at a time. This rule also applies to `sn3d -c` and `exspec`.
+Rank 0 creates `artis.pid` before the job changes any files. If the file exists, the new job stops.
+Rank 0 removes the file after all ranks finish. This also applies when `sn3d` stops before the wall time limit.
+
+After a crash, `artis.pid` can stay in the model folder. It gives the process number of rank 0, the path of the
+model folder and the host name of rank 0. Other ranks can still run after rank 0 stops.
+Check that all ranks of the previous job stopped. Only then remove `artis.pid` from the model folder.
+
 ## The logs
 
 `sn3d` writes one line with the name of the {term}`job folder` to the standard output, and then nothing more unless a crash
@@ -101,8 +111,9 @@ Read the line for each spectrum. The check can finish with `input check: complet
 from part of the ejecta. The suggested start and stop times are approximate. A change to `tmin_days` or `tmax_days`
 moves the edges of the timesteps. Repeat the check after each change.
 
-The check works in the folder `inputcheck` of the model folder, and it changes no other file of the model folder. The
-folder holds the log of each rank, e.g. `inputcheck/output_0-0.txt`, with the `mem_usage` lines for the memory of the
+The check writes its output in the folder `inputcheck` of the model folder. It also uses the
+[model folder lock](#the-model-folder-lock). The folder `inputcheck` holds the log of each rank, e.g.
+`inputcheck/output_0-0.txt`, with the `mem_usage` lines for the memory of the
 arrays. It also holds the files that a simulation writes before its first timestep, e.g. `timesteps.out`. Each check
 removes the folder of the check before it, so run only one check at a time in a model folder. A new simulation and
 `scripts/clean.sh` remove the folder too.

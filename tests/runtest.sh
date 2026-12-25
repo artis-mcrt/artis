@@ -193,6 +193,47 @@ case $step in
         checkroot=$(mktemp -d)
         trap 'rm -rf "$checkroot"' EXIT
 
+        # A job on another host owns this model folder. Each program must stop before it changes any files.
+        mkdir -p "$checkroot/locked/inputcheck"
+        touch "$checkroot/locked/inputcheck/keep"
+        printf '1073741824\n%s\nother-host\n' "$checkroot/locked" > "$checkroot/owner"
+        cp "$checkroot/owner" "$checkroot/locked/artis.pid"
+        check_locked_model_folder() {
+            local program=$1
+            shift
+            if (cd "$checkroot/locked" && "${mpirun_command[@]}" -np 2 "$modelpath/$program" "$@") > "$checkroot/lock.log" 2>&1 ||
+                ! grep -qF "Cannot create 'artis.pid'" "$checkroot/lock.log" ||
+                ! cmp "$checkroot/owner" "$checkroot/locked/artis.pid" ||
+                [ ! -f "$checkroot/locked/inputcheck/keep" ] || [ -e "$checkroot/locked/exspec.txt" ]; then
+                cat "$checkroot/lock.log" >&2
+                echo "[error] $program did not respect the lock on the model folder." >&2
+                exit 1
+            fi
+        }
+        check_locked_model_folder sn3d -c
+        check_locked_model_folder sn3d
+        check_locked_model_folder exspec
+
+        # A resumed job can write files in this folder but cannot list them.
+        jobfolder="$checkroot/resume/job_from_ts0010"
+        mkdir -p "$jobfolder"
+        cp "$modelpath/input-resume.txt" "$checkroot/resume/input.txt"
+        touch "$jobfolder/estimators_0004.out"
+        chmod 300 "$jobfolder"
+        # A privileged account can still read the folder.
+        if [ ! -r "$jobfolder" ]; then
+            status=0
+            (cd "$checkroot/resume" && "${mpirun_command[@]}" -np 2 "$modelpath/sn3d") > "$checkroot/scan.log" 2>&1 ||
+                status=$?
+            chmod 700 "$jobfolder"
+            if [ "$status" = 0 ] || ! grep -qF "Cannot list the files of the job folder" "$checkroot/scan.log" ||
+                [ -L "$checkroot/resume/output_0-0.txt" ]; then
+                cat "$checkroot/scan.log" >&2
+                echo "[error] sn3d must stop if it cannot list the files of the job folder." >&2
+                exit 1
+            fi
+        fi
+
         # Run sn3d -c for one case. $1 is the name of the case, and $2 is its model.txt. $3 is "complete" for a model
         # that sn3d must read, or the text of the stop message for a model that sn3d must stop for. Each other
         # argument is a text that the output must also have. An argument "file:name" makes the file name in the case

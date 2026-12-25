@@ -14,7 +14,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <format>
 #include <functional>
 #include <print>
@@ -106,7 +105,7 @@ auto main(int argc, char* argv[]) -> int {
 
   stop_for_command_line_option(argc, argv);
 
-  check_already_running();
+  const auto model_folder_owner = claim_model_folder();
 
   // the log lines of the other ranks go nowhere
   if (globals::my_rank == 0) {
@@ -205,9 +204,7 @@ auto main(int argc, char* argv[]) -> int {
     std::println("exspec: finished after {:.1f} seconds", exspec_duration);
   }
 
-  MPI_Finalize();
-
-  std::filesystem::remove("artis.pid");
+  finalise_mpi_and_release_model_folder(model_folder_owner);
 
   return 0;
 }

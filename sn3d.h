@@ -1,70 +1,67 @@
-// Small shared helpers for the simulation executables: the already-running lock check and
+// Small shared helpers for the simulation executables: the lock on the model folder and
 // inline numeric utilities (vector sizing, tolerance comparisons, cumulative sampling, and bin-index lookups).
 
 #ifndef SN3D_H
 #define SN3D_H
 
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <cmath>
-#include <csignal>
-#include <cstdarg>
 #include <cstddef>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <ios>
-#include <iostream>
 #include <iterator>
 #include <print>
-#include <sstream>
 #include <string>
 #include <vector>
+
+#pragma clang unsafe_buffer_usage begin
+#include <mpi.h>
+#pragma clang unsafe_buffer_usage end
 
 #include "mpi_logging.h"
 #include "outputfilestream.h"
 
-[[nodiscard]] inline auto is_pid_running(pid_t pid) -> bool {
-  while (waitpid(-1, nullptr, WNOHANG) > 0) {
-    // Wait for defunct....
+// A process number identifies a process only on its own host. Other ranks can still run after rank 0 stops.
+// Only the owner removes the file. After a crash the user must check the job before removal.
+[[nodiscard]] inline auto claim_model_folder() -> std::string {
+  std::string owner;
+  if (globals::my_rank == 0) {
+    std::string host(MPI_MAX_PROCESSOR_NAME, '\0');
+    int length = 0;
+    assert_always(MPI_Get_processor_name(host.data(), &length) == MPI_SUCCESS);
+    host.resize(length);
+    owner = std::format("{}\n{}\n{}\n", getpid(), std::filesystem::current_path().generic_string(), host);
+    auto pidfile = open_uncompressed_output_file("artis.pid", std::ios::noreplace);
+    std::print(pidfile, "{}", owner);
+    pidfile.close();
+    assert_always(!pidfile.fail());
   }
 
-  return (kill(pid, 0) == 0);
+  // Each rank must wait for the claim before it changes any files.
+  MPI_Barrier_allranks();
+  return owner;
 }
 
-inline void check_already_running() {
-  if (globals::my_rank == 0) {
-    const pid_t artispid = getpid();
-
-    if (std::filesystem::exists("artis.pid")) {
-      auto pidfile = std::fstream("artis.pid", std::ios::in);
-      pid_t artispid_in = 0;
-      std::string line;
-      std::getline(pidfile, line);
-      std::istringstream{line} >> artispid_in;
-      std::getline(pidfile, line);
-      pidfile.close();
-      if (is_pid_running(artispid_in) && std::filesystem::current_path().generic_string() == line) {
-        fatal_crash(
-            "artis or exspec is already running in this folder with existing pid {}. Refusing to "
-            "start. (delete artis.pid if you are sure this is incorrect)",
-            artispid_in);
-      }
-    }
-
-    auto pidfile = open_uncompressed_output_file("artis.pid");
-    std::println(pidfile, "{}", artispid);
-    std::println(pidfile, "{}", std::filesystem::current_path().generic_string());
-  }
-
-  // make sure rank 0 checked for a pid file before we proceed
+inline void finalise_mpi_and_release_model_folder(const std::string& owner) {
   MPI_Barrier_allranks();
+  MPI_Finalize();
+  if (globals::my_rank == 0) {
+    // An input check changes the current folder. Only the plain file in the model folder can hold this lock.
+    const auto filename = globals::path_to_modelfolder + "artis.pid";
+    assert_always(std::filesystem::is_regular_file(std::filesystem::symlink_status(filename)));
+    auto pidfile = std::ifstream(filename);
+    std::string current_owner(owner.size(), '\0');
+    if (!pidfile.read(current_owner.data(), static_cast<std::streamsize>(current_owner.size())) ||
+        current_owner != owner || pidfile.peek() != std::char_traits<char>::eof()) {
+      fatal_crash("The file '{}' changed. This job cannot remove it.", filename);
+    }
+    assert_always(std::filesystem::remove(filename));
+  }
 }
 
 template <typename T>

@@ -958,6 +958,9 @@ void setup_jobfolder() {
         fatal_crash("could not remove '{}' from the job folder: {}", entry.path().string(), ec.message());
       }
     }
+    if (ec) {
+      fatal_crash("Cannot list the files of the job folder '{}'. {}", globals::jobfolder, ec.message());
+    }
 
     // the simulation continues without the log symlink, so a failure gives only a warning
     const auto linktarget = get_jobfolder_filepath(linkname);
@@ -972,7 +975,7 @@ void setup_jobfolder() {
   MPI_Barrier_allranks();
 }
 
-// An input check works in the folder inputcheck of the model folder, so that it changes no other file there.
+// An input check writes its output in inputcheck to keep the output of the simulation intact.
 void enter_inputcheck_folder() {
   const auto* const foldername = "inputcheck";
   std::error_code ec;
@@ -984,8 +987,7 @@ void enter_inputcheck_folder() {
     if (ec) {
       fatal_crash("could not make an empty folder '{}': {}", foldername, ec.message());
     }
-    std::println("input check: sn3d writes into the folder '{}' and changes no other file of the model folder",
-                 foldername);
+    std::println("input check: sn3d writes its output in the folder '{}'", foldername);
   }
   MPI_Barrier_allranks();
   std::filesystem::current_path(foldername, ec);
@@ -1367,11 +1369,10 @@ auto main(int argc, char* argv[]) -> int {
 
   const auto options = parse_command_line(argc, argv);
 
+  const auto model_folder_owner = claim_model_folder();
   if (options.check_inputs_only) {
     enter_inputcheck_folder();
   }
-
-  check_already_running();
 
   setup_jobfolder();
 
@@ -1445,8 +1446,7 @@ auto main(int argc, char* argv[]) -> int {
       }
       std::println("input check: complete");
     }
-    MPI_Finalize();
-    std::filesystem::remove("artis.pid");
+    finalise_mpi_and_release_model_folder(model_folder_owner);
     return 0;
   }
 
@@ -1475,9 +1475,7 @@ auto main(int argc, char* argv[]) -> int {
 
   log_job_end(terminate_early);
 
-  MPI_Finalize();
-
-  std::filesystem::remove("artis.pid");
+  finalise_mpi_and_release_model_folder(model_folder_owner);
 
   return 0;
 }
