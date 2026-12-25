@@ -359,10 +359,8 @@ void init_spectra(Spectra& spectra, const std::string_view label, const double n
       spectra.emissionalltimesteps = MPI_shared_array<double>(globals::ntimesteps * MNUBINS * get_proccount());
     }
 
-    if (do_true_emission) {
-      if (spectra.trueemissionalltimesteps.empty()) {
-        spectra.trueemissionalltimesteps = MPI_shared_array<double>(globals::ntimesteps * MNUBINS * get_proccount());
-      }
+    if (do_true_emission && spectra.trueemissionalltimesteps.empty()) {
+      spectra.trueemissionalltimesteps = MPI_shared_array<double>(globals::ntimesteps * MNUBINS * get_proccount());
     }
   }
 
