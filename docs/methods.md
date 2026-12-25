@@ -88,9 +88,9 @@ distance $d$ is the path of the packet.
 Code: `grid.cc` (see [Code map](codemap.md)).
 
 The formulas of this page have the densities and the time $t$ of the rest frame. This is the method with
-[USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) false, which every preset has.
-With the value true, the code uses the comoving densities and the proper time of the matter. Each model cell has one
-Lorentz factor from the volume average of $v^2$ in the cell:
+[USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) false, which each preset of
+[Option presets](presets.md) has. With the value true, the code uses the comoving densities and the proper time of the
+matter. Each model cell has one Lorentz factor from the volume average of $v^2$ in the cell:
 
 $$
 \gamma = \frac{1}{\sqrt{1 - \langle v^2 \rangle / c^2}}
@@ -705,17 +705,18 @@ matter. The composition of a cell changes only by the decays.
 - With [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift) false, the Doppler factor of
   the frequency is the first-order factor $1 - \mathbf{n} \cdot \mathbf{v} / c$. The `classic`, the `nltenebular`,
   and the `nltephotospheric` presets have this value.
-- With [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) false, which every
-  preset has, the densities use the volume in the rest frame, so they are a factor $\gamma$ above the comoving
-  densities. All opacities and rates use these densities. The decays, the adiabatic cooling, and the Sobolev optical
-  depth use the time $t$ in the rest frame, which is a factor $\gamma$ above the proper time of the matter. The Sobolev
-  optical depth of a line is then a factor $\gamma^2$ too large.
+- With [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) false, which each
+  preset of [Option presets](presets.md) has, the densities use the volume in the rest frame, so they are a factor
+  $\gamma$ above the comoving densities. All opacities and rates use these densities. The decays, the adiabatic
+  cooling, and the Sobolev optical depth use the time $t$ in the rest frame, which is a factor $\gamma$ above the
+  proper time of the matter. The Sobolev optical depth of a line is then a factor $\gamma^2$ too large.
 - With [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length) false, which
-  every preset has, the path-length {term}`estimators <estimator>` of the r-packets add $\varepsilon_\mathrm{cmf} \, ds$
-  for a path $ds$ in the rest frame (see [the radiation field model](#the-radiation-field-model)). With the full
-  Doppler factor, the mean intensity is then $\gamma (J + \beta H)$ and not $J$. With the first-order Doppler factor,
-  it is $J + \beta H$ to first order in $\beta$. $H$ is the radial Eddington flux in the comoving frame, and
-  $\beta = v/c$. The estimator of the gamma-ray deposition always has the comoving path length.
+  each preset of [Option presets](presets.md) has, the path-length {term}`estimators <estimator>` of the r-packets add
+  $\varepsilon_\mathrm{cmf} \, ds$ for a path $ds$ in the rest frame (see
+  [the radiation field model](#the-radiation-field-model)). With the full Doppler factor, the mean intensity is then
+  $\gamma (J + \beta H)$ and not $J$. With the first-order Doppler factor, it is $J + \beta H$ to first order in
+  $\beta$. $H$ is the radial Eddington flux in the comoving frame, and $\beta = v/c$. The estimator of the gamma-ray
+  deposition always has the comoving path length.
 
 ### The gas state
 

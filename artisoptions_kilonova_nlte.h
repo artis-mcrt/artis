@@ -187,9 +187,9 @@ constexpr bool POL_ON = false;
 
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT = true;
 
-constexpr bool USE_COMOVING_DENSITY_AND_PROPER_TIME = false;
+constexpr bool USE_COMOVING_DENSITY_AND_PROPER_TIME = true;
 
-constexpr bool RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH = false;
+constexpr bool RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH = true;
 
 constexpr bool FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL = false;
 
