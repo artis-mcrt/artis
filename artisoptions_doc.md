@@ -494,7 +494,8 @@ constexpr ParticleThermalisationScheme PARTICLE_THERMALISATION_SCHEME;
 // The deposited fraction is 1 - exp(-tau). BARNES takes tau = (t_ineff / t)^2, with t_ineff from the ejecta mass and
 // the mean ejecta velocity. WOLLAEGER takes the radial optical depth to the edge of the grid of a grey opacity of
 // 0.1 cm^2/g. GUTTMAN takes the mean over 100 random directions of 1 - exp(-tau) with a grey opacity of
-// 0.03 cm^2/g. These opacities are constants in gammapkt.cc, and no option changes them.
+// 0.03 cm^2/g. The directions are isotropic in the rest frame, or in the comoving frame with
+// USE_COMOVING_DENSITY_AND_PROPER_TIME. These opacities are constants in gammapkt.cc, and no option changes them.
 constexpr GammaThermalisationScheme GAMMA_THERMALISATION_SCHEME;
 
 // Use the XCOM table for the gamma-ray photoelectric absorption instead of the Si and Fe power laws of
@@ -534,6 +535,49 @@ constexpr bool POL_ON;
 // and the walk over the binned opacities then use a linear interpolation of the frequency along the path. The
 // aberration of a direction and the solid-angle factor of a virtual packet are exact for both values.
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT;
+
+// Select the frame of the density and of the time in the calculation of the gas state, the opacities, and the decays:
+// - false: the densities are the mass and the particle numbers per volume in the rest frame, and the time is the time t
+//   since the explosion in the rest frame.
+// - true: the densities are the comoving densities, which are a factor gamma lower, and the time of the matter is the
+//   proper time t / gamma. gamma is 1 / sqrt(1 - <v^2> / c^2), and <v^2> is the volume average of v^2 in the model
+//   cell.
+// With true, these quantities change:
+// - each number density and each mass density, and thus each opacity and each rate that depends on them;
+// - the Sobolev optical depth of a line, tau = (B_lu n_l - B_ul n_u) (h c / 4 pi) t / gamma, because the comoving
+//   velocity gradient of a relativistic homologous flow is gamma / t in each direction (Jeffery 1995, ApJ, 440,
+//   810-814, doi:10.1086/175315). The detailed line estimators of DETAILED_LINE_ESTIMATORS_ON use the same time;
+// - the adiabatic cooling rate 3 p gamma / t, and the time interval of NLTE_TIME_DEPENDENT_FIRST_TIMESTEP;
+// - the decays and their energy release, which are slower by a factor gamma in the rest frame;
+// - the collisional energy loss of the non-thermal particles of PARTICLE_THERMALISATION_SCHEME;
+// - the gamma-ray optical depth of the WOLLAEGER and the GUTTMAN schemes, which also gets the Doppler factor. The
+//   density and the Doppler factor are then those at the midpoint of the path in each cell. The random directions of
+//   GUTTMAN are then isotropic in the comoving frame;
+// - the grey optical depth that selects the thick cells, and the column grey_depth of the estimator files. Both are a
+//   factor gamma lower, because the estimate multiplies the comoving density by the distance in the rest frame.
+// The densities of model.txt stay densities in the rest frame at the snapshot time, so the masses do not change. The
+// decays start at the snapshot time. The number densities in the estimator files and in the nlte files are comoving
+// densities, so their product with the volume in the rest frame is a factor gamma too low. The analytic powers in
+// deposition.out are the comoving energy per time in the rest frame. The BARNES schemes use the time in the rest frame
+// for both values.
+// True needs USE_RELATIVISTIC_DOPPLER_SHIFT.
+constexpr bool USE_COMOVING_DENSITY_AND_PROPER_TIME;
+
+// Use the comoving path length in the path-length estimators of the r-packets. A path ds in the rest frame has the
+// length D ds in the comoving frame, with the Doppler factor D = nu_cmf / nu_rf. The mean intensity is then
+// J = sum(e_cmf D ds) / (4 pi V dt), because V dt has the same value in both frames. The r-packets see the comoving
+// opacity times D, so the estimated heating then agrees with the energy that the packets lose. The option applies to
+// the estimators of:
+// - J, nu J, and the bins of the radiation field;
+// - the free-free heating and the bound-free heating;
+// - the photoionisation rates.
+// The option does not change the estimators of DETAILED_LINE_ESTIMATORS_ON. They use the time of the Sobolev optical
+// depth, so the excitation rates agree with the absorptions of the packets. J of these lines is exact only with
+// USE_COMOVING_DENSITY_AND_PROPER_TIME true.
+// With the value false, the sum has the path ds of the rest frame. J is then too large by a term of order v/c where the
+// radiation flows outwards in the comoving frame. Equation 152 of Noebauer & Sim (2019), Living Reviews in
+// Computational Astrophysics, 5, 1, doi:10.1007/s41115-019-0004-9 has the comoving energy and path length.
+constexpr bool RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH;
 
 // Select how sn3d samples the frequency of a free-bound photon. The distribution is the energy-weighted
 // emissivity sigma_bf(nu) nu^3 exp(-h (nu - nu_edge) / (k T_e)) on the range of the photoionisation cross-section

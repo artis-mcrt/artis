@@ -1,9 +1,8 @@
 # Input files
 
-Put these files in the {term}`model folder`. Keep the ARTIS source folder, or a symlink to it, in the model folder with the
-name `artis`. The code looks for an input file in the model folder, then in `data/`, and then in `artis/data/`. It
-thus finds the physics data that comes with the source, and you copy nothing (see
-[Atomic and model data](data.md)).
+Put these files in the {term}`model folder`. Keep the ARTIS source folder, or a symlink to it, in the model folder with
+the name `artis`. The code looks for an input file in the model folder, then in `data/`, and then in `artis/data/`. It
+thus finds the physics data that comes with the source, and you copy nothing (see [Atomic and model data](data.md)).
 
 A build with libzstd also reads a text input file in zstd compressed form, e.g. `model.txt.zst`,
 `transitiondata.txt.zst`, or `packets/packets00_0000.out.zst` for `exspec`. Within each folder, the plain file has
@@ -23,6 +22,7 @@ priority. Keep the active [run parameters](#inputtxt) in the plain file `input.t
 | [recombrates.txt](#recombratestxt) | no | the recombination rate coefficients for the calibration |
 | [autoion.txt](#autoiontxt) | no | the autoionisation rates |
 | [gamma_*.txt](#the-gamma-ray-line-files) | for nine nuclides | the gamma-ray lines of each nuclide, which come with the source in `artis/data` |
+| [the other files of `data/`](#the-physics-data-files-of-data) | the decay files in each run, each other file only with its option | the decay data, the tables of the non-thermal solver, the charge transfer fits, and the XCOM table, which come with the source in `artis/data` |
 
 `sn3d` stops if it finds `abundances.txt` or `Ye.txt` with a model of [format version 2](#format-version-2).
 
@@ -59,12 +59,12 @@ The {term}`timesteps <timestep>`:
   `timestep_start`, and it must not be more than `ntimesteps`.
 - Give the number of timesteps as the stop value for the whole model. Long simulations run in several jobs, and the
   wall-time mechanism (`sn3d -w`) advances the start timestep at each restart and keeps the stop value.
-- A smaller stop value makes the simulation stop earlier, e.g. to examine the partial results. The simulation
-  continues only after you edit `input.txt`. The last {term}`restart files <restart file>` of such a run hold the start of its last
-  timestep. The continuation job therefore propagates that timestep again and writes its spectra and light curves
+- A smaller stop value makes the simulation stop earlier, e.g. to examine the partial results. The simulation continues
+  only after you edit `input.txt`. The last {term}`restart files <restart file>` of such a run hold the start of its
+  last timestep. The continuation job therefore propagates that timestep again and writes its spectra and light curves
   again.
-- `sn3d` writes the restart files at the start of each timestep after the first timestep of the job, so give a job at
-  least two timesteps. A job of one timestep writes no restart files.
+- Give a job at least two timesteps. A job of one timestep writes no restart files (see
+  [When sn3d writes the restart files](running.md#when-sn3d-writes-the-restart-files)).
 - `tmin_days` must be more than 0 and less than `tmax_days`. The snapshot time of `model.txt` must not be after
   `tmin_days`.
 
@@ -74,9 +74,8 @@ The {term}`LTE` timesteps and the grey cells:
 - With a nonzero `RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY`, `num_lte_timesteps` must be `ntimesteps` or larger.
 - With the Spencer-Fano solver (`NT_SCHEME`), the first solution comes at the timestep `num_lte_timesteps` + 1.
 - `sn3d` estimates the grey optical depth of each cell as its grey opacity, times its density, times the distance from
-  the cell to the outer boundary of the model. A cell with a depth of
-  `optical_depth_is_thick` or more gets the {term}`grey opacity` treatment. This applies to each timestep before the timestep
-  `num_grey_timesteps`.
+  the cell to the outer boundary of the model. A cell with a depth of `optical_depth_is_thick` or more gets the
+  {term}`grey opacity` treatment. This applies to each timestep before the timestep `num_grey_timesteps`.
 
 At the start of a new simulation, `sn3d` writes the rank count and the standard comments to `input.txt`.
 It saves a copy in `input-newrun.txt`. At each restart point, it updates only `input.txt`.
@@ -286,10 +285,10 @@ The cells:
 - Each cell line must have one value for each name of the key `columns`. This also applies to the line of an empty
   cell. `sn3d` stops for a line with fewer values or with more values. It also stops for a value outside the limits
   of its column in the line of an empty cell, e.g. a negative mass fraction, although it stores no value of that cell.
-- The cell id is the index of the cell in the grid of the edges, and the first index is 0. The index of the first
-  axis changes fastest. For example, the cell of a 3D spherical model with the indices i_r, i_costheta, and i_phi
-  has the id i_r + n_r * (i_costheta + n_costheta * i_phi). The index i_costheta counts from the -z axis. A Cartesian model has x as its first axis, and a cylindrical model
-  has rcyl.
+- The cell id is the index of the cell in the grid of the edges, and the first index is 0. The index of the first axis
+  changes fastest. For example, the cell of a 3D spherical model with the indices i_r, i_costheta, and i_phi has the id
+  i_r + n_r * (i_costheta + n_costheta * i_phi). The index i_costheta counts from the -z axis. A Cartesian model has x
+  as its first axis, and a cylindrical model has rcyl.
 - The cell ids must increase through the file. A cell with no line is an empty cell. Thus the file needs a line only
   for a cell that is not empty, and it must have one cell line or more.
 - `sn3d` calculates the number of cells as the product of the numbers of cells on the axes. `sn3d` stops if a cell id
@@ -305,12 +304,12 @@ The cells:
 A 1D spherical, a 2D cylindrical, or a 3D Cartesian model gives the same grid in format version 1 and in format
 version 2. The density of a 1D cell can differ in the last digits, because version 1 holds its logarithm.
 
-For a 2D spherical or a 3D spherical model without [GRID_TYPE_OVERRIDE](options.md#grid_type_override), the
-propagation grid has the cells of the model. A boundary of cos(theta) is a cone around the z axis, and a boundary of
-phi is a half of a plane through the z axis. These boundaries have constant velocity coordinates, thus they do not move
-in the homologous expansion. A ray through the centre enters the cell of its outgoing direction. A ray that misses
-the centre crosses each angular boundary that it meets. `sn3d` stops if the outer radius of the first radial shell is not
-above 1e5 cm at the start time.
+For a 2D spherical or a 3D spherical model without [GRID_TYPE_OVERRIDE](options.md#grid_type_override), the propagation
+grid has the cells of the model. A boundary of cos(theta) is a cone around the z axis, and a boundary of phi is a half
+of a plane through the z axis. These boundaries have constant velocity coordinates, thus they do not move in the
+homologous expansion. A ray through the centre enters the cell of its outgoing direction. A ray that misses the centre
+crosses each angular boundary that it meets. `sn3d` stops if the outer radius of the first radial shell is not above 1e5
+cm at the start time.
 
 ### Mirror symmetry
 
@@ -524,8 +523,8 @@ An ion with a table for an excited level must also have a table for its ground l
 ## vpkt.txt
 
 Required when virtual packets are enabled (`VPKT_ON` in `artisoptions.h`). The file sets the observer directions, the
-number of spectra for each observer, and the ranges of time and wavelength. `artistools makevpktinput` writes the
-file for a model. See
+number of spectra for each observer, and the ranges of time and wavelength. `artistools makevpktinput` writes the file
+for a model. See
 [tests/classicmode_3d_inputfiles/vpkt.txt](https://github.com/artis-mcrt/artis/blob/main/tests/classicmode_3d_inputfiles/vpkt.txt)
 for an example.
 
@@ -557,10 +556,10 @@ The opacity value of a spectrum removes one part of the opacity along the path o
 | -4 | no electron scattering opacity |
 | a positive number Z | no line opacity of the element with the atomic number Z. A run with `VPKT_USE_BINNED_OPACITIES` cannot use this value. |
 
-The ranges have limits. The time range of the spectra must be inside the range from `VSPEC_TIMEMIN` to
-`VSPEC_TIMEMAX` and inside the time range of the model. The wavelength ranges of the spectra must be inside the
-range that the frequencies `VSPEC_NUMAX` and `VSPEC_NUMIN` of `vpkt.h` give, which is 3500 to 10000 Angstroms. The ranges of the velocity grid map must be inside the ranges of the
-spectra.
+The ranges have limits. The time range of the spectra must be inside the range from `VSPEC_TIMEMIN` to `VSPEC_TIMEMAX`
+and inside the time range of the model. The wavelength ranges of the spectra must be inside the range that the
+frequencies `VSPEC_NUMAX` and `VSPEC_NUMIN` of `vpkt.h` give, which is 3500 to 10000 Angstroms. The ranges of the
+velocity grid map must be inside the ranges of the spectra.
 
 ## Ye.txt
 
@@ -570,8 +569,8 @@ Only a model with a `model.txt` of format version 1 can have this file. `sn3d` s
 fraction.
 
 Each value must be in the range from 0 to 1, and `sn3d` accepts a value up to 1.001 for the rounding. With
-`RPKT_GREY_TYPE = TANAKA2020_ELECTRONFRAC`, each cell with matter
-needs an electron fraction above 0 from this file or from that column, or the run stops. The file can have no comment lines.
+`RPKT_GREY_TYPE = TANAKA2020_ELECTRONFRAC`, each cell with matter needs an electron fraction above 0 from this file or
+from that column, or the run stops. The file can have no comment lines.
 
 ```text
 <number of rows>
@@ -633,8 +632,9 @@ transition:
 
 ## The gamma-ray line files
 
-The `data` folder of the repository holds the gamma-ray lines of many nuclides, but not of each nuclide. The file of a nuclide has the name
-`gamma_<nuclide>.txt` with lower-case letters, e.g. `gamma_ni56.txt`. The file can have comment lines.
+The `data` folder of the repository holds the gamma-ray lines of many nuclides, but not of each nuclide. The file of a
+nuclide has the name `gamma_<nuclide>.txt` with lower-case letters, e.g. `gamma_ni56.txt`. The file can have comment
+lines.
 
 ```text
 <number of lines>
@@ -651,3 +651,83 @@ the run and has no file:
 - Ni57 and Co57;
 - Sc44;
 - Fe52 and Mn52.
+
+## The physics data files of data
+
+The `data` folder of the repository also holds the files of this section. A run needs no change of them.
+[Atomic and model data](data.md#the-physics-data-of-the-repository) gives the source of each file. Each file can have
+comment lines. The values of a row have a space between them, except in the Auger table. `sn3d` looks for each file in
+the model folder first, so a copy in the model folder replaces the file of the repository.
+
+### The decay data files
+
+`sn3d` reads these four files in each run. The comment lines at the top of each file name its columns. In the first
+three files, they also say how the values come from the source.
+
+| File | Columns of a row |
+| --- | --- |
+| `betaminusdecays.txt` | A, Z, the Q value [MeV], the mean gamma-ray energy [MeV], the mean electron energy [MeV], the mean neutrino energy [MeV], and the mean life [s]. `sn3d` does not use the neutrino energy. |
+| `alphadecays.txt` | A, Z, the branching ratio of the alpha decay, the branching ratio of the beta-minus decay, the half-life [s], the Q value of the alpha decay [MeV], the Q value of the beta-minus decay [MeV], the mean alpha energy [MeV], the mean gamma-ray energy [MeV], and the mean beta energy [MeV] |
+| `fissiondecays.txt` | A, Z, the Q value [MeV], the gamma-ray energy [MeV], the kinetic energies of the two fragments [MeV], the masses of the two fragments, the atomic numbers of the two fragments, and the mean life [s]. `sn3d` uses A, Z, the Q value, the two kinetic energies, and the mean life. |
+
+- The energies are means for one decay of the parent nuclide, summed over its decay branches.
+- `alphadecays.txt` must have a maximum of one row for each nuclide. For a nuclide that both files hold, `sn3d` keeps
+  the mean life, the electron energy, and the gamma-ray energy of `betaminusdecays.txt`.
+- A nuclide of `fissiondecays.txt` must not have decay data from a different source.
+
+`fissionproducts_GEF_100keV.txt` gives the products of each spontaneous fission. It has one block for each parent
+nuclide:
+
+```text
+<Z of the parent> <A of the parent>
+<mean number of neutrons> <number of product rows> <mean Q value in MeV>
+<A of the product> <Z of the product> <yield before the neutron emission> <yield>
+```
+
+The third line occurs once for each product, and the yields are in percent for each fission. `sn3d` uses the last yield
+of each row. It stops if the yields of a parent that `fissiondecays.txt` holds do not sum to between 190 and 210
+percent. That range is approximately two nuclei for each fission. The Q value of this file replaces the Q value of
+`fissiondecays.txt`.
+
+### The data files of the non-thermal solver
+
+`sn3d` reads these files only with a value of [NT_SCHEME](options.md#nt_scheme) other than `NT_OFF`.
+
+- `binding_energies_lotz1970.txt` and `electron_shell_occupancy.txt` have the same layout. The first row that is not
+  a comment gives the number of subshells and the number of elements. Then one row for each element gives the atomic
+  number and one value for each subshell, from K to Q1. The values are the binding energy in eV, or the number of
+  electrons in the neutral atom. The rows must be in the sequence of the atomic number, from 1.
+- `collion.txt` holds the fits of the impact ionisation cross-sections, and only the Spencer-Fano solver reads it.
+  The first row gives the number of rows. Each later row is one shell of one ion:
+
+  ```text
+  <Z> <number of bound electrons> <n> <l> <ionisation potential in eV> <A> <B> <C> <D>
+  ```
+
+  The number of rows must agree with the first row. With u as the ratio of the electron energy to the ionisation
+  potential I in eV, the cross-section in cm^2 is
+  `1e-14 * (A (1 - 1/u) + B (1 - 1/u)^2 + C ln(u) + D ln(u) / u) / (u I^2)`. An ion with no row gets the formula of Lotz
+  (1967), Z. Phys., 206, 205-211, doi:10.1007/BF01325928, with the subshells of the two files above. The log names each
+  such ion.
+- `auger-km1993-table2.txt` is table 2 of Kaastra & Mewe (1993), A&AS, 97, 443-482, bibcode 1993A&AS...97..443K, in the
+  fixed-width layout of the publication. The Spencer-Fano solver reads it when
+  [NT_MAX_AUGER_ELECTRONS](options.md#nt_max_auger_electrons) is above 0. Do not change the widths of the columns.
+
+### chargetransfer.txt
+
+`sn3d` reads this file only with [ENABLE_CHARGE_TRANSFER_REACTIONS](options.md#enable_charge_transfer_reactions). The
+first row that is not a comment gives the number of reactions. Each later row is one reaction:
+
+```text
+<Z_acc> <ionstage_acc> <Z_don> <ionstage_don> <a> <b> <c> <d> <eexp> <tmin> <tmax> <autoreverse>
+```
+
+The acceptor ion takes an electron from the donor ion. The comment lines at the top of the file give the formula of the
+rate coefficient, the meaning of each value, and the source of each reaction. The script `makeartischargetransferfile`
+of [artisatomic](https://github.com/artis-mcrt/artisatomic) writes the file. Change the script and not the file.
+
+### xcom_photoion_data.txt
+
+`sn3d` reads this file only with [GAMMA_USE_XCOM_PHOTOION](options.md#gamma_use_xcom_photoion). Each row gives the
+atomic number, the photon energy in MeV, and the photoelectric cross-section in barns for each atom. The file holds
+the elements with the atomic numbers 1 to 100.

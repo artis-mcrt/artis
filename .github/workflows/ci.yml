@@ -384,6 +384,11 @@ jobs:
                   done
                   trap - EXIT
 
+            - name: Compare the values of the Quickstart page with the test run
+              # docs/quickstart.md and docs/planning.md quote values of this test, e.g. the range of the arrival times
+              if: always() && matrix.testname == 'kilonova_1d' && inputs.testmode != 'ON' && env.TEXT_ONLY_CHANGE != 'true'
+              run: python3 scripts/check_docs.py --quickstart-testrun tests/${{ matrix.testname }}_testrun
+
             - name: Prepare for next steps
               if: always() && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/${{ matrix.testname }}_testrun
@@ -541,6 +546,8 @@ jobs:
                   # this job has 2 ranks and the checksum jobs have 4, so this keeps the packets of each rank
                   cd kilonova_1d_testrun
                   setoption NUM_PACKETS '1.6e5'
+                  # each cell then calculates its own decay coefficients in the parallel loop
+                  setoption USE_COMOVING_DENSITY_AND_PROPER_TIME 'true'
 
             - name: Compile
               run: |

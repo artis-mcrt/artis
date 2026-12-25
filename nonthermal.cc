@@ -1580,10 +1580,11 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
           const double ntcollexc_ratecoeff = ntexc.ratecoeffperdeposition * deposition_rate_density;
           const auto statweight_upper = stat_weight(upper_uniquelevelindex);
 
-          const double t_mid = globals::timesteps[timestep].mid;
+          const double proper_time_since_explosion =
+              globals::timesteps[timestep].mid / grid::get_lorentz_factor(nonemptymgi);
           const double radexc_ratecoeff = rad_excitation_ratecoeff(
               nonemptymgi, statweight_upper, globals::alltrans.einstein_A[alltransindex], epsilon_trans, nnlevel_lower,
-              nnlevel_upper, statweight_lower, alltransindex, t_mid);
+              nnlevel_upper, statweight_lower, alltransindex, proper_time_since_explosion);
 
           const double collexc_ratecoeff =
               col_excitation_ratecoeff(T_e, grid::get_clumpfactor(nonemptymgi) * nne, epsilon_trans, statweight_upper,

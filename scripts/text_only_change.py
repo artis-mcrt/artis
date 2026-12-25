@@ -11,6 +11,7 @@ otherwise. An empty list gives "false". ci.yml uses the result to skip the simul
 Each path that is not on the allowlist gives "false". Examples of these paths are:
 
 - a file of tests/, .github/, scripts/, or data/;
+- docs/quickstart.md and docs/planning.md, because the kilonova_1d job compares them with the output files of its run;
 - the Makefile;
 - a C++ file;
 - a preset.
@@ -35,9 +36,15 @@ TEXT_FILES_IN_REPO_ROOT = frozenset({
 # the files of the documentation site. ci-checks.yml builds the site for each push
 TEXT_FOLDER_PREFIXES = ("docs/",)
 
+# the kilonova_1d job of ci.yml compares these pages with the output files of its run (check_docs.py
+# --quickstart-testrun), so a change of one of them needs the simulations
+PAGES_THAT_A_TEST_JOB_READS = frozenset({"docs/planning.md", "docs/quickstart.md"})
+
 
 def is_text_file(path: str) -> bool:
     """Tell if no build and no end-to-end test reads the file at this path of the repository."""
+    if path in PAGES_THAT_A_TEST_JOB_READS:
+        return False
     return path in TEXT_FILES_IN_REPO_ROOT or path.startswith(TEXT_FOLDER_PREFIXES)
 
 
