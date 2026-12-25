@@ -246,10 +246,14 @@ void read_decaydata() {
   gamma_spectra.resize(decay::get_num_nuclides(), {});
 
   if (globals::my_rank == 0) {
-    // rename the files of the old naming scheme, which had no mass number
-    for (const auto& [oldname, newname] :
-         std::array{std::pair{"ni_lines.txt", "gamma_ni56.txt"}, std::pair{"co_lines.txt", "gamma_co56.txt"}}) {
-      if (!std::filesystem::exists(newname) && std::filesystem::exists(oldname)) {
+    // Keep the same priority as read_gamma_tables() when the model folder has more than one table.
+    for (const auto* symbol : {"ni", "co"}) {
+      const auto oldname = std::format("{}_lines.txt", symbol);
+      const auto newname = std::format("gamma_{}56.txt", symbol);
+      if (std::filesystem::exists(oldname) && !std::filesystem::exists(newname) &&
+          !std::filesystem::exists(newname + ".zst") &&
+          !std::filesystem::exists(std::format("{}56_lines.txt", symbol)) &&
+          !std::filesystem::exists(std::format("{}56_lines.txt.zst", symbol))) {
         std::error_code rename_error;
         std::filesystem::rename(oldname, newname, rename_error);
         if (rename_error) {
