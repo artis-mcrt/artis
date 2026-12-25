@@ -329,20 +329,9 @@ void calculate_cooling_rates(const int nonemptymgi, HeatingCoolingRates* heating
   }
 }
 
-// Build the list of cooling processes that a k-packet can convert through.
-//
-// The list holds one free-free term per ion with a charge, one collisional excitation term per level with an
-// upward transition, and one collisional ionisation and one free-bound term per (ionising level, photoionisation
-// target). set_ncoolingterms() counts them.
-void setup_coolinglist() {
-  set_ncoolingterms();
-  assert_always(ncoolingterms > 0);
-  coolinglist_type = MPI_shared_array<CoolingType>(ncoolingterms);
-  coolinglist_level = MPI_shared_array<int>(ncoolingterms);
-  coolinglist_phixstargetindex = MPI_shared_array<int>(ncoolingterms);
-  const size_t mem_usage_coolinglist = ncoolingterms * (sizeof(CoolingType) + (2 * sizeof(int)));
-  printlnlog("[info] mem_usage: coolinglist occupies {:.3f} MB", mem_usage_coolinglist / 1024. / 1024.);
+namespace {
 
+void fill_coolinglist() {
   int i = 0;  // cooling list index
   for (int element = 0; element < get_nelements(); element++) {
     const int nions = get_nions(element);
@@ -401,6 +390,30 @@ void setup_coolinglist() {
   }
 
   assert_always(ncoolingterms == i);  // if this doesn't match, we miscalculated the number of cooling terms
+}
+
+}  // anonymous namespace
+
+// Build the list of cooling processes that a k-packet can convert through.
+//
+// The list holds one free-free term per ion with a charge, one collisional excitation term per level with an
+// upward transition, and one collisional ionisation and one free-bound term per (ionising level, photoionisation
+// target). set_ncoolingterms() counts them.
+void setup_coolinglist() {
+  if (globals::rank_in_node == 0) {
+    set_ncoolingterms();
+  }
+  MPI_Bcast_safe(ncoolingterms, 0, globals::mpi_comm_node);
+  assert_always(ncoolingterms > 0);
+  coolinglist_type = MPI_shared_array<CoolingType>(ncoolingterms);
+  coolinglist_level = MPI_shared_array<int>(ncoolingterms);
+  coolinglist_phixstargetindex = MPI_shared_array<int>(ncoolingterms);
+  const size_t mem_usage_coolinglist = ncoolingterms * (sizeof(CoolingType) + (2 * sizeof(int)));
+  printlnlog("[info] mem_usage: coolinglist occupies {:.3f} MB", mem_usage_coolinglist / 1024. / 1024.);
+
+  if (globals::rank_in_node == 0) {
+    fill_coolinglist();
+  }
   printlnlog("[info] setup_coolinglist: number of coolingterms {}", ncoolingterms);
   MPI_Barrier_node();
 

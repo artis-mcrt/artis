@@ -1995,12 +1995,15 @@ void read_atomicdata_files() {
   // create the shared transitions list and point each transition at the sorted linelist
   create_shared_alltranslist(temp_alltranslist);
 
-  for (int element = 0; element < get_nelements(); element++) {
-    const int nions = get_nions(element);
-    for (int ion = 0; ion < nions; ion++) {
-      globals::elements[element].ions[ion].nlevels_groundterm = calculate_nlevels_groundterm(element, ion);
+  if (globals::rank_in_node == 0) {
+    for (int element = 0; element < get_nelements(); element++) {
+      const int nions = get_nions(element);
+      for (int ion = 0; ion < nions; ion++) {
+        globals::elements[element].ions[ion].nlevels_groundterm = calculate_nlevels_groundterm(element, ion);
+      }
     }
   }
+  MPI_Barrier_node();
 
   read_autoion_data();
   read_phixs_data();
@@ -2067,27 +2070,29 @@ void setup_nlte_levels() {
   int n_super_levels = 0;
 
   for (int element = 0; element < get_nelements(); element++) {
+    // Each rank has its own elements. The ranks on a node share the ions.
     globals::elements[element].has_nlte_levels = elem_has_nlte_levels_search(element);
+    if (globals::rank_in_node == 0 && elem_has_nlte_levels(element)) {
+      for (int ion = 0; ion < get_nions(element); ion++) {
+        const int nlevels = get_nlevels(element, ion);
+        globals::elements[element].ions[ion].nlevels_excited_nlte =
+            nlevels > 1 ? std::clamp(nlte_excited_level_limit(element, ion), 0, nlevels - 1) : 0;
+      }
+    }
   }
+  MPI_Barrier_node();
 
   for (int element = 0; element < get_nelements(); element++) {
     if (elem_has_nlte_levels(element)) {
       const int nions = get_nions(element);
       for (int ion = 0; ion < nions; ion++) {
-        globals::elements[element].ions[ion].allnltelevelsindexstart = globals::total_nlte_levels;
-        const int nlevels = get_nlevels(element, ion);
-        int nlevels_excited_nlte = 0;
-        bool found_lte_only_level = false;
-        for (int level = 1; level < nlevels; level++) {
-          if (is_nlte(element, ion, level)) {
-            nlevels_excited_nlte++;
-            globals::total_nlte_levels++;
-            assert_always(found_lte_only_level == false);  // NLTE levels must be consecutive
-          } else {
-            found_lte_only_level = true;
-          }
+        const int first_nlte_index = globals::total_nlte_levels;
+        if (globals::rank_in_node == 0) {
+          globals::elements[element].ions[ion].allnltelevelsindexstart = first_nlte_index;
         }
-        globals::elements[element].ions[ion].nlevels_excited_nlte = nlevels_excited_nlte;
+        const int nlevels = get_nlevels(element, ion);
+        const int nlevels_excited_nlte = get_nlevels_excited_nlte(element, ion);
+        globals::total_nlte_levels += nlevels_excited_nlte;
         if (nlevels_excited_nlte == 0 && nlevels > 1) {
           fatal_crash(
               "Z={} ionstage {} has {} levels but ION_NLEVELS_EXCITED_NLTE gives 0. An ion of an element with NLTE "
@@ -2107,13 +2112,13 @@ void setup_nlte_levels() {
         }
 
         printlnlog("[info]  element {:2} Z={:2} ionstage {:2} has {:5} NLTE excited levels{}. Starting at index {}",
-                   element, get_atomicnumber(element), get_ionstage(element, ion),
-                   get_nlevels_excited_nlte(element, ion), has_superlevel ? " plus a superlevel" : "",
-                   get_allnltelevelsindexstart(element, ion));
+                   element, get_atomicnumber(element), get_ionstage(element, ion), nlevels_excited_nlte,
+                   has_superlevel ? " plus a superlevel" : "", first_nlte_index);
       }
     }
   }
 
+  MPI_Barrier_node();
   printlnlog("[info] Total NLTE levels: {}, of which {} are superlevels", globals::total_nlte_levels, n_super_levels);
 }
 
