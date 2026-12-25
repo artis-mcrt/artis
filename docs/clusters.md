@@ -19,7 +19,7 @@ same code, also after a later change of `release`. [Make the model folder](#make
 commands that select a tag.
 
 The [releases page](https://github.com/artis-mcrt/artis/releases) on GitHub gives the changes of each release, and the
-core hours of two reference models (see [Plan a simulation](planning.md#reference-costs)). Read the notes of each
+core hours of two production runs (see [Plan a simulation](planning.md#reference-costs)). Read the notes of each
 release after your tag before you select a newer tag for a new simulation. The options and the lines of `input.txt`
 can change between two versions.
 
@@ -190,6 +190,10 @@ Copy `scripts/exspec-zip-cosma8.sh` for the post-processing job. Change its modu
 the partition, the account, and the memory. Add the host name of the
 cluster to `scripts/submit.sh` if you use that script.
 
+[Bundled scripts](scripts.md) lists every script, and [Post-processing with exspec](exspec.md) says what `exspec`
+does.
+
+
 ## Build in a login shell on Virgo
 
 `scripts/artis-virgo-slurmjob.sh` builds `sn3d` and `exspec` at the start of each job. The first job also installs
@@ -303,8 +307,5 @@ so the jobs and your login shell use one installation of pixi.
 6. Go back to the `artis` folder of the model folder. Then continue [Make the model folder](#make-the-model-folder)
    from the symlink of the preset. After the `cd ..` of that section, `ldd artis/sn3d` shows the `libstdc++.so.6` of
    `$PIXI_HOME/envs/gxx/lib`.
-
-[Bundled scripts](scripts.md) lists every script, and [Post-processing with exspec](exspec.md) says what `exspec`
-does.
 
 Next: [Analyse the results](analysis.md).

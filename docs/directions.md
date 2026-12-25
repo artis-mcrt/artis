@@ -12,10 +12,10 @@ library, and artistools. [Example: a nebular spectrum](example.md) describes the
 checks of a run with more detail.
 
 :::{note}
-The example uses the model and the atomic data of the `classicmode_3d` test, so that every step runs on a laptop. The
-model is a Type Ia supernova on a grid of only 10 cells for each coordinate. The simulation of this page used about 2
-core hours on an Intel Xeon processor, which is about half an hour with four {term}`ranks <rank>`. Section 9 says what
-a production run changes.
+The example uses the model of the `classicmode_3d` test and the atomic data archive of the classic tests, so that every
+step runs on a laptop. The model is a Type Ia supernova on a grid of only 10 cells for each coordinate. The simulation
+of this page used 2.5 core hours on an Intel Xeon processor, which was 37 minutes with four {term}`ranks <rank>`.
+Section 9 says what a production run changes.
 :::
 
 ## 1. Make the model folder
@@ -33,7 +33,7 @@ cd ~/classic3d
 Copy the input files of the test into the model folder. Then download the atomic data of the test and unpack it:
 
 ```sh
-rsync -a --exclude 'results_md5_*' --exclude 'input-resume.txt' artis/tests/classicmode_3d_inputfiles/ ./
+rsync -a --exclude 'results_md5_*' --exclude 'input-resume.txt' --exclude 'compositiondata.txt' artis/tests/classicmode_3d_inputfiles/ ./
 curl -fLO "https://github.com/artis-mcrt/artis/releases/download/$(cat artis/tests/atomic_data_release.txt)/atomicdata_classic.tar.xz"
 tar -xf atomicdata_classic.tar.xz
 cp input-newrun.txt input.txt
@@ -41,6 +41,10 @@ cp input-newrun.txt input.txt
 
 The model folder now holds the model (`model.txt.zst` and `abundances.txt.zst`), the atomic data, `input.txt`, and
 `vpkt.txt`. [Input files](inputfiles.md) describes each file.
+
+The `compositiondata.txt` of the archive selects 26 elements: helium, and each element from carbon to zinc. The test has
+its own `compositiondata.txt` with only iron, cobalt, and nickel, and the `rsync` command does not copy that file. This
+example thus reads more atomic data than the test.
 
 ## 2. Look at the model
 
@@ -188,13 +192,14 @@ The virtual packet spectra of the three observer directions of `vpkt.txt`, for t
 :::
 
 The command sums the files of the ranks in the folder `vspecpol`, and it writes one file for each spectrum into the
-model folder, e.g. `vspecpol_total-0.out`. The virtual packet spectra have their own time bins, so the label of each
-curve gives the bin that holds 5 days, from 4.44 to 5.40 days.
+model folder, e.g. `vspecpol_total-0.out`. The virtual packet spectra have their own time bins. The plot thus shows
+the bin that holds 5 days, from 4.44 to 5.40 days.
 
 Compare the two results before you use the virtual packet spectra. In this run, the spectrum of the first observer
 direction has 72% of the flux of the cos(theta) bin at the same pole, between 3500 and 10000 Angstroms. An event in a
-thick cell sends no virtual packet. In this test, line 19 of `input.txt` keeps each cell with a grey optical depth of 3
-or more thick for the whole run, so the virtual packet spectra lack the light that escapes directly from these cells.
+thick cell sends no virtual packet. In this test, the line with the label 19 of `input.txt` keeps each cell with a grey
+optical depth of 3 or more thick for the whole run. The virtual packet spectra thus lack the light that escapes directly
+from these cells.
 
 The virtual packet spectra also hold the Stokes parameters Q and U. Plot the polarisation Q/I of the first observer
 direction:
@@ -213,8 +218,8 @@ needs many more packets.
 - **The packets.** A direction bin holds one hundredth of the escaped packets, so a spectrum of a direction bin needs
   many more packets than the spectrum of all directions. Use the virtual packets if you need only some directions.
 - **The thick cells.** A thick cell sends no virtual packet. Set `num_grey_timesteps` and `optical_depth_is_thick` of
-  `input.txt` so that the cells that emit the light are not thick at the times of the virtual packet spectra (see
-  [Plan a simulation](planning.md#the-first-timesteps)).
+  `input.txt` for the times of the virtual packet spectra. The cells that emit the light must not be thick at these
+  times (see [Plan a simulation](planning.md#the-first-timesteps)).
 - **The observer directions.** Each direction and each spectrum of `vpkt.txt` increases the cost of an event of a real
   packet. Set the time range and the wavelength ranges of `vpkt.txt` to the ranges that you need.
 - **The opacity choices.** `vpkt.txt` can give more than one spectrum for each observer, e.g. one without the line

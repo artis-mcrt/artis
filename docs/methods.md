@@ -573,8 +573,8 @@ $$
   $\sigma_\mathrm{Fe} = 25.7 \times 10^{-24} \, E^{-3}$ cm$^2$. With
   [GAMMA_USE_XCOM_PHOTOION](options.md#gamma_use_xcom_photoion), the code interpolates the XCOM table of each element
   of the run instead.
-- With $E$ as the photon energy in MeV, the pair production cross section is $Z^2 \times 10^{-27} \, f(E)$ cm$^2$. The
-  factor $f$ is $0.10063 \, (E - 1.022)$ from the threshold at 1.022 MeV to 1.5 MeV, and $0.0481 + 0.301 \, (E - 1.5)$
+- With $E$ as the photon energy in MeV, the pair production cross section is $Z^2 \times 10^{-27} \, g(E)$ cm$^2$. The
+  factor $g$ is $0.10063 \, (E - 1.022)$ from the threshold at 1.022 MeV to 1.5 MeV, and $0.0481 + 0.301 \, (E - 1.5)$
   above 1.5 MeV.
 
 Each interaction keeps the packet whole:
@@ -598,6 +598,9 @@ interaction deposits the packet.
 - References:
     - the photoelectric power laws: Ambwani & Sutherland (1988), ApJ, 325, 820-827, eq. 2, doi:10.1086/166052, after
       Veigele (1973), Atomic Data and Nuclear Data Tables, 5, 51-111, doi:10.1016/S0092-640X(73)80015-4;
+    - the pair production fit: Ambwani & Sutherland (1988), eq. 2, after Hubbell (1969), NSRDS-NBS 29, National Bureau
+      of Standards, doi:10.6028/NBS.NSRDS.29. The code uses the coefficient 0.10063 below 1.5 MeV. The paper prints
+      1.0063, which gives a step of a factor of ten between the two parts of the fit;
     - the analytic efficiencies: Barnes, Kasen, Wu & Martínez-Pinedo (2016), ApJ, 829, 110,
       doi:10.3847/0004-637X/829/2/110, Wollaeger, Korobkin, Fontes, Rosswog, Even & Fryer (2018), MNRAS, 478,
       3298-3334, doi:10.1093/mnras/sty1018, and Guttman, Shenhar, Sarkar & Waxman (2024), MNRAS, 533, 994-1011,
@@ -623,17 +626,17 @@ $\kappa_\mathrm{grey}$:
 
 - `FEGROUP_APPROX`: $0.1 \, (0.9 X + 0.1) / (0.9 \langle X \rangle + 0.1)$ cm$^2$/g. $X$ is the initial
   iron-group mass fraction of the cell, and $\langle X \rangle$ is the mean of the model.
-- `TANAKA2020_ELECTRONFRAC`: a step function of the initial electron fraction {term}`Ye` of the cell, from table 1
-  of Tanaka, Kato, Gaigalas & Kawaguchi (2020). The values go from 32.2 cm$^2$/g for a Ye of 0.10 to 0.15 down to
-  0.96 cm$^2$/g for a Ye above 0.35.
+- `TANAKA2020_ELECTRONFRAC`: a step function of the initial electron fraction {term}`Ye` of the cell, from table 1 of
+  Tanaka, Kato, Gaigalas & Kawaguchi (2020), MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576. A Ye of 0.10 or less
+  gets 19.5 cm$^2$/g. The other values go from 32.2 cm$^2$/g for a Ye of 0.10 to 0.15 down to 0.96 cm$^2$/g for a Ye
+  above 0.35.
 - `JUST2022_TEMP_LANTHANIDEFRAC`: a function of the lanthanide mass fraction and of the radiation temperature of the
-  cell, from Just, Kullmann, Goriely, Bauswein, Janka & Collins (2022). The code calculates this opacity again at
-  each timestep.
+  cell, from Just, Kullmann, Goriely, Bauswein, Janka & Collins (2022), MNRAS, 510, 2820-2840,
+  doi:10.1093/mnras/stab3327. The code calculates this opacity again at each timestep.
 
 - Options: [RPKT_GREY_TYPE](options.md#rpkt_grey_type) selects the grey opacity.
-- References: Tanaka, Kato, Gaigalas & Kawaguchi (2020), MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576 and Just,
-  Kullmann, Goriely, Bauswein, Janka & Collins (2022), MNRAS, 510, 2820-2840, doi:10.1093/mnras/stab3327 give the
-  fits of two of the three types.
+- References: Tanaka, Kato, Gaigalas & Kawaguchi (2020) and Just, Kullmann, Goriely, Bauswein, Janka & Collins (2022)
+  give the fits of two of the three types.
 
 ## The polarisation and the virtual packets
 

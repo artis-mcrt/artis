@@ -11,9 +11,10 @@ The script makes three checks:
 - each log message that docs/troubleshooting.md quotes is in the source;
 - the table of docs/inputfiles.md has the lines of inputlinecomments in input.cc that are not unused.
 
-With the option --quickstart-testrun, the script makes a fourth check. It compares the values that docs/quickstart.md
-and docs/planning.md quote for the kilonova_1d test with the output files of a run of that test. ci.yml gives this
-option after the test, because the check needs the output files.
+With the option --quickstart-testrun, the script makes a different check in place of these three. It compares the
+values that docs/quickstart.md and docs/planning.md quote for the kilonova_1d test with the output files of a run of
+that test. ci.yml gives this option after the test, because the check needs the output files. The script calculates
+each value from the output files, which hold six significant digits. The pages must hold the values of the script.
 
 The script gives the status 0 when each check passes, 2 for an incorrect argument, and 1 otherwise.
 """
@@ -117,10 +118,13 @@ def read_rows_of_model_folder_file(model_folder: Path, filename: str) -> list[li
     """Give the values of each row that is not a comment, from the plain file or from its zstd compressed form."""
     plain_path = model_folder / filename
     file_path = plain_path if plain_path.is_file() else model_folder / f"{filename}.zst"
-    # zstdcat writes a plain file without a change, so one command reads both forms
+    if not file_path.is_file():
+        msg = f"the test run has no {plain_path} and no {file_path}"
+        raise FileNotFoundError(msg)
+    # zstdcat writes a plain file without a change, so one command reads both forms. Its messages go to stderr
     file_text = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
         ["zstdcat", str(file_path)],  # ruff: ignore[start-process-with-partial-path]
-        capture_output=True,
+        stdout=subprocess.PIPE,
         text=True,
         check=True,
     ).stdout
@@ -128,41 +132,57 @@ def read_rows_of_model_folder_file(model_folder: Path, filename: str) -> list[li
 
 
 def find_quickstart_value_differences(testrun_folder: Path) -> list[str]:
-    """Give a message for each value of the kilonova_1d test that a page quotes and the test run does not give."""
+    """Give a message for each value of the kilonova_1d test that a page quotes and the test run does not give.
+
+    The function raises OSError, ValueError, or subprocess.CalledProcessError for a test run that it cannot read.
+    """
     model_rows = read_rows_of_model_folder_file(testrun_folder, "model.txt")
     model_cell_count = int(model_rows[0][0])
+    if len(model_rows) < 2 + model_cell_count:
+        msg = f"model.txt of {testrun_folder} has fewer than {model_cell_count} cells"
+        raise ValueError(msg)
     # the test model is 1D, and the second value of the row of a shell is its outer velocity in km/s
     v_max_km_per_s = float(model_rows[2 + model_cell_count - 1][1])
     v_max_over_c = v_max_km_per_s / SPEED_OF_LIGHT_KM_PER_S
 
     timestep_rows = read_rows_of_model_folder_file(testrun_folder, "timesteps.out")
+    timestep_count = len(timestep_rows)
     timestep_start_days = [float(row[1]) for row in timestep_rows]
     timestep_mid_days = [float(row[2]) for row in timestep_rows]
-    timestep_end_days = [float(row[1]) + float(row[3]) for row in timestep_rows]
-    timestep_count = len(timestep_rows)
+    # sn3d and artistools take the start of the next timestep as the end of a timestep. The width has rounded digits
+    timestep_end_days = [*timestep_start_days[1:], timestep_start_days[-1] + float(timestep_rows[-1][3])]
 
     def get_timestep_of_time(time_days: float) -> int:
-        return next(
-            timestep
-            for timestep in range(timestep_count)
-            if timestep_start_days[timestep] <= time_days < timestep_end_days[timestep]
-        )
+        for timestep in range(timestep_count):
+            if timestep_start_days[timestep] <= time_days < timestep_end_days[timestep]:
+                return timestep
+        msg = f"no timestep of {testrun_folder} holds the time of {time_days} days"
+        raise ValueError(msg)
 
     # the spherical propagation grid of the test gives the range of docs/planning.md with v = v_max
     arrival_time_min_days = timestep_start_days[0] * (1 + v_max_over_c)
     arrival_time_max_days = timestep_end_days[-1] * (1 - v_max_over_c)
 
-    # the second row of input-newrun.txt that is not a comment holds the start and the stop timestep of the first job
+    # the row of input-newrun.txt with the label 2 holds the start and the stop timestep of the first job
     first_job_stop_timestep = int(read_rows_of_model_folder_file(testrun_folder, "input-newrun.txt")[2][1])
-    first_job_stop_days = timestep_start_days[first_job_stop_timestep]
+    if not 1 <= first_job_stop_timestep <= timestep_count:
+        msg = f"input-newrun.txt of {testrun_folder} has the stop timestep {first_job_stop_timestep}"
+        raise ValueError(msg)
+    first_job_stop_days = timestep_end_days[first_job_stop_timestep - 1]
+
+    # deposition.out has one row for each complete timestep, and artistools check reads the count from it
+    complete_timestep_count = len(read_rows_of_model_folder_file(testrun_folder, "deposition.out"))
 
     # artistools plots the points of the light curve whose midpoint is in the range of the arrival times
     luminosities = [float(row[1]) for row in read_rows_of_model_folder_file(testrun_folder, "light_curve.out")]
     plotted_timesteps = [
         timestep
-        for timestep in range(len(luminosities))
+        for timestep in range(min(len(luminosities), timestep_count))
         if arrival_time_min_days <= timestep_mid_days[timestep] <= arrival_time_max_days
     ]
+    if not plotted_timesteps:
+        msg = f"light_curve.out of {testrun_folder} has no timestep in the range of the arrival times"
+        raise ValueError(msg)
     peak_timestep = max(plotted_timesteps, key=lambda timestep: luminosities[timestep])
 
     timestep_of_one_day = get_timestep_of_time(1.0)
@@ -178,7 +198,7 @@ def find_quickstart_value_differences(testrun_folder: Path) -> list[str]:
     expected_texts_of_pages = {
         "quickstart.md": [
             f"Look for {model_cell_count} spherical shells and an outer velocity of about {v_max_km_per_s:.0f} km/s",
-            f"Look for {timestep_count} complete timesteps",
+            f"Look for {complete_timestep_count} complete timesteps",
             f"gives the range {arrival_time_range}",
             f"The first job stops at {first_job_stop_days:.2f} days",
             f"Its range of arrival times ends at {first_job_arrival_time_max_days:.2f} days",
@@ -212,14 +232,20 @@ def main() -> int:
         help="the model folder of a complete run of the kilonova_1d test, e.g. tests/kilonova_1d_testrun",
     )
     args = parser.parse_args()
-    source = read_source_with_joined_literals()
-    errors = [
-        *find_make_option_differences(),
-        *find_quoted_messages_not_in_source(source),
-        *find_input_line_differences(source),
-    ]
     if args.quickstart_testrun is not None:
-        errors.extend(find_quickstart_value_differences(args.quickstart_testrun))
+        if not args.quickstart_testrun.is_dir():
+            parser.error(f"{args.quickstart_testrun} is not a folder")
+        try:
+            errors = find_quickstart_value_differences(args.quickstart_testrun)
+        except (OSError, ValueError, IndexError, subprocess.CalledProcessError) as error:
+            errors = [f"the script cannot read the test run in {args.quickstart_testrun}: {error}"]
+    else:
+        source = read_source_with_joined_literals()
+        errors = [
+            *find_make_option_differences(),
+            *find_quoted_messages_not_in_source(source),
+            *find_input_line_differences(source),
+        ]
     for error in errors:
         print(f"[error] {error}", file=sys.stderr)
     return 1 if errors else 0

@@ -9,6 +9,10 @@ tail -F output_0-0.txt
 
 `tail -F` waits until `sn3d` makes the log file. Press Ctrl+C to stop following it.
 
+Run `artis/sn3d -h` to list all command-line options. `artis/sn3d --version` gives the git version, the preset, and
+the compiler of the build. An unknown option or argument stops `sn3d` before it reads a file.
+
+
 ## The logs
 
 `sn3d` writes one line with the name of the {term}`job folder` to the standard output, and then nothing more unless a
@@ -151,9 +155,6 @@ For example, a new job with the range `000 009` propagates timesteps 0 to 8.
 Its last restart files hold the state before packet propagation at timestep 8.
 To continue a 20-timestep model, change `008 009` to `008 020` in the current `input.txt`.
 Keep the continuation flag at 1. The next job propagates timestep 8 again.
-
-Run `artis/sn3d -h` to list all command-line options. `artis/sn3d --version` gives the git version, the preset, and
-the compiler of the build. An unknown option or argument stops `sn3d` before it reads a file.
 
 ## Check a run
 

@@ -70,7 +70,7 @@ list of
 
 If you use ARTIS, please cite it with the Zenodo DOI
 [10.5281/zenodo.7728326](https://doi.org/10.5281/zenodo.7728326). This DOI always resolves to the newest version.
-Also give the version that made your results, so that a reader can get the same code. The log of rank 0 starts with
+Also give the version that made your results. A reader can then get the same code. The log of rank 0 starts with
 the git version of the build (see [Runs on a cluster](clusters.md#which-version-to-use)). For a release tag, the
 Zenodo page lists the DOI of each version.
 

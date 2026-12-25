@@ -22,7 +22,7 @@ priority. Keep the active [run parameters](#inputtxt) in the plain file `input.t
 | [recombrates.txt](#recombratestxt) | no | the recombination rate coefficients for the calibration |
 | [autoion.txt](#autoiontxt) | no | the autoionisation rates |
 | [gamma_*.txt](#the-gamma-ray-line-files) | for nine nuclides | the gamma-ray lines of each nuclide, which come with the source in `artis/data` |
-| [the other files of `data/`](#the-physics-data-files-of-data) | yes | the decay data and the tables of the non-thermal solver, which come with the source in `artis/data` |
+| [the other files of `data/`](#the-physics-data-files-of-data) | the decay files in each run, each other file only with its option | the decay data, the tables of the non-thermal solver, the charge transfer fits, and the XCOM table, which come with the source in `artis/data` |
 
 `sn3d` stops if it finds `abundances.txt` or `Ye.txt` with a model of [format version 2](#format-version-2).
 
@@ -659,14 +659,14 @@ the run and has no file:
 ## The physics data files of data
 
 The `data` folder of the repository also holds the files of this section. A run needs no change of them.
-[Atomic and model data](data.md#the-physics-data-of-the-repository) gives the source of each file. Each file can
-have comment lines, and the values of a row have a space between them. `sn3d` looks for each file in the model folder
-first, so a copy in the model folder replaces the file of the repository.
+[Atomic and model data](data.md#the-physics-data-of-the-repository) gives the source of each file. Each file can have
+comment lines. The values of a row have a space between them, except in the Auger table. `sn3d` looks for each file in
+the model folder first, so a copy in the model folder replaces the file of the repository.
 
 ### The decay data files
 
-`sn3d` reads these four files in each run. The comment lines at the top of each file name its columns and say how
-the values come from the source.
+`sn3d` reads these four files in each run. The comment lines at the top of each file name its columns. In the first
+three files, they also say how the values come from the source.
 
 | File | Columns of a row |
 | --- | --- |
@@ -688,9 +688,10 @@ nuclide:
 <A of the product> <Z of the product> <yield before the neutron emission> <yield>
 ```
 
-The third line occurs once for each product, and the yields are in percent for each fission. `sn3d` uses the last
-yield of each row. It stops if the yields of a parent in the run do not sum to between 190 and 210 percent, which is
-approximately two nuclei for each fission. The Q value of this file replaces the Q value of `fissiondecays.txt`.
+The third line occurs once for each product, and the yields are in percent for each fission. `sn3d` uses the last yield
+of each row. It stops if the yields of a parent that `fissiondecays.txt` holds do not sum to between 190 and 210
+percent. That range is approximately two nuclei for each fission. The Q value of this file replaces the Q value of
+`fissiondecays.txt`.
 
 ### The data files of the non-thermal solver
 
@@ -709,11 +710,12 @@ approximately two nuclei for each fission. The Q value of this file replaces the
 
   The number of rows must agree with the first row. With u as the ratio of the electron energy to the ionisation
   potential I in eV, the cross-section in cm^2 is
-  `1e-14 * (A (1 - 1/u) + B (1 - 1/u)^2 + C ln(u) + D ln(u) / u) / (u I^2)`. An ion with no row gets the formula of
-  Lotz with the shells of the two files above, and the log names each such ion.
-- `auger-km1993-table2.txt` is table 2 of Kaastra & Mewe (1993), in the fixed-width layout of the publication. The
-  Spencer-Fano solver reads it when [NT_MAX_AUGER_ELECTRONS](options.md#nt_max_auger_electrons) is above 0. Do not
-  change the widths of the columns.
+  `1e-14 * (A (1 - 1/u) + B (1 - 1/u)^2 + C ln(u) + D ln(u) / u) / (u I^2)`. An ion with no row gets the formula of Lotz
+  (1967), Z. Phys., 206, 205-211, doi:10.1007/BF01325928, with the subshells of the two files above. The log names each
+  such ion.
+- `auger-km1993-table2.txt` is table 2 of Kaastra & Mewe (1993), A&AS, 97, 443-482, bibcode 1993A&AS...97..443K, in the
+  fixed-width layout of the publication. The Spencer-Fano solver reads it when
+  [NT_MAX_AUGER_ELECTRONS](options.md#nt_max_auger_electrons) is above 0. Do not change the widths of the columns.
 
 ### chargetransfer.txt
 
@@ -724,10 +726,9 @@ first row that is not a comment gives the number of reactions. Each later row is
 <Z_acc> <ionstage_acc> <Z_don> <ionstage_don> <a> <b> <c> <d> <eexp> <tmin> <tmax> <autoreverse>
 ```
 
-The acceptor ion takes an electron from the donor ion. The comment lines at the top of the file give the formula of
-the rate coefficient, the meaning of each value, and the source of each reaction. The script
-`makeartischargetransferfile` of [artisatomic](https://github.com/artis-mcrt/artisatomic) writes the file, so change
-the script and not the file.
+The acceptor ion takes an electron from the donor ion. The comment lines at the top of the file give the formula of the
+rate coefficient, the meaning of each value, and the source of each reaction. The script `makeartischargetransferfile`
+of [artisatomic](https://github.com/artis-mcrt/artisatomic) writes the file. Change the script and not the file.
 
 ### xcom_photoion_data.txt
 

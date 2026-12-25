@@ -126,8 +126,8 @@ superlevel
   One row of the NLTE rate matrix that holds the levels of an ion above its NLTE levels.
 
 T_e
-  The electron temperature of a cell [K]. Outside an LTE update, it is the temperature at which the heating rates and
-  the cooling rates of the cell are equal (see [Methods and references](methods.md#the-thermal-balance)).
+  The electron temperature of a cell [K]. Outside an LTE or grey update, it is the temperature at which the heating
+  rates and the cooling rates of the cell are equal (see [Methods and references](methods.md#the-thermal-balance)).
 
 T_J
   The temperature [K] of a blackbody that has the mean intensity J of the cell, so J = sigma T_J^4 / pi with the

@@ -8,14 +8,18 @@ The script changes a paragraph or a list item only if one of its lines is longer
 lines of that paragraph or list item again. It does not change these lines:
 
 - a table row, because a table row cannot continue on a second line;
-- a heading, a line of a fenced block, and a line of a display equation;
+- a heading, a line of a code block, and a line of a display equation;
 - an option line of a directive, e.g. ":alt:";
+- a line of a block quote, a definition of a link reference, and a target, e.g. "(label)=";
+- a line that ends with a backslash, which is a line break of Markdown;
+- the content of a directive that holds no prose, e.g. the entries of a toctree;
 - a line that has no space at which the script can divide it.
 
 The script does not divide the text of a code span or of an inline equation. Give the pages as arguments, or give no
 argument for each page of docs/. docs/options.md is the output of make_options_docs.py, so the script skips it.
 
-The script gives the status 1 when it changes a page, 2 for an incorrect argument, and 0 otherwise.
+The script gives the status 1 when it changes a page, 2 for an incorrect argument or a page that it cannot read, and
+0 otherwise.
 """
 
 import argparse
@@ -34,9 +38,33 @@ MAX_LINE_LENGTH = 120
 
 LIST_MARKER_PATTERN = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+")
 FENCE_PATTERN = re.compile(r"^\s*(`{3,}|~{3,}|:{3,})")
+# the start of a directive with colons, with the name of the directive
+COLON_DIRECTIVE_PATTERN = re.compile(r"^\s*:{3,}\{([A-Za-z-]+)\}")
+# the directives whose content is prose. The content of each other directive stays as it is, e.g. of a toctree
+PROSE_DIRECTIVE_NAMES = frozenset({
+    "admonition",
+    "attention",
+    "caution",
+    "danger",
+    "error",
+    "figure",
+    "glossary",
+    "hint",
+    "important",
+    "note",
+    "seealso",
+    "tip",
+    "warning",
+})
 DIRECTIVE_OPTION_PATTERN = re.compile(r"^\s*:[A-Za-z-]+:(\s|$)")
 # a word of a line that Markdown reads as the start of a block, e.g. of a list item or of a heading
-BLOCK_START_WORD_PATTERN = re.compile(r"^(-+|=+|[*+>]|#{1,6}|\d+[.)]|\|.*)$")
+# A block quote and a comment of MyST need no space after their first character, so ">=" also starts a block
+BLOCK_START_WORD_PATTERN = re.compile(r"^(-+|=+|[*+]|>.*|%.*|\+\+\+.*|#{1,6}|\d+[.)]|\|.*)$")
+# a line that is not prose: a block quote, a comment of MyST, a definition of a link reference, a target, the
+# underline of a heading, and a line that ends with the backslash of a line break
+NOT_PROSE_LINE_PATTERN = re.compile(r"^\s*(>|%|\[[^\]]+\]:\s|\(.+\)=\s*$|=+\s*$|-+\s*$)|\\$")
+# a display equation that ends on its first line, with an optional label after it
+ONE_LINE_EQUATION_PATTERN = re.compile(r"^\s*\$\$.+\$\$\s*(\([^)]*\))?\s*$")
 # the text of a code span or of an inline equation, which must stay on one line
 UNBREAKABLE_SPAN_PATTERN = re.compile(r"`[^`]*`|\$[^$]*\$")
 # a link with its text and its target. The script keeps a link on one line if the link is not longer than a line
@@ -79,7 +107,9 @@ def is_prose_line(line: str) -> bool:
     """Tell if the line is text that the script can fill, and not a table row, a heading, or an option line."""
     stripped_line = line.strip()
     return bool(stripped_line) and not (
-        stripped_line.startswith(("|", "#", "<!--", "$$")) or DIRECTIVE_OPTION_PATTERN.match(line)
+        stripped_line.startswith(("|", "#", "<!--", "$$"))
+        or DIRECTIVE_OPTION_PATTERN.match(line)
+        or NOT_PROSE_LINE_PATTERN.search(line)
     )
 
 
@@ -134,23 +164,32 @@ def wrap_page_text(page_text: str) -> str:
     for line in page_text.split("\n"):
         fence_match = FENCE_PATTERN.match(line)
         if open_fence is not None:
-            # the content of a code block stays as it is. A directive with colons holds prose, which the script fills
+            # the content of a code block, or of a directive that holds no prose, stays as it is
             if fence_match is not None and fence_match.group(1).startswith(open_fence):
                 open_fence = None
             output_lines.append(line)
         elif fence_match is not None:
             end_prose_block()
             fence_characters = fence_match.group(1)
-            if not fence_characters.startswith(":"):
+            directive_match = COLON_DIRECTIVE_PATTERN.match(line)
+            # the script fills the prose of a directive with colons, e.g. of a note. A fence of colons with no name
+            # is the end of such a directive
+            holds_prose = fence_characters.startswith(":") and (
+                directive_match is None or directive_match.group(1) in PROSE_DIRECTIVE_NAMES
+            )
+            if not holds_prose:
                 open_fence = fence_characters
+            output_lines.append(line)
+        elif in_display_equation:
+            # the equation ends at the line that ends with "$$"
+            if line.rstrip().endswith("$$"):
+                in_display_equation = False
             output_lines.append(line)
         elif line.strip().startswith("$$"):
             end_prose_block()
-            # "$$ ... $$" on one line opens and closes the equation
-            if line.strip() == "$$" or not line.strip().endswith("$$"):
-                in_display_equation = not in_display_equation
+            in_display_equation = ONE_LINE_EQUATION_PATTERN.match(line) is None
             output_lines.append(line)
-        elif in_display_equation or not is_prose_line(line):
+        elif not is_prose_line(line):
             end_prose_block()
             output_lines.append(line)
         else:
@@ -165,6 +204,9 @@ def main() -> int:
     parser.add_argument("pages", nargs="*", type=Path, help="the pages to wrap. The default is each page of docs/")
     args = parser.parse_args()
     page_paths = args.pages or sorted(DOCS_PATH.glob("*.md"))
+    for page_path in page_paths:
+        if not page_path.is_file():
+            parser.error(f"{page_path} is not a file")
     changed_page_count = 0
     for page_path in page_paths:
         if page_path.name in GENERATED_PAGE_NAMES:

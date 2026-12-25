@@ -132,8 +132,9 @@ The first timesteps of a run use approximations:
   of two methods. When `MULTIBIN_RADFIELD_FIRST_TIMESTEP` has a value, `num_lte_timesteps` must be at or below it,
   or the run stops.
 
-The gas state changes after each of these points. The example page shows the electron temperature of a cell against
-the timestep, and how many timesteps the solution needs to become stable there. Make the same plot for your model.
+The gas state changes after each of these points. [Example: a nebular spectrum](example.md#8-check-the-results) shows
+the electron temperature of a cell against the timestep, and how many timesteps the solution needs to become stable
+there. Make the same plot for your model.
 
 ## The ranks
 
@@ -170,7 +171,7 @@ the model.
 
 Column 5 of `compositiondata.txt` limits the levels that a run reads for each ion (see
 [Example: a nebular spectrum](example.md)). The limit sets the number of lines, and thus the memory of the line list
-and of the transition lists. The example page gives the memory and the wall time for three limits. The log lists the
+and of the transition lists. That page gives the memory and the wall time for three limits. The log lists the
 levels, the lines, and the bound-free transitions of each ion after it reads the atomic data:
 
 ```text
@@ -207,8 +208,8 @@ versions of the code. Measure the cost of your own run as the next section descr
 Measure the cost with a short run before you ask for the full allocation:
 
 1. Set `timestep_finish` to a small value, so that the job stops early. Give a stop value that is after the first
-   timesteps of the section above. A timestep in LTE solves no NLTE populations and no Spencer-Fano equation, so it
-   does not show the time of a later timestep.
+   timesteps of [The first timesteps](#the-first-timesteps). A timestep in LTE solves no NLTE populations and no
+   Spencer-Fano equation, so it does not show the time of a later timestep.
 2. Use the same number of ranks on each node as the full run. The memory of a node depends on it.
    With fewer ranks in total, each rank holds more packets. To find the largest packet count per rank,
    divide `NUM_PACKETS` by the total rank count. Round the result up to the next integer.

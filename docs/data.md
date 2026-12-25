@@ -28,18 +28,19 @@ results. [Input files](inputfiles.md#the-physics-data-files-of-data) gives the f
 | File | Content | Source |
 | --- | --- | --- |
 | `betaminusdecays.txt`, `alphadecays.txt`, `fissiondecays.txt` | the mean lives, the branching ratios, the Q values, and the mean energies of the decay products | the decay data of ENDF/B-VII.1: Chadwick et al. (2011), Nuclear Data Sheets, 112, 2887-2996, doi:10.1016/j.nds.2011.11.002. The selection of the nuclides is from the [HeatingRate](https://github.com/hotokezaka/HeatingRate) code of Hotokezaka. |
-| `fissionproducts_GEF_100keV.txt` | the yields of the products of the spontaneous fissions | the GEF model code: Schmidt, Jurado, Amouroux & Schmitt (2016), Nuclear Data Sheets, 131, 107-221, doi:10.1016/j.nds.2015.12.009 |
+| `fissionproducts_GEF_100keV.txt` | the yields of the products of the spontaneous fissions | The file names no source. Its name gives the GEF model code: Schmidt, Jurado, Amouroux & Schmitt (2016), Nuclear Data Sheets, 131, 107-221, doi:10.1016/j.nds.2015.12.009. |
 | `gamma_<nuclide>.txt` | the gamma-ray lines of a nuclide | The files name no source. The command `makeartisgammaspecfiles` of [artisatomic](https://github.com/artis-mcrt/artisatomic) writes such files from the decay tables of NuDat 3. For Fe52 and Mn52, `decay.cc` names Yang Dong & Huo Junde (2015), Nuclear Data Sheets, 128, 185-314, doi:10.1016/j.nds.2015.08.003. |
-| `collion.txt` | the fit coefficients of the impact ionisation cross-section of each shell | Arnaud & Rothenflug (1985), A&AS, 60, 425-457, bibcode 1985A&AS...60..425A and Arnaud & Raymond (1992), ApJ, 398, 394-406, doi:10.1086/171864, for the formula of Younger (1981), J. Quant. Spectrosc. Radiat. Transfer, 26, 329-337, doi:10.1016/0022-4073(81)90127-8 |
+| `collion.txt` | the fit coefficients of the impact ionisation cross-section of each shell | Arnaud & Rothenflug (1985), A&AS, 60, 425-457, bibcode 1985A&AS...60..425A and Arnaud & Raymond (1992), ApJ, 398, 394-406, doi:10.1086/171864, for the formula of Younger (1981), J. Quant. Spectrosc. Radiat. Transfer, 26, 329-337, doi:10.1016/0022-4073(81)90127-8. The file also holds nine rows for cobalt, and no file names their source. |
 | `binding_energies_lotz1970.txt` | the binding energies of the subshells of the neutral atoms | Lotz (1970), J. Opt. Soc. Am., 60, 206-210, doi:10.1364/JOSA.60.000206 |
 | `electron_shell_occupancy.txt` | the number of electrons in each subshell of the neutral atoms | The file names no source. |
 | `auger-km1993-table2.txt` | the energies and the probabilities of the Auger electrons after an ionisation of an inner shell | Kaastra & Mewe (1993), A&AS, 97, 443-482, bibcode 1993A&AS...97..443K |
 | `chargetransfer.txt` | the fits of the rate coefficients of the charge transfer reactions | The header of the file names the source of each reaction (see [Methods and references](methods.md#the-nlte-populations)). |
 | `xcom_photoion_data.txt` | the photoelectric cross-sections of the elements for gamma rays | Berger, Hubbell, Seltzer, Chang, Coursey, Sukumar, Zucker & Olsen (2010), XCOM: Photon Cross Sections Database, NIST Standard Reference Database 8 (XGAM), doi:10.18434/T48G6X |
 
-`decay.cc` holds the decay data of the nuclides Ni56, Co56, Ni57, Co57, Cr48, V48, Fe52, Mn52, and Sc44. Its comments
-name the evaluations for Ni56, Co56, Fe52, Mn52, and Sc44. The `*-reference.txt` files of `data/` hold the notes of the
-original tables. The code does not read them, and it does not read `collion-auger.txt` or `auger-km1993-table3.txt`.
+`decay.cc` holds the decay data of the nine nuclides that need a
+[gamma-ray line file](inputfiles.md#the-gamma-ray-line-files). Its comments name the evaluations for Ni56 and Co56, for
+Fe52 and Mn52, and for Sc44. The `*-reference.txt` files of `data/` hold the notes of the original tables. The code does
+not read them, and it does not read `collion-auger.txt` or `auger-km1993-table3.txt`.
 
 ## The atomic database
 
@@ -90,8 +91,8 @@ the ARTIS format. An archive that artisatomic made holds an `atomic_data_logs` f
 for each ion.
 
 This example makes the files for neodymium from the Japan-Lithuania opacity database for kilonovae of Tanaka, Kato,
-Gaigalas & Kawaguchi (2020), MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576. That database holds the ion stages I
-to IV of most elements from iron (Z = 26) to thorium (Z = 90). artisatomic needs Python 3.13 or later:
+Gaigalas & Kawaguchi (2020), MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576. That database holds the ion stages I to
+IV of most elements from iron (Z = 26) to radium (Z = 88). artisatomic needs Python 3.13 or later:
 
 ```sh
 git clone https://github.com/artis-mcrt/artisatomic.git
@@ -105,19 +106,19 @@ makeartisatomicfiles -ionhandlersfile nd.json --output-folder artis_files_nd
 
 The commands do these tasks:
 
-- The two setup scripts download the data sets. The download of the first script has 1.4 GiB, and the download of
+- The two setup scripts download the datasets. The download of the first script has 1.4 GiB, and the download of
   the second script has 363 MiB.
 - `nd.json` selects the ions and the reader of each ion. The entry of an element holds its atomic number and one pair
   for each ion stage. Nd I to Nd IV come from the database. Nd V is the top ion, and the `gsnist` reader gives only its
   ground level.
 - The database has no photoionisation cross-sections. artisatomic then writes hydrogenic cross-sections, and it reads
-  the hydrogen tables of the CMFGEN data set for them. The second setup script gets that data set.
+  the hydrogen tables of the CMFGEN dataset for them. The second setup script gets that dataset.
 
-The folder `artis_files_nd` then holds `adata.txt`, `transitiondata.txt`, `phixsdata_v2.txt`, and
-`compositiondata.txt`. Copy these four files into the model folder. `artisatomiclog.txt` in the same folder gives the
-source and the warnings of each ion, so read it before you use the files. To add an element, add its entry to the
-list of `nd.json`. The [documentation of artisatomic](https://artisatomic.readthedocs.io) describes the other data
-sources and the rules of the ion selection.
+The folder `artis_files_nd` then holds `adata.txt`, `transitiondata.txt`, `phixsdata_v2.txt`, and `compositiondata.txt`.
+Copy these four files into the model folder. `artisatomiclog.txt` in the same folder gives the source and the warnings
+of each ion. Read it before you use the files. To add an element, add its entry to the list of `nd.json`. The
+[documentation of artisatomic](https://artisatomic.readthedocs.io) describes the other data sources and the rules of the
+ion selection.
 
 Run the [input check](running.md#check-the-input-before-a-job) after you copy the files. It reads the atomic data, and
 it lists the elements of the model that have no ion in `compositiondata.txt`.

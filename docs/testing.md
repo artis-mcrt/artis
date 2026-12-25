@@ -102,7 +102,7 @@ tests set `KEEP_ESCAPED_GAMMAS`, `RATECOEFF_TABLESIZE`, and the temperature limi
 | `kilonova_3dspherical_mirror` | a 3D spherical model with mirror symmetry in the plane z = 0 | `USE_LUT_PHOTOION` |
 | `nebular_1d_3dgrid` | a 1D model on a 3D Cartesian grid | `WRITE_ION_HEATING_COOLING_RATES` |
 | `nebular_1d_3dgrid_limitbfest` | the model of `nebular_1d_3dgrid` | detailed bound-free estimators for the NLTE levels only, no Auger source term, `FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL`, and `RATECOEFF_INTEGRALS_USE_SIMPSON_RULE` |
-| `nltephotospheric_dynamic_ion_range_1d_1dgrid` | the model of `nebular_1d_3dgrid` on a 1D spherical grid | Fe I to Fe VII, 24 bins of the radiation field, and the output files of each rank (`WRITE_COMBINED_ALLRANK_OUT_FILES` false) |
+| `nltephotospheric_dynamic_ion_range_1d_1dgrid` | the `model.txt` of `nebular_1d_3dgrid` with a different `abundances.txt`, on a 1D spherical grid | Fe I to Fe VII, 24 bins of the radiation field, and the output files of each rank (`WRITE_COMBINED_ALLRANK_OUT_FILES` false) |
 
 [Installation](installation.md) lists the library and the commands that the script needs. The script writes the
 checksums of the run into the model folder, e.g. `tests/kilonova_1d_testrun/results_md5_job0.txt`.
@@ -116,7 +116,7 @@ change that must not alter the results, a mismatch in CI is an error in the chan
 ## Continuous integration
 
 CI runs on every push, except on a branch whose name starts with `classic`. For a branch that changes only text files,
-e.g. the pages of `docs/`, the tests run no simulation. `ci.yml` finds such a branch from the files that changed since
+e.g. most pages of `docs/`, the tests run no simulation. `ci.yml` finds such a branch from the files that changed since
 its merge base on `main`, and `scripts/text_only_change.py` holds the list of the text files. The required checks of the
 tests then pass in seconds. The merge queue and `main` always run the simulations.
 
@@ -130,10 +130,11 @@ light curves, and the spectra of most tests. A change of the format of these fil
 CI installs the artistools requirement of `tests/artistools_requirement.txt`. A pull request can set it to a branch of
 artistools, but the merge queue accepts only a release.
 
-After the `kilonova_1d` test, CI runs `scripts/check_docs.py --quickstart-testrun`. This check compares the values
-that the [Quickstart](quickstart.md) and [Plan a simulation](planning.md) quote for that test with the output files of
-the run, e.g. the range of the arrival times and the time of the peak of the light curve. Correct the text of the page
-when this check fails after an intended change of the results.
+After the `kilonova_1d` test, CI runs `scripts/check_docs.py --quickstart-testrun tests/kilonova_1d_testrun`. This
+check compares the values that the [Quickstart](quickstart.md) and [Plan a simulation](planning.md) quote for that test
+with the output files of the run. Examples are the range of the arrival times and the time of the peak of the light
+curve. Correct the text of the page when this check fails after an intended change of the results. A branch that
+changes one of these two pages runs the simulations, because this check reads them.
 
 Once each week, a separate workflow builds the site with the `linkcheck` builder of Sphinx and tests every link.
 
@@ -181,7 +182,8 @@ A new test needs these parts:
   `input-resume.txt`, or with only the files that are different from the folder of another test;
 - the entry `<name>` in the `testname` matrix of `.github/workflows/ci.yml`;
 - the atomic data archive in the release that `tests/atomic_data_release.txt` names;
-- a row in each of the two tables of the tests on this page.
+- a row in the table of the models and the methods on this page;
+- a row in the table of the presets on this page, if no row there names the test.
 
 The setup script does these steps:
 
