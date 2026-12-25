@@ -134,7 +134,6 @@ constexpr bool DETAILED_LINE_ESTIMATORS_ON = false;
 constexpr std::optional<int> DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP = 13;
 
 constexpr bool DETAILED_BF_ESTIMATORS_LEVEL_SELECTED(int element_z, int ionstage, int level) {
-  // To only BF estimators for NLTE levels:
   return level <= ION_NLEVELS_EXCITED_NLTE(element_z, ionstage);
 }
 

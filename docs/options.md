@@ -799,7 +799,6 @@ nltephotospheric
 
 ```c++
 {
-  // To only BF estimators for NLTE levels:
   return level <= ION_NLEVELS_EXCITED_NLTE(element_z, ionstage);
 }
 ```
