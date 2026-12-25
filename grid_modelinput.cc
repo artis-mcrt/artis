@@ -91,13 +91,13 @@ void read_possible_yefile() {
     bool has_first_or_last_cell = false;
     for (int n = 0; n < nlines_in; n++) {
       int cellnumberin = -1;
-      double initelecfrac = 0.;
-      if (!(filein >> cellnumberin >> initelecfrac)) {
+      std::string electron_fraction_text;
+      if (!(filein >> cellnumberin >> electron_fraction_text)) {
         fatal_crash("Ye.txt ends or has an unreadable value after {} of its {} cell lines", n, nlines_in);
       }
       // Ye.txt uses the same cell ids as model.txt. read_ejecta_model() detects the id of the first
       // cell (0 or 1) and stores it in first_input_cellid before this function runs.
-      const int mgi = cellnumberin - first_input_cellid;
+      const auto mgi = static_cast<ptrdiff_t>(cellnumberin) - first_input_cellid;
       if (mgi < 0 || mgi > last_mgi) {
         // An out-of-range id is a sign of a cell id mismatch with model.txt. A silently shifted
         // electron fraction would give wrong grey opacities in every cell.
@@ -105,10 +105,14 @@ void read_possible_yefile() {
                     mgi, last_mgi, first_input_cellid);
       }
       has_first_or_last_cell = has_first_or_last_cell || mgi == 0 || mgi == last_mgi;
-      if (!is_valid_electron_fraction(initelecfrac)) {
-        fatal_crash("Ye.txt gives Ye {} for cell {}, but Ye must be between 0 and 1.001.", initelecfrac, cellnumberin);
+      double initelecfrac = 0.;
+      auto fraction_token = std::string_view{electron_fraction_text};
+      if (!parse_next_token(fraction_token, initelecfrac) || !is_valid_electron_fraction(initelecfrac)) {
+        fatal_crash("Ye.txt gives Ye {} for cell {}, but Ye must be between 0 and 1.001.", electron_fraction_text,
+                    cellnumberin);
       }
-      modelgrid_input[mgi].initelectronfrac = static_cast<float>(initelecfrac);
+      // Read the float directly. Two conversions can move a value across an opacity limit.
+      assert_always(std::istringstream{electron_fraction_text} >> modelgrid_input[mgi].initelectronfrac);
     }
     if (nlines_in > 0 && !has_first_or_last_cell) {
       // A file with either boundary id would hit the out-of-range stop above under the other id
