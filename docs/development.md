@@ -54,7 +54,7 @@ it. The database holds only the `.cc` files. Continuous integration (CI) runs th
 tool makes the CI job of that tool fail:
 
 - The pre-commit hooks apply clang-format with the settings of `.clang-format` to the C++ files outside `third_party/`.
-  They also do the checks of the whitespace and of the files. They run the two documentation scripts and the checks of
+  They also do the checks of the whitespace and of the files. They run the three documentation scripts and the checks of
   the Python scripts. CI skips the `make` hook, which compiles the code.
 - clang-tidy reads `compile_commands.json` and makes almost every diagnostic an error (see `.clang-tidy`). The database
   holds the flags of the compiler that `mpicxx` calls, so only a database of clang has `-Wunsafe-buffer-usage`. In CI,
@@ -104,6 +104,26 @@ dashboard. `latest` comes from the `main` branch. A local build shows no version
 `scripts/make_options_docs.py` writes `docs/options.md` and the comparison table of `docs/presets.md` from
 `artisoptions_doc.md` and the `artisoptions_*.h` presets, and a pre-commit hook runs the script. Change the comment of
 the option in `artisoptions_doc.md`, not the generated text.
+
+The lines of the pages have a maximum of 120 characters, as the lines of the code have. A pre-commit hook runs
+`scripts/wrap_docs.py`, which fills each paragraph that has a longer line. The script does not change a table row, a
+code block, or a line that it cannot divide, e.g. one long link.
+
+### The figures
+
+`docs/images/` holds the figures of the pages. An artistools plot command writes a PNG file when the name after `-o`
+ends in `.png`. Make a figure again after a change of the results or of the plot. Use the model folder of its page:
+
+| Figure | Model folder | Command |
+| --- | --- | --- |
+| `lightcurve.png` | `tests/kilonova_1d_testrun` of the [Quickstart](quickstart.md) | `artistools plotlightcurves <model folder> -o docs/images/lightcurve.png` |
+| `spectrum.png` | the same folder | `artistools plotspectra -t 1 <model folder> -o docs/images/spectrum.png` |
+| `nebular_te.png` | the model folder of [Example: a nebular spectrum](example.md) | `artistools plotestimators Te -x timestep --cell 0 <model folder> -o docs/images/nebular_te.png` |
+| `nebular_emission.png` | the same folder | `artistools plotspectra -t 220 --emissionabsorption <model folder> -o docs/images/nebular_emission.png` |
+| `directions_dirbins.png` | the model folder of [Example: the directions of a 3D model](directions.md) | `artistools plotspectra -t 5 <model folder> --plotviewingangle 0 90 --average-over-phi-angle -o docs/images/directions_dirbins.png` |
+| `directions_vspecpol.png` | the same folder | `artistools plotspectra -t 5 <model folder> --plotvspecpol 0 1 2 -o docs/images/directions_vspecpol.png` |
+
+`grids.svg` and `arrival_times.svg` are drawings. Change their SVG text in an editor.
 
 ## A new compile-time option
 
