@@ -7,6 +7,7 @@
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 if sys.version_info < (3, 11):  # ruff: ignore[outdated-version-block]
@@ -38,30 +39,36 @@ def main() -> None:
     """Merge the files of the direction bins in the current folder and in speclc_angle_res."""
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     mabins = get_mabins()
+    # A spherical model or a build without polarisation can omit a whole set of files.
+    spectra: dict[str, list[Path]] = {}
     for basefolder in [Path(), Path("speclc_angle_res")]:
         if not basefolder.is_dir():
             continue
         for fileprefix in ["light_curve", "spec", "specpol"]:
-            if not resfilepath(basefolder, fileprefix, 0).is_file():
-                continue
-
             input_files = [resfilepath(basefolder, fileprefix, abin) for abin in range(mabins)]
-            if all(input_file.is_file() and input_file.stat().st_size > 0 for input_file in input_files):
-                # The merged file gets the form of the input files: plain, or zstd compressed. A join of
-                # zstd frames is a valid zstd file, so the bytes of the files go together unchanged.
-                compressed = input_files[0].suffix == ".zst"
-                if any((input_file.suffix == ".zst") != compressed for input_file in input_files):
-                    print(f"The {fileprefix}_res_??.out files in {basefolder} mix plain and .zst files. No merge.")
-                    continue
-                Path(f"{fileprefix}_res.out").unlink(missing_ok=True)
-                Path(f"{fileprefix}_res.out.zst").unlink(missing_ok=True)
-                outfile = Path(f"{fileprefix}_res.out.zst" if compressed else f"{fileprefix}_res.out")
-                print(f"Merging {fileprefix}_res_??.out into {outfile}")
-                with outfile.open("wb") as fout:
-                    for input_file in input_files:
-                        fout.write(input_file.read_bytes())
-            else:
-                print(f"Some {fileprefix}_res_??.out files are missing or empty in {basefolder}")
+            if not any(path.is_file() for path in input_files):
+                continue
+            for path in input_files:
+                if not path.is_file() or path.stat().st_size == 0:
+                    sys.exit(f"{path} is absent or empty. The script cannot merge the direction bins.")
+                if path.suffix != input_files[0].suffix:
+                    sys.exit(f"The {fileprefix} files in {basefolder} mix plain and .zst files.")
+            # As before, the files in speclc_angle_res take priority over files in the model folder.
+            spectra[fileprefix] = input_files
+
+    for fileprefix, input_files in spectra.items():
+        plainpath = Path(f"{fileprefix}_res.out")
+        zstpath = plainpath.with_suffix(".out.zst")
+        outfile, other = (zstpath, plainpath) if input_files[0].suffix == ".zst" else (plainpath, zstpath)
+        print(f"Merging {fileprefix}_res_??.out into {outfile}")
+        # A sequence of zstd frames is a valid zstd file. Keep the previous file until the last frame is complete.
+        with tempfile.TemporaryDirectory(dir=".") as tmpdir:
+            combined = Path(tmpdir, outfile.name)
+            with combined.open("wb") as fout:
+                for path in input_files:
+                    fout.write(path.read_bytes())
+            combined.replace(outfile)
+            other.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

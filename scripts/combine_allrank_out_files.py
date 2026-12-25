@@ -39,8 +39,8 @@ the ranks. The estimator files hold each model cell once in each timestep, so th
 2, ... in the order of the ranks. The estimator files of the ranks must also hold the same timesteps.
 
 The nlte and radfield files hold only some cells, and a rank can write its radfield cells in the order of its OpenMP
-threads. Thus each cell of these files must only come after the cells of the lower ranks. The lines of the macroatom
-files have the order of the events, so the script does not check their cells.
+threads. Each cell must follow the cells of the lower ranks. The script also checks each cell against the assignment
+file if it exists. The macroatom files have the order of the events, so the script skips their cell check.
 
 Run the script in the model folder, e.g. "uv run artis/scripts/combine_allrank_out_files.py". It then combines the
 files of each job_from_ts* folder. The arguments can also name the folders. The module compression.zstd needs Python
@@ -128,11 +128,22 @@ def get_rank_assignments(modelpath: Path) -> list[tuple[int, ...]] | None:
         path = modelpath / f"modelgridrankassignments.out{extension}"
         if path.is_file():
             with open_text(path) as assignments_file:
-                return [
+                assignments = [
                     tuple(int(value) for value in line.split())
                     for line in assignments_file
                     if line.strip() and not line.startswith("#")
                 ]
+            next_cell = 0
+            for rank, row in enumerate(assignments):
+                if len(row) not in {3, 4} or row[0] != rank:
+                    msg = f"{path}: expected three or four integers for rank {rank}. Got {row}."
+                    raise ValueError(msg)
+                start, count = row[1:3]
+                if count < 0 or (count > 0 and start != next_cell) or (len(row) == 4 and not 0 <= row[3] <= count):
+                    msg = f"{path}: invalid cell assignment for rank {rank}: {row}."
+                    raise ValueError(msg)
+                next_cell += count
+            return assignments
     return None
 
 
@@ -217,7 +228,12 @@ def get_timestep_texts(
 
 
 def check_cell_order(
-    cells: list[int], timestep: int, path: Path, basename: str, highest_cell_of_timestep: dict[int, int]
+    cells: list[int],
+    timestep: int,
+    path: Path,
+    basename: str,
+    highest_cell_of_timestep: dict[int, int],
+    assigned_cells: range | None,
 ) -> None:
     """Check that the cells of one rank and one timestep come after the cells of the lower ranks, as sn3d writes them.
 
@@ -228,6 +244,9 @@ def check_cell_order(
     highest_cell_of_lower_ranks = highest_cell_of_timestep.get(timestep, -1)
     previous_cell = highest_cell_of_lower_ranks
     for cell in cells:
+        if assigned_cells is not None and cell not in assigned_cells:
+            msg = f"{path}: timestep {timestep} has cell {cell} outside the range of this rank."
+            raise ValueError(msg)
         # each estimator cell once, in the order of the cells. A rank can write its nlte and radfield cells in any order
         cell_in_order = cell == previous_cell + 1 if basename == "estimators" else cell > highest_cell_of_lower_ranks
         if not cell_in_order:
@@ -260,6 +279,15 @@ def combine_files(
             " the file of each rank. Run the script without --rm to combine the files."
         )
         raise ValueError(msg)
+
+    if assignments is not None:
+        # Older tables give no count of cells with matter. A rank without any cells still cannot write these files.
+        possible_ranks = (
+            ranks_that_write if ranks_that_write is not None else {row[0] for row in assignments if row[2] > 0}
+        )
+        if unexpected_ranks := sorted(rankfiles.keys() - possible_ranks):
+            msg = f"The ranks {unexpected_ranks} have {basename} files but no assignment for this type."
+            raise ValueError(msg)
 
     allranks_filename = f"{basename}_allranks.out"
     outpath = folder / f"{allranks_filename}.zst"
@@ -309,6 +337,10 @@ def combine_files(
         highest_cell_of_timestep: dict[int, int] = {}
         headers: set[str] = set()
         for rank, rankfile in rankfiles.items():
+            assigned_cells = None
+            if assignments is not None:
+                start, count = assignments[rank][1:3]
+                assigned_cells = range(start, start + count)
             timesteps_of_rank: set[int] = set()
             with open_text(rankfile) as textfile:
                 headers.add(read_header(textfile, rankfile, basename))
@@ -328,7 +360,7 @@ def combine_files(
                             " The file is not complete, e.g. because the job stopped during a write."
                         )
                         raise ValueError(msg)
-                    check_cell_order(cells, timestep, rankfile, basename, highest_cell_of_timestep)
+                    check_cell_order(cells, timestep, rankfile, basename, highest_cell_of_timestep, assigned_cells)
                     frame = zstd.compress(text.encode("utf-8"), options=ZSTD_OPTIONS)
                     frames_of_timestep.setdefault(timestep, []).append((frames_file.tell(), len(frame)))
                     frames_file.write(frame)
