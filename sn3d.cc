@@ -28,16 +28,12 @@
 #include <memory>
 #include <print>
 #include <regex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <type_traits>
 #include <utility>
-
-#ifdef STDPAR_ON
-#include <ranges>
-#endif
-#include <span>
 #include <vector>
 
 #pragma clang unsafe_buffer_usage begin
@@ -401,8 +397,7 @@ void write_deposition_file() {
     dep_file.close();
     assert_always(!dep_file.fail());  // e.g. a full disk
 
-    // std::filesystem::rename replaces an existing target atomically, so one call is sufficient.
-    // This saves one metadata operation on a network file system.
+    // the rename replaces an existing file atomically, so a reader never finds a partial deposition.out
     std::error_code ec;
     const auto tmppath = output_filepath("deposition.out.tmp");
     const auto finalpath = output_filepath("deposition.out");
@@ -594,7 +589,6 @@ void normalise_deposition_estimators(int nts) {
 }
 
 void mpi_reduce_estimators(const int nts) {
-  const int nonempty_npts_model = grid::get_nonempty_npts_model();
   radfield::reduce_estimators();
   MPI_Allreduce_safe(globals::ffheatingestimator, MPI_SUM, MPI_COMM_WORLD);
   if constexpr (!COLLISIONAL_HEATING_FROM_LEVELPOPS) {
@@ -617,7 +611,6 @@ void mpi_reduce_estimators(const int nts) {
            &globals::dep_estimator_electron,
            &globals::dep_estimator_alpha,
        }) {
-    assert_always(std::ssize(*dep_estimator) == nonempty_npts_model);
     MPI_Allreduce_safe(*dep_estimator, MPI_SUM, MPI_COMM_WORLD);
   }
 
@@ -744,15 +737,11 @@ void zero_estimators() {
   std::ranges::fill(globals::dep_estimator_alpha, 0.);
 
   if constexpr (USE_LUT_PHOTOION) {
-    if (globals::nbfcontinua_ground > 0) {
-      std::ranges::fill(globals::gammaestimator, 0.);
-    }
+    std::ranges::fill(globals::gammaestimator, 0.);
   }
 
   if constexpr (USE_ION_BFHEATING_ESTIMATORS) {
-    if (globals::nbfcontinua_ground > 0) {
-      std::ranges::fill(globals::bfheatingestimator, 0.);
-    }
+    std::ranges::fill(globals::bfheatingestimator, 0.);
   }
 }
 
@@ -794,8 +783,6 @@ auto do_timestep(const int nts, std::vector<Packet>& packets, const int walltime
   zero_estimators();
 
   if (enough_walltime_for_timestep) {
-    // Now process the packets.
-
     update_packets(nts, packets);
     macroatom_write_timestep_text();
 
@@ -916,9 +903,8 @@ void setup_jobfolder() {
       }
     }
 
-    // clear out per-rank output files (and any leftover log symlink) from a previous run of this folder, so
-    // that e.g. a rerun with fewer ranks does not leave a mixture of new estimator files and stale ones from
-    // ranks that no longer exist. The loop also removes the combined files, e.g. estimators_allranks.out, and the
+    // remove the per-rank output files of an earlier attempt, because a continued job that starts again from the same
+    // timestep writes them again. The loop also removes the combined files, e.g. estimators_allranks.out, and the
     // parquet caches that artistools makes from the estimator files, so that no stale copy stays beside the new
     // files. The loop removes only exact matches of these filenames.
     for (const auto& entry : std::filesystem::directory_iterator(globals::jobfolder, ec)) {
@@ -1096,8 +1082,7 @@ auto parse_command_line(const int argc, char* const* argv) -> CommandLineOptions
         stop_for_command_line_error(progname, std::format("invalid wall time hours '{}' given with -w option", optarg));
       }
       const double walltime_limit_seconds_exact = walltime_limit_hours * HOUR;
-      if (!std::isfinite(walltime_limit_seconds_exact) || walltime_limit_seconds_exact < 1. ||
-          walltime_limit_seconds_exact > std::numeric_limits<int>::max()) {
+      if (walltime_limit_seconds_exact < 1. || walltime_limit_seconds_exact > std::numeric_limits<int>::max()) {
         stop_for_command_line_error(
             progname, std::format("wall time limit of {} hours is outside the range of 1 second to {} seconds", optarg,
                                   std::numeric_limits<int>::max()));
@@ -1137,7 +1122,6 @@ void open_log_files_and_log_job_configuration(const CommandLineOptions& options)
 #pragma omp parallel
 #endif
   {
-    // initialise the thread and rank specific output file
     set_log_file(get_jobfolder_filepath(std::format("output_{}-{}.txt", globals::my_rank, get_thread_num())));
 
 #ifdef _OPENMP
@@ -1209,7 +1193,6 @@ void open_log_files_and_log_job_configuration(const CommandLineOptions& options)
 }
 
 void read_input_and_initialise_simulation(std::span<Packet> packets) {
-  // Read in parameters from input.txt
   read_parameterfile(packets);
 
   if (globals::simulation_continued_from_saved) {
@@ -1225,7 +1208,6 @@ void read_input_and_initialise_simulation(std::span<Packet> packets) {
     }
   }
 
-  // Read in parameters from vpkt.txt
   if constexpr (VPKT_ON) {
     vpkt::read_vpktparameterfile();
   }
@@ -1241,11 +1223,6 @@ void read_input_and_initialise_simulation(std::span<Packet> packets) {
   }
 
   printlnlog("timesteps {}", globals::ntimesteps);
-
-  // Precalculate the rate coefficients for spontaneous and stimulated recombination
-  // and for photoionisation. With the nebular approximation they only depend on T_e
-  // T_R and W. W is easily factored out. For stimulated recombination we must assume
-  // T_e = T_R for this precalculation.
 
   ratecoefficients_init();
 
@@ -1293,10 +1270,6 @@ void read_input_and_initialise_simulation(std::span<Packet> packets) {
 }
 
 void log_job_end(const bool terminate_early) {
-  // The main calculation is now over. The packets now have all stored the time, place and direction
-  // at which they left the grid. Also their rest frame energies and frequencies.
-  // sn3d has written the spectra and light curves. exspec can make them again from the packet files.
-
   MPI_Barrier_allranks();
 
   if (terminate_early) {

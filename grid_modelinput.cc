@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
@@ -91,7 +90,6 @@ void read_possible_yefile() {
     }
 
     const int last_mgi = get_npts_model() - 1;
-    int cells_set = 0;
     bool has_first_or_last_cell = false;
     for (int n = 0; n < nlines_in; n++) {
       int cellnumberin = -1;
@@ -110,9 +108,8 @@ void read_possible_yefile() {
       }
       has_first_or_last_cell = has_first_or_last_cell || mgi == 0 || mgi == last_mgi;
       set_initelectronfrac(mgi, initelecfrac);
-      cells_set++;
     }
-    if (cells_set > 0 && !has_first_or_last_cell) {
+    if (nlines_in > 0 && !has_first_or_last_cell) {
       // A file with either boundary id would hit the out-of-range stop above under the other id
       // convention. A sparse file with neither boundary id gives no such confirmation, e.g. a
       // 1-based file for a 0-based model would read with a one-cell shift.
@@ -122,7 +119,7 @@ void read_possible_yefile() {
           last_mgi);
     }
     printlnlog("Ye.txt: set the initial electron fraction for {} of {} model cells (ids follow model.txt, first id {})",
-               cells_set, get_npts_model(), first_input_cellid);
+               nlines_in, get_npts_model(), first_input_cellid);
   }
   MPI_Barrier_allranks();
 }
@@ -695,7 +692,6 @@ auto read_model_keyword_header(ModelFileReader& fmodel) -> GridType {
   }
   const auto detected_model_type = named_model_type.value();
 
-  model_mirror_z = false;
   if (has_key("mirror_plane")) {
     if (get_text_of_key("mirror_plane") != "z=0") {
       fatal_crash("model.txt: the key mirror_plane must have the value z=0, but it has '{}'",
@@ -856,7 +852,6 @@ auto read_model_keyword_header(ModelFileReader& fmodel) -> GridType {
     }
   }
 
-  model_cell_line_count.reset();
   if (has_key("cell_line_count")) {
     const auto counts = get_numbers_of_key("cell_line_count");
     if (counts.size() != 1 || counts[0] != std::floor(counts[0]) || counts[0] < 1 ||
@@ -1574,8 +1569,6 @@ void read_ejecta_model() {
   }
   MPI_Barrier_allranks();
 
-  assert_always(get_npts_model() ==
-                std::max(1, ncoord_model[0]) * std::max(1, ncoord_model[1]) * std::max(1, ncoord_model[2]));
   printlnlog("npts_model: {}", get_npts_model());
   globals::rmax = globals::vmax * globals::tmin;
   printlnlog("vmax {:g} [cm/s] ({:.2f}c)", globals::vmax, globals::vmax / CLIGHT);

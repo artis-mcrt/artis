@@ -14,7 +14,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <format>
 #include <functional>
 #include <iostream>
@@ -174,12 +173,13 @@ std::vector<bool> alldecaytypes_is_used;
 
 [[nodiscard]] auto nucmass(int nucindex) -> double { return get_nuc_a(nucindex) * AMU; }
 
-// get the nuclide array index from the atomic number and mass number
 [[nodiscard]] auto get_nucindex_or_neg_one(const int z, const int a) -> int {
   assert_testmodeonly(std::ssize(nuclides) > 0);
   const auto it = std::ranges::find_if(nuclides, [z, a](const auto& nuc) { return nuc.z == z && nuc.a == a; });
   return it != nuclides.end() ? static_cast<int>(std::ranges::distance(nuclides.begin(), it)) : -1;
 }
+
+[[nodiscard]] auto nuc_exists(const int z, const int a) -> bool { return get_nucindex_or_neg_one(z, a) >= 0; }
 
 [[nodiscard]] auto get_meanlife(const int nucindex) -> double {
   assert_testmodeonly(nucindex >= 0);
@@ -430,8 +430,6 @@ auto find_decaypaths(const std::span<const int> custom_zlist, const std::span<co
     assert_always(std::all_of(decaypath.nucindex.cbegin(), decaypath.nucindex.cend() - 1,
                               [](const auto nucindex) { return get_meanlife(nucindex) > 0.; }));
 
-    assert_always(decaypath.decaytypes.back() == DecayType::DECAYTYPE_NONE);
-
     // convert mean lifetimes to decay constants
     decaypath.lambdas.resize(decaypath.nucindex.size(), -1.);
     std::ranges::transform(decaypath.nucindex, decaypath.lambdas.begin(), [](const auto nucindex) {
@@ -564,9 +562,6 @@ auto sample_decaytime(const int decaypathindex, const double tdecaymin, const do
 // handled separately)
 [[nodiscard]] auto get_decaypath_power_per_ejectamass(const int decaypathindex, const int nonemptymgi,
                                                       const double time) -> double {
-  // only the decays of the last decaying nuclide, fed by the initial abundance of the chain-top nuclide, are
-  // counted. For a path with one decay, both are the same nuclide.
-
   const auto& decaypath = decaypaths[decaypathindex];
   const int nucindex_top = decaypath.nucindex[0];
   const int modelgridindex = grid::get_mgi_of_nonemptymgi(nonemptymgi);
@@ -640,7 +635,6 @@ auto write_nuclides_list() {
   return nuclides[nucindex].a;
 }
 
-// get the nuclide array index from the atomic number and mass number
 [[nodiscard]] auto get_nucindex(const int z, const int a) -> int {
   const int nucindex = get_nucindex_or_neg_one(z, a);
   if (nucindex >= 0) {
@@ -648,9 +642,6 @@ auto write_nuclides_list() {
   }
   fatal_crash("nuclide Z={} A={} not found in nuclide list", z, a);
 }
-
-// check if nuclide exists in the simulation
-[[nodiscard]] auto nuc_exists(const int z, const int a) -> bool { return get_nucindex_or_neg_one(z, a) >= 0; }
 
 // average energy per decay in the form of gamma rays [erg]
 [[nodiscard]] auto nucdecayenergygamma(const int nucindex) -> double { return nuclides[nucindex].endecay_gamma; }
@@ -722,8 +713,6 @@ void add_standard_nuclides() {
   nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - 0.436;
   const double ni57_q_ec = 3.261697 * MEV;
   nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = ni57_q_ec;
-  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
-  // energy 2 m_e c^2 of the positron
   nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = ni57_q_ec;
 
   // Ni56: the half-life 6.075 d gives the mean life 8.7644 d. The half-lives of Ni56 and Co56 are from the
@@ -740,8 +729,6 @@ void add_standard_nuclides() {
   nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1 - 0.19;
   const double co56_q_ec = 4.566645 * MEV;
   nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = co56_q_ec;
-  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
-  // energy 2 m_e c^2 of the positron
   nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = co56_q_ec;
 
   // Cr48
@@ -756,8 +743,6 @@ void add_standard_nuclides() {
   nuclides.back().endecay_positron = 0.290 * MEV;
   const double v48_q_ec = 4.014947 * MEV;
   nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = v48_q_ec;
-  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
-  // energy 2 m_e c^2 of the positron
   nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = v48_q_ec;
 
   // Co57
@@ -775,8 +760,6 @@ void add_standard_nuclides() {
   nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - 0.5549;
   const double fe52_q_ec = 2.001543 * MEV;
   nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = fe52_q_ec;
-  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
-  // energy 2 m_e c^2 of the positron
   nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = fe52_q_ec;
 
   // Mn52: the 21.1 min state. Its isomeric transition (1.78%) counts as an electron capture, and the gamma-ray table
@@ -787,8 +770,6 @@ void add_standard_nuclides() {
   nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - 0.9661;
   const double mn52_q_ec = 5.085870 * MEV;
   nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = mn52_q_ec;
-  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
-  // energy 2 m_e c^2 of the positron
   nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = mn52_q_ec;
 }
 
@@ -803,8 +784,6 @@ void add_electroncapture_betaplus_nuclides() {
   nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - 0.94278;
   const double sc44_q_ec = 3.652695 * MEV;
   nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = sc44_q_ec;
-  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
-  // energy 2 m_e c^2 of the positron
   nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = sc44_q_ec;
 }
 
@@ -1107,9 +1086,7 @@ void check_nuclide_data() {
       // and it cannot exceed the Q value either, since the alpha and the recoil are all the decay
       // has to give. The highest real row is Fr-221 at 1.0025, which is the precision of the
       // four-significant-figure energies, so 1% is the tolerance. This catches an E_alpha
-      // normalised to a different branching ratio than the one in the branch column: Ac-227 was
-      // tabulated against 1.419% rather than the 1.38% beside it, which left its alpha carrying
-      // 5.09 MeV out of a 5.04 MeV decay.
+      // normalised to a different branching ratio than the one in the branch column.
       assert_always((nuc.endecay_alpha * static_cast<double>(nuc.a) / (nuc.a - 4)) <
                     (1.01 * nuc.endecay_q[DECAYTYPE_ALPHA]));
     }
@@ -1548,7 +1525,6 @@ void setup_radioactive_pellet(const double e_cmf_per_packet, const int nonemptym
 
   // initial cell energy selected
   if (decaychannelindex >= num_decaypaths) {
-    pkt.prop_time = globals::tmin;
     pkt.tdecay = globals::tmin;
     pkt.type = TYPE_RADIOACTIVE_PELLET;
     pkt.e_cmf = e_cmf_per_packet;

@@ -10,7 +10,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <functional>
 #include <limits>
 #include <span>
@@ -287,8 +286,6 @@ DEVICE_FUNC void set_isotropic_cmf_direction(Packet& pkt) {
 
   pkt.dir = angle_ab(dir_cmf, vel_vec);
 
-  // set the rest-frame energy and frequency
-
   set_pkt_restframe_from_cmf(pkt);
 
   if constexpr (POL_ON) {
@@ -381,8 +378,6 @@ void electron_scatter_rpkt(Packet& pkt) {
   // Check unit vector
   assert_testmodeonly(fabs(vec_len(pkt.dir) - 1.) < 1.e-6);
 
-  // set the rest-frame energy and frequency
-
   set_pkt_restframe_from_cmf(pkt);
 
   // a scattering keeps emissiontype (see emit_rpkt()), but it sets the position and the time of the last emission
@@ -408,8 +403,6 @@ void rpkt_event_continuum(Packet& pkt, ContinuumOpacity& chi_rpkt_cont) {
   const double chi_escatter = chi_rpkt_cont.chi_escatter;
   const double chi_ff = chi_rpkt_cont.chi_freefree_heat;
   const double chi_bf = chi_rpkt_cont.chi_boundfree;
-
-  // continuum process happens. select due to its probabilities sigma/chi_cont, chi_ff/chi_cont, chi_bf/chi_cont
 
   const auto chi_rnd = rng_uniform(get_rngstate(pkt)) * chi_cont;
   if (chi_rnd < chi_escatter) {

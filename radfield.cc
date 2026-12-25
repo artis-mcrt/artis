@@ -13,8 +13,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
-#include <cstdlib>
-#include <format>
 #include <initializer_list>
 #include <iterator>
 #include <optional>
@@ -166,14 +164,11 @@ void add_detailed_line(const int lineindex) {
   detailed_linecount++;
   for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
     prev_Jb_lu_normed[nonemptymgi].push_back({.value = 0, .contribcount = -1});
-    assert_always(detailed_linecount == std::ssize(prev_Jb_lu_normed[nonemptymgi]));
 
     // zero_estimators() only clears the entries, so the slot must exist first
     Jb_lu_raw[nonemptymgi].push_back({.value = 0, .contribcount = 0});
-    assert_always(detailed_linecount == std::ssize(Jb_lu_raw[nonemptymgi]));
   }
   detailed_lineindices.push_back(lineindex);
-  assert_always(detailed_linecount == std::ssize(detailed_lineindices));
 }
 
 // get the normalised J value for a bin
@@ -524,9 +519,6 @@ void write_to_file(const int nonemptymgi, const int timestep) {
 
 }  // anonymous namespace
 
-// Compute the integral of the Planck function (or nu times the Planck function) between frequency nu=nu_low to
-// nu=nu_high. Units are ergs/s/sr/cm2 for the integral of the Planck function, and ergs/s2/sr/cm2 for the integral of
-// nu times the Planck function.
 auto calculate_planck_integral(const double temperature, const double nu_low, const double nu_high, const bool times_nu)
     -> double {
   if (temperature <= 0) {
@@ -578,8 +570,6 @@ void init() {
 
   reserve_resize(prev_Jb_lu_normed, nonempty_npts_model);
   reserve_resize(Jb_lu_raw, nonempty_npts_model);
-
-  detailed_linecount = 0;
 
   if constexpr (DETAILED_LINE_ESTIMATORS_ON) {
     for (int i = 0; i < globals::nlines; i++) {

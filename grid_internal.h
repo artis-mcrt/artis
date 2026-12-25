@@ -14,9 +14,7 @@
 #include <vector>
 
 #include "constants.h"
-#include "grid.h"
 #include "mpi_logging.h"
-#include "vectors.h"
 
 namespace grid {
 
@@ -73,7 +71,6 @@ struct ModelGridCellInput {
 };
 inline MPI_shared_array<ModelGridCellInput> modelgrid_input{};
 
-// Get number of dimensions
 constexpr auto get_ndim(const GridType gridtype) -> int {
   switch (gridtype) {
     case GridType::SPHERICAL1D:

@@ -28,8 +28,6 @@ namespace gausskronrod_detail {
 template <int NPOINTS>
 struct GaussKronrodTables;
 
-// The long double literals below are Boost.Math's own storage format for the double-precision tables; keeping the
-// long-double-to-double conversion reproduces Boost's exact values on every platform.
 // NOLINTBEGIN(google-runtime-float)
 template <>
 struct GaussKronrodTables<31> {

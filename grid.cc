@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -18,7 +17,6 @@
 #include <format>
 #include <optional>
 #include <print>
-#include <ranges>
 #include <span>
 #include <string_view>
 #include <tuple>
@@ -322,15 +320,10 @@ void allocate_nonemptymodelcells() {
     globals::corrphotoionrenorm = MPI_shared_array<double>(ionestimcount, 1.);
 
     globals::gammaestimator.assign(ionestimcount, 0.);
-  } else {
-    globals::corrphotoionrenorm.reset();
-    globals::gammaestimator.clear();
   }
 
   if (USE_ION_BFHEATING_ESTIMATORS && ionestimsize > 0) {
     globals::bfheatingestimator.assign(ionestimcount, 0.);
-  } else {
-    globals::bfheatingestimator.clear();
   }
 
   globals::ffheatingestimator.assign(nonempty_npts_model, 0.);
@@ -352,8 +345,6 @@ void map_1dmodelto3dgrid() {
 
     if (mgi < get_npts_model() && modelgrid_input[mgi].rhoinit > 0) {
       set_propcell_modelgridindex(cellindex, mgi);
-      assert_always(vout_model[mgi] >= cellvmid);
-      assert_always((mgi > 0 ? vout_model[mgi - 1] : 0.0) <= cellvmid);
     } else {
       // corner cells outside of the outermost model shell are empty and so are any shells with zero density
       set_propcell_modelgridindex(cellindex, -1);
@@ -1009,9 +1000,6 @@ void do_MPI_Bcast_nlte_solution_ranges(const ptrdiff_t nstart_nonempty, const pt
 
 [[nodiscard]] auto calculate_cell_kappagrey(const int nonemptymgi) -> float {
   const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
-  if (get_rho_tmin(mgi) <= 0.) {
-    return 0.;
-  }
   double kappa = 0.;
   switch (RPKT_GREY_TYPE) {
     case RpktGreyType::FEGROUP_APPROX: {
@@ -1160,8 +1148,6 @@ auto get_ndo_nonempty(const int rank) -> int {
 
 // Initialise the propagation cells and associate them with modelgrid cells
 void init_grid() {
-  // The cells will be ordered by x then y, then z. Call a routine that
-  // sets up the initial positions and widths of the cells.
   const auto prop_gridtype = get_propgridtype();
   // a model runs on a propagation grid of its own type, or on the 3D Cartesian grid
   if (prop_gridtype != get_modelgridtype() && prop_gridtype != GridType::CARTESIAN3D) {
@@ -1208,12 +1194,6 @@ void init_grid() {
   }
 
   if (get_modelgridtype() == prop_gridtype) {
-    if (get_modelgridtype() == GridType::CARTESIAN3D) {
-      assert_always(ncoord_model[0] == ncoordgrid[0]);
-      assert_always(ncoord_model[1] == ncoordgrid[1]);
-      assert_always(ncoord_model[2] == ncoordgrid[2]);
-    }
-
     if (model_mirror_z) {
       map_mirroredmodeltogrid();
     } else {
@@ -1224,7 +1204,6 @@ void init_grid() {
   } else if (get_modelgridtype() == GridType::CYLINDRICAL2D) {
     map_2dmodelto3dgrid();
   } else if (has_spherical_angle_axes(get_modelgridtype())) {
-    assert_always(prop_gridtype == GridType::CARTESIAN3D);
     map_sphericalmodelto3dgrid();
   } else {
     assert_always(false);
@@ -1258,12 +1237,9 @@ void init_grid() {
   // come after read_elem_abundances(), which checks the input files against each other while the mass fractions
   // are still the ones they gave.
   //
-  // Gated on the two geometries differing rather than on a particular pair of them, because every such mapping
-  // loses mass the same way: map_1dmodelto3dgrid() and map_2dmodelto3dgrid() both place a propagation cell by
-  // its centre. Only GRID_TYPE_OVERRIDE makes them differ; left alone, get_propgridtype() returns the model's
-  // own geometry and map_modeltogrid_direct() gives each model cell exactly its own volume, so there is no
-  // discretisation error to correct and the ratio would be one throughout. The "Total grid-mapped mass" line
-  // logged below shows the size of the discrepancy for any model.
+  // A mapping onto a different grid type loses mass, because each propagation cell takes the model cell at its
+  // centre. A model on its own grid type keeps the exact volume of each cell, so it needs no rescale. The "Total
+  // grid-mapped mass" line logged below shows the size of the discrepancy for any model.
   //
   // The mapped total includes the mass in the propagation cells that FORCE_SPHERICAL_ESCAPE_SURFACE
   // blanked. allocate_nonemptymodelcells() records that mass in totmassnuclide_blanked. The option

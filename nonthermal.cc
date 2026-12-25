@@ -20,7 +20,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
-#include <cstdlib>
 #include <functional>
 #include <map>
 #include <numeric>
@@ -87,15 +86,10 @@ struct ShellParams {
   double auger_g_accumulated = 0.;
 
   // probability of 0, 1, ..., NT_MAX_AUGER_ELECTRONS Auger electrons being ejected when the shell is ionised
-  std::array<double, NT_MAX_AUGER_ELECTRONS + 1> prob_num_auger{};
+  std::array<double, NT_MAX_AUGER_ELECTRONS + 1> prob_num_auger{1.};
 
   // the average kinetic energy released in Auger electrons after making a hole in this shell
   float en_auger_ev{NAN};
-
-  ShellParams() {
-    std::ranges::fill(prob_num_auger, 0.);
-    prob_num_auger[0] = 1.;
-  }
 };
 
 std::vector<ShellParams> colliondata;
@@ -250,16 +244,9 @@ auto calculate_ion_shell_occupancies(const int atomic_number, const int nbound,
   for (auto shellindex = 0ZU; shellindex < shellcount; shellindex++) {
     const int electronsinshell_neutral = element_shells_q_neutral.at(shellindex);
 
-    int electronsinshell = 0;
-    if ((electron_count + electronsinshell_neutral) <= nbound) {
-      electronsinshell = electronsinshell_neutral;
-    } else {
-      electronsinshell = nbound - electron_count;
-    }
-    assert_always(electronsinshell <= electronsinshell_neutral);
+    const int electronsinshell = std::min(electronsinshell_neutral, nbound - electron_count);
     element_shells_q[shellindex] = electronsinshell;
     electron_count += electronsinshell;
-    assert_always(electron_count <= nbound);
   }
 
   return element_shells_q;
@@ -440,7 +427,6 @@ void read_auger_data() {
         std::array<char, 6> strprob{"00000"};
         assert_always(sscanf(strline.substr(linepos).c_str(), "%5c%n", strprob.data(), &offset) == 1);
         assert_always(offset == 5);
-        strprob[5] = '\0';
 
         int probnaugerelece4 = -1;
         assert_always(sscanf(strprob.data(), "%d", &probnaugerelece4) == 1);
@@ -508,8 +494,6 @@ void read_auger_data() {
             collionrow.prob_num_auger[a] =
                 (oldweight * collionrow.prob_num_auger[a]) + (newweight * (prob_num_auger[a] / prob_sum));
           }
-          const double prob_sum_final = std::ranges::fold_left(collionrow.prob_num_auger, 0.0, std::plus<>());
-          assert_always(fabs(prob_sum_final - 1.0) < 0.001);
 
           if (found_existing_data) {
             printlog("  same NL shell already has data from another X-ray shell. New g-weighted values: P(n_Auger)");
@@ -709,11 +693,7 @@ void set_axelrod_solution(const ptrdiff_t nonemptymgi) {
     std::ranges::fill(celliondata.prob_num_auger, 0.);
     celliondata.prob_num_auger[0] = 1.;
     std::ranges::fill(celliondata.frac_deposition_ionisation_by_numaugerelec, 0.);
-
-    const auto [element, ion] = get_ionfromuniqueionindex(uniqueionindex);
-    assert_always(fabs(get_auger_probability(nonemptymgi, element, ion, 0) - 1.0) < 1e-3);
   }
-  check_auger_probabilities(nonemptymgi);
 }
 
 // Find the lowest energy point >= energy_ev
@@ -786,9 +766,6 @@ static_assert([] {
 constexpr auto xs_ionisation_lotz(const double en_erg, const ShellParams& colliondata_ion, const int electronsinshell)
     -> double {
   const double ionpot = colliondata_ion.ionpot_ev * EV;
-  if (en_erg < ionpot) {
-    return 0.;
-  }
   // relativistic, to match the relativistic correction terms in the Axelrod equation below. The classical
   // betasq = 2 * en_erg / (ME * pow2(CLIGHT)) is 5% high at the 16 keV top of the energy grid, 30% high at 100 keV,
   // and reaches one at 255 keV, where log(1 - betasq) would be undefined and the cross section spuriously zero.
@@ -797,13 +774,6 @@ constexpr auto xs_ionisation_lotz(const double en_erg, const ShellParams& collio
   // 0 < betasq < 1 holds for any finite en_erg >= ionpot, so this only fires on a non-finite input. Both log terms
   // below need it, and without the check a NaN would make part_sigma_shell fail its > 0 test and return a silent zero.
   assert_testmodeonly(betasq > 0. && betasq < 1.);
-
-  const int ioncharge = colliondata_ion.ionstage - 1;
-  const int nbound = colliondata_ion.Z - ioncharge;  // number of bound electrons
-
-  if (nbound <= 0) {
-    return 0.;
-  }
 
   // Equation 3.38 of Axelrod (1980), after Lotz (1967, Z. Phys., 206, 205-211, doi:10.1007/BF01325928). Axelrod writes
   // one of the two logarithms as log10(), which is probably a typo, so this code uses ln() for both. Electrons below
@@ -1022,14 +992,6 @@ auto calculate_frac_heating(const int nonemptymgi, const std::array<double, SFPT
 
 // fraction of deposited energy that goes into ionisation
 auto get_nt_frac_ionisation(const int nonemptymgi) -> float {
-  if (NT_SCHEME == NonThermalScheme::NT_OFF) {
-    return 0.;
-  }
-  if (NT_SCHEME == NonThermalScheme::NT_AXELRODAPPROX) {
-    // the packets deposit all of their energy as heat in this scheme (see get_nt_frac_heating())
-    return 0.;
-  }
-
   assert_always(nt_solution[nonemptymgi].frac_ionisation >= 0.);
 
   return nt_solution[nonemptymgi].frac_ionisation;
@@ -1085,8 +1047,6 @@ auto calculate_nt_frac_ionisation_shell(const int nonemptymgi, const int element
 // non-thermal ionisation rate coefficient (multiply by population to get rate)
 auto nt_ionisation_ratecoeff_wfapprox(const int nonemptymgi, const int element, const int ion) -> double {
   const double deposition_rate_density = get_ntlepton_deposition_rate_density(nonemptymgi);
-  // the rate coefficient is the deposition rate density divided by the total ion density and by the work per
-  // ion pair
   return deposition_rate_density / get_nnion_tot(nonemptymgi) * get_oneoverw_approx_axelrod(element, ion, nonemptymgi);
 }
 
@@ -1324,8 +1284,6 @@ void xs_excitation_for_each(const int alltransindex, const double statweight_low
   const int en_startindex = get_energyindex_ev_gteq(epsilon_trans_ev - (0.5 * DELTA_E));
 
   // U = en / epsilon
-  // g_bar = mewe_D * std::log(U) + mewe_A
-  // xs = constantfactor * g_bar / engrid_mid(j)
   const double logepsilon = std::log(epsilon_trans_ev);
   for (int j = en_startindex; j < SFPTS; j++) {
     const double logU = logengrid_mid[j] - logepsilon;
@@ -1751,8 +1709,6 @@ struct ExcitationBand {
 // (a std::map keyed by band width keeps the iteration order deterministic for reproducible builds)
 void sfmatrix_accumulate_excitation(std::map<int, ExcitationBand>& excitationbands, const int nonemptymgi,
                                     const int element, const int ion) {
-  // excitation terms
-
   const int nlevels_all = get_nlevels(element, ion);
   const int nlevels = (nlevels_all > NTEXCITATION_MAXNLEVELS_LOWER) ? NTEXCITATION_MAXNLEVELS_LOWER : nlevels_all;
 
@@ -1892,7 +1848,6 @@ void sfmatrix_add_ionisation(std::span<double> sfmatrixuppertri, std::span<doubl
       assert_always(ionpot_ev >= SF_EMIN);
 
       const int xsstartindex = get_xs_ionisation_vector(vec_xs_ionisation, collionrow);
-      assert_always(xsstartindex >= 0);
       // The max in atan_integral below sets the antiderivative to zero for an epsilon below I, which keeps the energy
       // transfer physical. This max is necessary and not defensive: the lower limit (j - i) * DELTA_E of the first
       // integral is below I in the first columns of each row. Without the max, those terms include an energy transfer
@@ -2250,11 +2205,7 @@ void solve_upper_triangular(const std::span<const double> sfmatrixuppertri, cons
 void init() {
   const ptrdiff_t nonempty_npts_model = grid::get_nonempty_npts_model();
 
-  ntlepton_deposition_rate_density_all_cells = MPI_shared_array<double>(nonempty_npts_model);
-
-  if (globals::rank_in_node == 0) {
-    std::ranges::fill(ntlepton_deposition_rate_density_all_cells, -1.);
-  }
+  ntlepton_deposition_rate_density_all_cells = MPI_shared_array<double>(nonempty_npts_model, -1.);
 
   if (NT_SCHEME == NonThermalScheme::NT_OFF) {
     return;

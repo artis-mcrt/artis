@@ -9,7 +9,6 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <limits>
@@ -84,7 +83,6 @@ void read_gamma_spectrum(const int nucindex, const std::string& filename) {
   assert_always(ssline >> nlines);
 
   gamma_spectra[nucindex].reserve(nlines);
-  gamma_spectra[nucindex].clear();
 
   double E_gamma_avg = 0.;
   for (int n = 0; n < nlines; n++) {
@@ -144,7 +142,6 @@ void read_gamma_tables() {
   int tables_found = 0;
   int nuclides_without_table = 0;
   for (int nucindex = 0; nucindex < decay::get_num_nuclides(); nucindex++) {
-    gamma_spectra[nucindex].clear();
     const int z = decay::get_nuc_z(nucindex);
     const int a = decay::get_nuc_a(nucindex);
 
@@ -527,7 +524,6 @@ void compton_scatter(Packet& pkt) {
   const double log10_hnu_over_1MeV = log10(hnu_over_1MeV);
   double chi_cmf{0.};
   for (int i = 0; i < get_nelements(); i++) {
-    // determine charge number:
     const int Z = get_atomicnumber(i);
     if (Z > xcom_max_atomic_number) {
       continue;  // no XCOM photoionisation data available (table only covers Z = 1..xcom_max_atomic_number)
@@ -724,7 +720,6 @@ void pair_production(Packet& pkt) {
     // The energy goes into emission at 511 keV.
     pkt.nu_cmf = pair_rest_mass_energy / 2. / H;
 
-    // Now give the gamma ray an isotropic direction and set the rest-frame quantities.
     emit_gamma_isotropic(pkt);
   }
 }
@@ -774,7 +769,6 @@ void transport_gamma(Packet& pkt, const double t2) {
   if ((boundarydist <= tdist) && (boundarydist <= edist)) {
     move_pkt_withtime(pkt, boundarydist / 2.);
 
-    // Move it into the new cell.
     if (chi_tot > 0) {
       update_gamma_dep(pkt, nonemptymgi, boundarydist);
     }
@@ -803,7 +797,6 @@ void transport_gamma(Packet& pkt, const double t2) {
     // event occurs. Choose which event and call the appropriate subroutine.
     const double chi_rnd = rng_uniform(get_rngstate(pkt)) * chi_tot;
     if (chi_compton > chi_rnd) {
-      // Compton scattering.
       compton_scatter(pkt);
     } else if ((chi_compton + chi_photo_electric) > chi_rnd) {
       // Photo electric effect
@@ -818,7 +811,6 @@ void transport_gamma(Packet& pkt, const double t2) {
       pkt.absorptiontype = ABSTYPE_GAMMA_PHOTOELECTRIC;
       stats::increment(stats::Counter::NT_STAT_FROM_GAMMA);
     } else {
-      // It's a pair production
       pair_production(pkt);
     }
   } else {
@@ -951,8 +943,6 @@ DEVICE_FUNC void pellet_gamma_decay(Packet& pkt) {
   assert_testmodeonly(pkt.nu_cmf > 0);
   assert_testmodeonly(pkt.prop_time == pkt.tdecay);
 
-  // Give the gamma ray an isotropic direction (isotropic emission in the cmf) and set the
-  // rest-frame energy and frequency, recording that it's now a gamma ray.
   emit_gamma_isotropic(pkt);
 }
 

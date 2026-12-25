@@ -12,7 +12,6 @@
 // NOLINTBEGIN(modernize-use-trailing-return-type,misc-unused-parameters)
 
 #include <cstdint>
-#include <cstdlib>
 #include <optional>
 
 #include "constants.h"
