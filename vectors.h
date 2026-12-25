@@ -18,7 +18,6 @@
 #include "random.h"
 #include "spectrum_lightcurve.h"
 
-// return the magnitude of a vector
 template <size_t VECDIM>
 [[gnu::pure]] [[nodiscard]] constexpr auto vec_len(const std::array<double, VECDIM>& vec) -> double {
   double squaredlen = 0.;
@@ -36,7 +35,6 @@ template <size_t VECDIM>
   return Vec3d{vec_in[0] / magnitude, vec_in[1] / magnitude, vec_in[2] / magnitude};
 }
 
-// vector dot product
 template <size_t VECDIM>
 [[gnu::pure]] [[nodiscard]] constexpr auto dot(const std::array<double, VECDIM>& x, const std::array<double, VECDIM>& y)
     -> double {
@@ -144,8 +142,7 @@ DEVICE_FUNC constexpr void set_pkt_restframe_from_cmf(Packet& pkt) {
 
 [[gnu::pure]] [[nodiscard]] constexpr auto get_escapedirectionbin(const Vec3d& dir_in) -> int {
   // sometimes dir vectors aren't accurately normalised
-  const double dirmag = vec_len(dir_in);
-  const auto dir = Vec3d{dir_in[0] / dirmag, dir_in[1] / dirmag, dir_in[2] / dirmag};
+  const auto dir = vec_norm(dir_in);
 
   // theta is the polar angle from zhat, and phi is the azimuthal angle from xhat towards yhat
   const double costheta = dir[2];
@@ -264,7 +261,6 @@ DEVICE_FUNC constexpr void set_pkt_restframe_from_cmf(Packet& pkt) {
 constexpr auto frame_transform(const Vec3d& n_rf, const double q0, const double u0, const Vec3d& v,
                                const std::optional<std::tuple<Vec3d, Vec3d>>& meridian_cmf = std::nullopt)
     -> std::tuple<Vec3d, double, double> {
-  // Meridian frame in the RF
   const auto [ref1_rf, ref2_rf] = meridian(n_rf);
 
   // Compute polarisation (which is invariant)
@@ -291,10 +287,8 @@ constexpr auto frame_transform(const Vec3d& n_rf, const double q0, const double 
   // Aberration
   const auto n_cmf = angle_ab(n_rf, v);
 
-  // Lorentz transformation of E
   const auto elec_cmf = lorentz(elec_rf, n_rf, v);
 
-  // Meridian frame in the CMF
   const auto [ref1_cmf, ref2_cmf] = meridian_cmf.has_value() ? *meridian_cmf : meridian(n_cmf);
 
   // Projection of E onto ref1 and ref2

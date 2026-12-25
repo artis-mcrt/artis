@@ -152,8 +152,6 @@ constexpr auto all_taus_past_taumax(std::vector<double>& tau, const double tau_m
 // Add an escaping virtual packet's Stokes I, Q and U contributions to the observer's time/frequency spectrum
 void add_to_vspecpol(const double nu_rf, const double e_rf, const double prob, const double q_rf, const double u_rf,
                      const int obsdirindex, const int opachoiceindex, const double t_arrive) {
-  // Need to decide in which (1) time and (2) frequency bin the vpkt is escaping
-
   if (t_arrive <= VSPEC_TIMEMIN || t_arrive >= VSPEC_TIMEMAX || nu_rf <= VSPEC_NUMIN || nu_rf >= VSPEC_NUMAX) {
     return;
   }
@@ -198,19 +196,15 @@ void add_to_vpkt_grid(const double e_rf, const double prob, const double stokes_
     vref2 = (-obsdir[2] * vel[0]) - (crossterm * vel[1]) + ((obsdir[0] + (pow2(obsdir[1]) / (1 + obsdir[0]))) * vel[2]);
   }
 
-  // Outside the grid
   if (fabs(vref1) >= globals::vmax || fabs(vref2) >= globals::vmax) {
     return;
   }
-
-  // Bin size
 
   // vgrid cell (can be different to propagation cell size)
   // the division can round up to the bin count for a velocity within rounding of -vmax
   const int ny = std::min(static_cast<int>((globals::vmax - vref1) / (2 * globals::vmax / VGRID_NY)), VGRID_NY - 1);
   const int nz = std::min(static_cast<int>((globals::vmax - vref2) / (2 * globals::vmax / VGRID_NZ)), VGRID_NZ - 1);
 
-  // Add contribution
   atomicadd(vgrid[ny][nz].flux[wlbin][obsdirindex].I, prob * e_rf);
   atomicadd(vgrid[ny][nz].flux[wlbin][obsdirindex].Q, prob * stokes_q * e_rf);
   atomicadd(vgrid[ny][nz].flux[wlbin][obsdirindex].U, prob * stokes_u * e_rf);
@@ -245,18 +239,14 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
 
   const auto vel_vec = get_velocity(rpkt.pos, t_start);
 
-  // Electron scattering event: dipole function
-
   // MACROATOM, KPKT, and line scattering: isotropic in the comoving frame
   double pn{1 / (4 * PI)};
   // normalised Stokes parameters in the rest frame (RF)
   double q_rf{0.};
   double u_rf{0.};
   if (type_before_rpkt == TYPE_RPKT) {
-    // Transform Stokes Parameters from the RF to the CMF
-    const auto [old_dir_cmf, q_i_cmf, u_i_cmf] = POL_ON
-                                                     ? frame_transform(rpkt.dir, rpkt.stokes_q, rpkt.stokes_u, vel_vec)
-                                                     : std::make_tuple(angle_ab(rpkt.dir, vel_vec), 0., 0.);
+    // Electron scattering uses the dipole phase function in the comoving frame.
+    const auto [old_dir_cmf, q_i_cmf, u_i_cmf] = frame_transform(rpkt.dir, rpkt.stokes_q, rpkt.stokes_u, vel_vec);
 
     // Need to rotate Stokes Parameters in the scattering plane
 
@@ -503,8 +493,6 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
     atomicadd(nvpkt_esc_from_macroatom, 1);
   }
 
-  // Final Stokes vector
-
   if constexpr (VPKT_WRITE_CONTRIBS) {
     std::format_to(std::back_inserter(vpkt_contrib_row), " {:g} {:g}", t_arrive / DAY, nu_rf);
   }
@@ -564,12 +552,6 @@ void init_vspecpol() {
       vspecpol[n][ind_comb].lower_time = static_cast<float>(get_loggrid_edge(VSPEC_TIMEMIN, dlogt_vspec, n));
       vspecpol[n][ind_comb].delta_t =
           static_cast<float>(get_loggrid_edge(VSPEC_TIMEMIN, dlogt_vspec, n + 1) - vspecpol[n][ind_comb].lower_time);
-
-      for (auto& flux : vspecpol[n][ind_comb].flux) {
-        flux.I = 0.;
-        flux.Q = 0.;
-        flux.U = 0.;
-      }
     }
   }
 }
@@ -814,7 +796,6 @@ void read_vpktparameterfile() {
                     opacchoiceindex, opacityexclusions[opacchoiceindex]);
       }
 
-      // The first number should be equal to zero!
       assert_always(opacityexclusions[0] == 0);  // The first spectrum should allow for all opacities (exclude[i]=0)
       assert_always(opacityexclusions[opacchoiceindex] <= 0 ||
                     !VPKT_USE_BINNED_OPACITIES);  // the binned opacities include all elements, so a spectrum
@@ -1154,16 +1135,12 @@ auto trace_vpkts(const Packet& pkt, const enum packet_type type_before_rpkt) -> 
 
   bool any_dir_escaped = false;
   for (int obsdirindex = 0; obsdirindex < nobsdirections; obsdirindex++) {
-    // loop over different observer directions
-
     const auto& obsdir = obsdirs[obsdirindex];
 
     const double t_arrive = pkt.prop_time - (dot(pkt.pos, obsdir) / CLIGHT_PROP);
 
     bool dir_escaped = false;
     if (t_arrive >= vspec_timemin_input && t_arrive <= vspec_timemax_input) {
-      // time selection
-
       const double doppler = calculate_doppler_nucmf_on_nurf(pkt.pos, obsdir, pkt.prop_time);
       const double nu_rf = pkt.nu_cmf / doppler;
       const double e_rf = pkt.e_cmf / doppler;

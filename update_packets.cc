@@ -68,7 +68,6 @@ void do_nonthermal_predeposit(Packet& pkt, const int nts, const double ts_end) {
   };
 
   if constexpr (PARTICLE_THERMALISATION_SCHEME == ParticleThermalisationScheme::INSTANTFULLDEPOSITION) {
-    // absorption happens
     pkt.type = deposit_type;
   } else if constexpr (PARTICLE_THERMALISATION_SCHEME == ParticleThermalisationScheme::BARNES) {
     const double E_kin = grid::ejecta_kinetic_energy;
@@ -218,10 +217,7 @@ void update_pellet(Packet& pkt, const int nts, const double t2) {
     pkt.pos = vec_scale(pkt.pos, t2 / ts);
     pkt.prop_time = t2;
     assert_testmodeonly(grid::get_cellindex_from_pos(pkt.pos, pkt.prop_time) == pkt.cellindex);
-
-    // That's all that needs to be done for the inactive pellet.
   } else if (tdecay > ts) {
-    // The packet decays in the current timestep.
     atomicadd(globals::timesteps[nts].pellet_decays, 1);
 
     pkt.prop_time = tdecay;
@@ -377,23 +373,11 @@ auto get_packet_cellcachegroupid(const Packet& pkt) -> std::optional<int> {
 // they are grouped by cell-cache group and ordered by descending cell density and descending nu_cmf so that
 // packets sharing a cell (and cache state) are processed consecutively for cache efficiency.
 auto compare_packet_order(const Packet& p1, const Packet& p2, const double ts_end) -> bool {
-  // return true if packet p1 goes before p2
-
-  // first order by whether the packet has reached the end of the timestep or escaped (both of which mean it won't be
-  // updated anymore by update_packets in this timestep)
-
   const auto pktactive1 = packetprop_update_required(p1, ts_end);
   const auto pktactive2 = packetprop_update_required(p2, ts_end);
-  // if one packet is active and the other is not, then the active one goes first
-  if (pktactive1 && !pktactive2) {
-    return true;
-  }
-  if (!pktactive1 && pktactive2) {
-    return false;
-  }
-  if (!pktactive1 && !pktactive2) {
-    // both are inactive - order doesn't matter
-    return false;
+  // An active packet precedes an inactive packet. Two inactive packets compare equal.
+  if (!pktactive1 || !pktactive2) {
+    return pktactive1;
   }
 
   // all packets in empty or thick cells can be grouped together since they don't use the cell cache
@@ -409,7 +393,6 @@ auto compare_packet_order(const Packet& p1, const Packet& p2, const double ts_en
          std::tie(rho1, cellcache_groupid2, p2.type, p1.nu_cmf);
 }
 
-// fill the cellcache with values for the current cell
 void cellcacheslot_populate(globals::CellCache& cacheslot, const int nonemptymgi) {
   assert_always(nonemptymgi >= 0);
   stats::increment(stats::Counter::UPDATECELL);
@@ -545,7 +528,6 @@ void update_packet_cellcache_group(const int cellcache_groupid, std::span<Packet
 
 }  // anonymous namespace
 
-// Move and update packets during the current timestep (nts)
 void update_packets(const int nts, std::span<Packet> packets) {
   // At the start, the packets have all either just been initialised or have already been
   // processed for one or more timesteps. Those that are pellets will just be sitting in the
@@ -596,7 +578,6 @@ void update_packets(const int nts, std::span<Packet> packets) {
 
     static std::vector<std::tuple<int, std::span<Packet>>> packet_groups;
     packet_groups.clear();
-    auto pass_packets_updated{0Z};
     const auto updatecellcounter_beforepass = stats::get_counter(stats::Counter::UPDATECELL);
     auto packetgroupstart{0Z};
     // because of the sort, we don't need to check the entire packet list
@@ -633,14 +614,13 @@ void update_packets(const int nts, std::span<Packet> packets) {
     // change the cell cache during the packet updates
     for (auto [cellcache_groupid, grouppackets] : packet_groups) {
       update_packet_cellcache_group(cellcache_groupid, grouppackets, nts, ts_end);
-      pass_packets_updated += std::ssize(grouppackets);
     }
 
     const auto cellcacheresets = stats::get_counter(stats::Counter::UPDATECELL) - updatecellcounter_beforepass;
     const auto pass_duration_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - sys_time_start_pass).count();
     printlnlog("  update_packets timestep {} pass {:3d}: packetsupdated {:7d} cellcacheresets {:7d} (took {:.1f}s)",
-               nts, passnumber, pass_packets_updated, cellcacheresets, pass_duration_s);
+               nts, passnumber, std::ssize(packets), cellcacheresets, pass_duration_s);
 
     passnumber++;
   }

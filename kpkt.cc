@@ -9,6 +9,7 @@
 #include "kpkt.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -370,29 +371,18 @@ void setup_coolinglist() {
         }
       }
 
-      // check whether further ionisation stage available
       if (ion < (nions - 1)) {
-        // collisional ionisation to higher ionisation stage
-        for (int level = 0; level < nionisinglevels; level++) {
-          const int nphixstargets = get_nphixstargets(element, ion, level);
-          for (int phixstargetindex = 0; phixstargetindex < nphixstargets; phixstargetindex++) {
-            coolinglist_type[i] = CoolingType::COLLION;
-            coolinglist_level[i] = level;
-            coolinglist_phixstargetindex[i] = phixstargetindex;
-            i++;
-          }
-        }
-
-        // free-bound creation of r-pkt from recombination
-        // this should probably be considered cooling of the higher ion, but for simplicity we store in the list of the
-        // lower ion
-        for (int level = 0; level < nionisinglevels; level++) {
-          const int nphixstargets = get_nphixstargets(element, ion, level);
-          for (int phixstargetindex = 0; phixstargetindex < nphixstargets; phixstargetindex++) {
-            coolinglist_type[i] = CoolingType::FREEBOUND;
-            coolinglist_level[i] = level;
-            coolinglist_phixstargetindex[i] = phixstargetindex;
-            i++;
+        // Use the order of the cumulative rates. The lower ion supplies the levels for both processes.
+        // Its list includes the free-bound emission from recombination of the higher ion.
+        for (const auto cooling_type : std::array{CoolingType::COLLION, CoolingType::FREEBOUND}) {
+          for (int level = 0; level < nionisinglevels; level++) {
+            const int nphixstargets = get_nphixstargets(element, ion, level);
+            for (int phixstargetindex = 0; phixstargetindex < nphixstargets; phixstargetindex++) {
+              coolinglist_type[i] = cooling_type;
+              coolinglist_level[i] = level;
+              coolinglist_phixstargetindex[i] = phixstargetindex;
+              i++;
+            }
           }
         }
       }
@@ -570,7 +560,6 @@ DEVICE_FUNC void do_kpkt(Packet& pkt, const double t2, const int nts) {
   const auto T_e = grid::Te_allcells[nonemptymgi];
 
   if (rndcoolingtype == CoolingType::FREEFREE) {
-    // The k-packet converts directly into a r-packet by free-free emission.
     // Sample the comoving-frame frequency from the free-free emissivity (Lucy 2003, Sect. 5.4.3 eq. 41). The
     // emissivity is treated as frequency-independent apart from its exp(-h nu / k T_e) factor, so nu is
     // exponentially distributed with mean k T_e / h and can be drawn by inverting the CDF.
@@ -579,7 +568,6 @@ DEVICE_FUNC void do_kpkt(Packet& pkt, const double t2, const int nts) {
     stats::increment(stats::Counter::K_STAT_TO_R_FF);
     emit_thermal_rpkt(pkt, EMTYPE_FREEFREE);
   } else if (rndcoolingtype == CoolingType::FREEBOUND) {
-    // The k-packet converts directly into a r-packet by free-bound emission.
     const int lowerion = ion;
     const int lowerlevel = coolinglist_level[i];
     const int phixstargetindex = coolinglist_phixstargetindex[i];
@@ -631,9 +619,7 @@ DEVICE_FUNC void do_kpkt(Packet& pkt, const double t2, const int nts) {
     stats::increment(stats::Counter::MA_STAT_ACTIVATION_COLLEXC);
     stats::increment(stats::Counter::K_STAT_TO_MA_COLLEXC);
 
-    pkt.trueemissiontype = EMTYPE_NOTSET;
-    pkt.trueem_pos = {NAN, NAN, NAN};
-    pkt.trueem_time = -1.;
+    reset_last_thermal_emission(pkt);
 
     do_macroatom(pkt, {.element = element, .ion = ion, .level = upper, .activatingline = -99});
   } else if (rndcoolingtype == CoolingType::COLLION) {
@@ -645,9 +631,7 @@ DEVICE_FUNC void do_kpkt(Packet& pkt, const double t2, const int nts) {
     stats::increment(stats::Counter::MA_STAT_ACTIVATION_COLLION);
     stats::increment(stats::Counter::K_STAT_TO_MA_COLLION);
 
-    pkt.trueemissiontype = EMTYPE_NOTSET;
-    pkt.trueem_pos = {NAN, NAN, NAN};
-    pkt.trueem_time = -1.;
+    reset_last_thermal_emission(pkt);
 
     do_macroatom(pkt, {.element = element, .ion = upperion, .level = upper, .activatingline = -99});
   } else if constexpr (TESTMODE) {
