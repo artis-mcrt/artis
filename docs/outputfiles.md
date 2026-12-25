@@ -2,12 +2,12 @@
 
 A simulation uses two types of folder:
 
-- The {term}`model folder` is the top-level folder. It holds the input files, the {term}`restart files <restart file>`, and the files of the whole
-  simulation.
-- A {term}`job folder` is a subfolder of the model folder. `sn3d` writes one job folder in each Slurm job. `sn3d` names the
-  folder from the start {term}`timestep` of the job, e.g. `job_from_ts0000` for a new simulation and `job_from_ts0008` for a
-  job that resumes at timestep 8. Rank 0 writes the name of the folder to the standard output, so the log of a Slurm
-  job names its folder.
+- The {term}`model folder` is the top-level folder. It holds the input files, the {term}`restart files <restart file>`,
+  and the files of the whole simulation.
+- A {term}`job folder` is a subfolder of the model folder. `sn3d` writes one job folder in each Slurm job. `sn3d` names
+  the folder from the start {term}`timestep` of the job, e.g. `job_from_ts0000` for a new simulation and
+  `job_from_ts0008` for a job that resumes at timestep 8. Rank 0 writes the name of the folder to the standard output,
+  so the log of a Slurm job names its folder.
 
 A model folder after two jobs has this layout:
 
@@ -43,8 +43,9 @@ Each job writes these files into its job folder:
 
 - `output_n-t.txt`: a log file for each MPI {term}`rank` n and each thread t of that rank. A run without threads writes
   only the files of thread 0.
-- the {term}`estimators <estimator>` of each cell at each timestep: the temperatures, the ionisation, and the heating and cooling rates.
-  The option `WRITE_COMBINED_ALLRANK_OUT_FILES` selects one of two forms, and every {term}`preset` sets the option:
+- the {term}`estimators <estimator>` of each cell at each timestep: the temperatures, the ionisation, and the heating
+  and cooling rates. The option `WRITE_COMBINED_ALLRANK_OUT_FILES` selects one of two forms, and every {term}`preset`
+  sets the option:
     - with the option, `sn3d` writes the text of all ranks into one combined file, `estimators_allranks.out`;
     - without the option, each rank writes its own file, `estimators_nnnn.out`. A rank that updates no cell writes
       no file.
@@ -72,13 +73,14 @@ At the last requested timestep, `sn3d` also writes these files.
 - The [emission and absorption files](#the-emission-and-absorption-files) give the flux for each atomic process.
 - A 2D or a 3D input model gives [files for each direction bin](#the-direction-resolved-files).
 - A run with `VPKT_ON` gives the [files of the virtual packets](#the-virtual-packet-files).
-    - `vspecpol/vspecpol_nnnn.out` gives the spectrum for each observer direction with the Stokes parameters I, Q, and U.
+    - `vspecpol/vspecpol_nnnn.out` gives the spectrum for each observer direction with the Stokes parameters I, Q, and
+      U.
     - `vpkt_grid/vpkt_grid_nnnn.out` gives the emission over the velocity grid if `vpkt.txt` selects that map.
     - With `VPKT_WRITE_CONTRIBS`, `vpackets/vpackets_nnnn.out` lists the events of real packets for which at least one
       virtual packet escapes.
 
-If you extend a run, these four sets of files can still hold the results of the earlier job.
-Check the [job status](running.md#a-simulation-in-several-jobs) before you [run `exspec`](exspec.md) or read the packets.
+If you extend a run, these four sets of files can still hold the results of the earlier job. Check the
+[job status](running.md#a-simulation-in-several-jobs) before you [run `exspec`](exspec.md) or read the packets.
 
 The model folder also holds the following files.
 
@@ -133,8 +135,8 @@ one row for each timestep of the model:
 
 You can also [calculate the luminosity in column 2 from the packet files](#luminosity-from-the-packet-files).
 
-`gamma_light_curve.out` has the same columns for the escaped {term}`gamma packets <gamma packet>`. Only a run with `KEEP_ESCAPED_GAMMAS`
-writes it.
+`gamma_light_curve.out` has the same columns for the escaped {term}`gamma packets <gamma packet>`. Only a run with
+`KEEP_ESCAPED_GAMMAS` writes it.
 
 ### The spectra
 
@@ -159,10 +161,10 @@ Stokes parameters I, Q, and U. Only a run with `POL_ON` writes `specpol.out`, `e
 
 ### The emission and absorption files
 
-`emission.out` groups the flux of `spec.out` by `emissiontype`. `emissiontrue.out` groups it by `trueemissiontype`.
-For example, a k-packet emits an r-packet. The r-packet then activates a macro atom that emits in a different line.
-The new line sets `emissiontype`, but `trueemissiontype` still identifies the k-packet emission.
-An emission type of -9999000 gives no contribution to the corresponding emission file. The packet still contributes to `spec.out`.
+`emission.out` groups the flux of `spec.out` by `emissiontype`. `emissiontrue.out` groups it by `trueemissiontype`. For
+example, a k-packet emits an r-packet. The r-packet then activates a macro atom that emits in a different line. The new
+line sets `emissiontype`, but `trueemissiontype` still identifies the k-packet emission. An emission type of -9999000
+gives no contribution to the corresponding emission file. The packet still contributes to `spec.out`.
 
 `absorption.out` groups the flux of the escaped packets by the process and frequency of their last absorption.
 Its columns therefore do not divide the flux of the same bin of `spec.out`.
@@ -209,11 +211,11 @@ The number of a direction bin is 10 times its cos(theta) bin plus its phi bin. T
 the z axis, and the cos(theta) bin 0 starts at cos(theta) = -1. The phi bins do not follow the azimuthal angle phi in
 sequence. The bins 0 to 4 go from 2 pi down to pi, and the bins 5 to 9 go from 0 up to pi.
 
-The [merge command](exspec.md#read-the-spectra-of-each-direction) writes `light_curve_res.out`, `spec_res.out`, and, with `POL_ON`, `specpol_res.out`
-in the model folder. For each file type, it needs all 100 bins in the same form, either plain or compressed.
-The merged file has the same form. It holds one block per direction bin in order from 0 to 99.
-Each spectrum block starts with its own header and has 1000 frequency rows. For example, the eighth block holds bin 7.
-The emission and absorption files stay separate for each bin.
+The [merge command](exspec.md#read-the-spectra-of-each-direction) writes `light_curve_res.out`, `spec_res.out`, and,
+with `POL_ON`, `specpol_res.out` in the model folder. For each file type, it needs all 100 bins in the same form, either
+plain or compressed. The merged file has the same form. It holds one block per direction bin in order from 0 to 99. Each
+spectrum block starts with its own header and has 1000 frequency rows. For example, the eighth block holds bin 7. The
+emission and absorption files stay separate for each bin.
 
 ### deposition.out
 
@@ -294,8 +296,8 @@ and no `cooling:` line. The job folder of the earlier job holds these rates for 
 
 ### The nlte files
 
-A run with no {term}`NLTE` levels writes no nlte file. An nlte file has a header row and then one row for each level of the
-NLTE solution:
+A run with no {term}`NLTE` levels writes no nlte file. An nlte file has a header row and then one row for each level of
+the NLTE solution:
 
 | Column | Meaning |
 | --- | --- |
@@ -306,8 +308,8 @@ NLTE solution:
 | `n_NLTE` | The number density of the level from the NLTE solution [cm^-3]. |
 | `ion_popfrac` | `n_NLTE` divided by the number density of the ion. |
 
-The {term}`LTE` timesteps write no rows. In the other timesteps, an element without an NLTE solution in a cell has no rows
-for that cell:
+The {term}`LTE` timesteps write no rows. In the other timesteps, an element without an NLTE solution in a cell has no
+rows for that cell:
 
 - an element with no NLTE levels;
 - an element with no mass in the cell;
@@ -432,8 +434,8 @@ use all packet files.
 3. Sum `e_rf` over all ranks for each arrival bin. The file `timesteps.out` gives the bin starts and widths in days.
 4. Divide each sum by the number of `sn3d` ranks and by the bin width in seconds.
 
-The result is in erg/s. The value of `nprocs_exspec` in `input.txt` gives the number of `sn3d` ranks.
-Column 2 of [the light curve](#the-light-curves) uses solar luminosities. ARTIS uses $L_\odot = 3.826 \times 10^{33}$ erg/s.
+The result is in erg/s. The value of `nprocs_exspec` in `input.txt` gives the number of `sn3d` ranks. Column 2 of
+[the light curve](#the-light-curves) uses solar luminosities. ARTIS uses $L_\odot = 3.826 \times 10^{33}$ erg/s.
 
 ### The virtual packet files
 
@@ -563,5 +565,6 @@ artistools plotestimators <model folder>
 
 [Analyse the results](analysis.md) gives the commands for each task.
 
-`artistools filterpackets` removes each packet except the escaped {term}`r-packets <r-packet>` from the packet files, which makes the
-files smaller. `artistools corehours` sums the core hours of the jobs from the `output_0-0.txt` log of each job.
+`artistools filterpackets` removes each packet except the escaped {term}`r-packets <r-packet>` from the packet files,
+which makes the files smaller. `artistools corehours` sums the core hours of the jobs from the `output_0-0.txt` log of
+each job.

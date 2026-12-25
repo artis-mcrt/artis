@@ -1,7 +1,7 @@
 # Runs on a cluster
 
-Each simulation has its own {term}`model folder`. Keep the source code and the git metadata in a subfolder `artis` of the model
-folder, not only the executables. The code then finds its data files in `artis/data`.
+Each simulation has its own {term}`model folder`. Keep the source code and the git metadata in a subfolder `artis` of
+the model folder, not only the executables. The code then finds its data files in `artis/data`.
 
 ## Which version to use
 
@@ -17,6 +17,11 @@ Use the branch `release` for a production run. Read the version `stable` of this
 results of a paper, use one tag for all the model folders. A tag names one fixed commit, so each model folder gets the
 same code, also after a later change of `release`. [Make the model folder](#make-the-model-folder) gives the
 commands that select a tag.
+
+The [releases page](https://github.com/artis-mcrt/artis/releases) on GitHub gives the changes of each release, and the
+core hours of two production runs (see [Plan a simulation](planning.md#reference-costs)). Read the notes of each
+release after your tag before you select a newer tag for a new simulation. The options and the lines of `input.txt`
+can change between two versions.
 
 The log of rank 0 of each job starts with the git version of the build. Record the version and the preset of each job
 with the results:
@@ -49,8 +54,9 @@ cp artis/scripts/input-template.txt input.txt
 
 The second command copies the template of the tag, because the lines of `input.txt` can change between versions. The
 tags from `v2023.10` to `v2026.5.15` have no template. For such a tag, copy
-`artis/tests/classicmode_1d_3dgrid_inputfiles/input-newrun.txt` to `input.txt` instead. That file is the `input.txt`
-of a test of the tag, so its lines agree with the code of the tag. The tags before `v2023.10` have no template and no such file of the test.
+`artis/tests/classicmode_1d_3dgrid_inputfiles/input-newrun.txt` to `input.txt` instead. That file is the `input.txt` of
+a test of the tag, so its lines agree with the code of the tag. The tags before `v2023.10` have no template and no such
+file of the test.
 
 Next, go into the source folder:
 
@@ -70,9 +76,10 @@ Next, symlink an options {term}`preset` to `artisoptions.h`:
 ln -s artisoptions_classic.h artisoptions.h
 ```
 
-[Option presets](presets.md) says what each {term}`preset` is for, and [Compile-time options](options.md) describes every
-option. Set the number of packets of all {term}`ranks <rank>` together (`NUM_PACKETS`) for your rank count, e.g. with
-`vim artisoptions.h`. The value of a preset is not always correct for a production run (see [Option presets](presets.md#which-preset)).
+[Option presets](presets.md) says what each {term}`preset` is for, and [Compile-time options](options.md) describes
+every option. Set the number of packets of all {term}`ranks <rank>` together (`NUM_PACKETS`) for your rank count, e.g.
+with `vim artisoptions.h`. The value of a preset is not always correct for a production run (see
+[Option presets](presets.md#which-preset)).
 
 Next, compile and go up a level to the model folder:
 
@@ -82,9 +89,110 @@ cd ..
 ```
 
 Then make sure that the model folder holds a full set of input files: `model.txt`, `abundances.txt` (only for a
-`model.txt` of format version 1), an atomic database (see [Atomic and model data](data.md)), and `input.txt`. The `input.txt` of the template holds the values of
-a test model. Set the lines with the labels 1 to 3, 18, and 19 for your model: the {term}`timesteps <timestep>`, the times, and the {term}`LTE` and grey
-timesteps (see [Input files](inputfiles.md)).
+`model.txt` of format version 1), an atomic database (see [Atomic and model data](data.md)), and `input.txt`. The
+`input.txt` of the template holds the values of a test model. Set the lines with the labels 1 to 3, 18, and 19 for your
+model: the {term}`timesteps <timestep>`, the times, and the {term}`LTE` and grey timesteps (see
+[Input files](inputfiles.md)).
+
+## Submit the job
+
+Export these variables in your `.bashrc`. Set only the variables that your cluster needs. These variables apply to each
+`sbatch` command of your shell.
+
+```sh
+export EMAIL=your_email_address
+export SBATCH_ACCOUNT=your_project_account
+export SBATCH_PARTITION=your_partition
+```
+
+`EMAIL` gives the address for the messages of Slurm. `sbatch` reads `SBATCH_ACCOUNT` and `SBATCH_PARTITION` at each
+submission. A job gets the environment of its submission by default (the option `--export=ALL` of `sbatch`), so the
+job scripts submit the next job with the same values. These variables replace the `#SBATCH` lines of the job script,
+and an option on the command line of `sbatch` replaces the variables (see the section "INPUT ENVIRONMENT VARIABLES" of
+the [sbatch manual](https://slurm.schedmd.com/sbatch.html)). The variables also replace the `#SBATCH` lines of the
+post-processing job. On Cosma8, that job uses the partition `cosma8-serial`, and `SBATCH_PARTITION` replaces it.
+
+Then run `artis/scripts/submit.sh` in the model folder:
+
+```sh
+artis/scripts/submit.sh
+```
+
+The script finds the cluster from the host name. It knows these clusters:
+
+- Cosma8;
+- Kelvin2;
+- Leonardo;
+- Virgo.
+
+The script gives `EMAIL` to `sbatch`. Each job script gives `EMAIL` to `sbatch` again when it submits the next job.
+On Leonardo and Virgo, the script calls the submit script of the cluster, `artis/scripts/artis-<cluster>-submit.sh`,
+because `sbatch` must get some options on the command line there:
+
+- The Virgo submit script gives these values:
+  - the rank count;
+  - the memory;
+  - the partition;
+  - the wall time.
+
+  `SBATCH_PARTITION` thus does not change the partition there.
+- The Leonardo submit script gives only the job name and the email address. The other values come from the `#SBATCH`
+  lines of `scripts/artis-leonardo-slurmjob.sh`.
+
+The job script holds the other values, e.g. the rank count and the wall time. On Virgo, the submit script holds these
+values. Each model folder has its own clone, so an edit of these scripts changes only the values of that model folder.
+The `git status` line of the log then names the changed script.
+
+A new simulation keeps the default Slurm output file, `slurm-<job ID>.out`, and a custom submission script such as
+`submit.slurm`. Put a custom output file such as `job.out` outside the model folder.
+See [which files a new simulation removes](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).
+
+## What the job scripts do
+
+The job scripts resubmit themselves until the simulation finishes. They then queue a post-processing job
+(`scripts/exspec-zip-*.sh`) that merges and compresses the output files. A job that stops at a `timestep_finish` before
+the last timestep of the model queues no job. A job that ends with a crash also queues no job.
+
+The post-processing job runs `exspec` only if both `emission.out` and `emission.out.zst` are absent.
+The job also installs [artistools](https://github.com/artis-mcrt/artistools) with uv.
+It runs `artistools cache make .` to make Parquet caches of the packets, the {term}`estimators <estimator>`,
+and other files.
+
+## Port the job scripts to a new cluster
+
+The scripts of `scripts/` hold the partitions and the compiler setup of four clusters. Three of them load modules, and
+the scripts of Virgo use spack and pixi. For a different cluster, copy
+`scripts/artis-cosma8.sh` to a new file, e.g. `scripts/artis-mycluster.sh`. Change these lines of the copy:
+
+- the `#SBATCH` lines of these values, unless the variables of [Submit the job](#submit-the-job) set them:
+  - the partition;
+  - the account;
+  - the rank count;
+  - the wall time;
+- the `module` lines;
+- the two `sbatch` commands at the end. They name `artis/scripts/artis-cosma8.sh` and
+  `artis/scripts/exspec-zip-cosma8.sh`, so a copy that keeps them submits the jobs of Cosma8.
+
+A job script must do these steps:
+
+1. Set the Slurm values, e.g. the rank count, the wall time, the partition, and the account.
+2. Load a compiler and an MPI library, or export `OMPI_CXX`.
+3. Go to the model folder. Slurm gives it in `SLURM_SUBMIT_DIR`.
+4. Run `make sn3d exspec` in `artis`, so that `exspec` has the same source version as `sn3d`.
+5. Get the hours that remain with `scripts/slurmjobhoursleft.py`, and give them to `sn3d -w`.
+6. Stop if the status of `mpirun` is not zero, because that is a crash. `sn3d` gives zero when it writes
+   `RESTART_NEEDED`.
+7. Search `output_0-0.txt` for `RESTART_NEEDED`. If the text is there, submit the same job script again.
+8. If that text is absent, search `output_0-0.txt` for `No need for restart`. `sn3d` writes it after the last timestep
+   of the model. If the text is there, submit the post-processing job.
+
+Copy `scripts/exspec-zip-cosma8.sh` for the post-processing job. Change its modules, and change its `#SBATCH` lines of
+the partition, the account, and the memory. Add the host name of the
+cluster to `scripts/submit.sh` if you use that script.
+
+[Bundled scripts](scripts.md) lists every script, and [Post-processing with exspec](exspec.md) says what `exspec`
+does.
+
 
 ## Build in a login shell on Virgo
 
@@ -199,104 +307,5 @@ so the jobs and your login shell use one installation of pixi.
 6. Go back to the `artis` folder of the model folder. Then continue [Make the model folder](#make-the-model-folder)
    from the symlink of the preset. After the `cd ..` of that section, `ldd artis/sn3d` shows the `libstdc++.so.6` of
    `$PIXI_HOME/envs/gxx/lib`.
-
-## Submit the job
-
-Export these variables in your `.bashrc`. Set only the variables that your cluster needs. These variables apply to each
-`sbatch` command of your shell.
-
-```sh
-export EMAIL=your_email_address
-export SBATCH_ACCOUNT=your_project_account
-export SBATCH_PARTITION=your_partition
-```
-
-`EMAIL` gives the address for the messages of Slurm. `sbatch` reads `SBATCH_ACCOUNT` and `SBATCH_PARTITION` at each
-submission. A job gets the environment of its submission by default (the option `--export=ALL` of `sbatch`), so the
-job scripts submit the next job with the same values. These variables replace the `#SBATCH` lines of the job script,
-and an option on the command line of `sbatch` replaces the variables (see the section "INPUT ENVIRONMENT VARIABLES" of
-the [sbatch manual](https://slurm.schedmd.com/sbatch.html)). The variables also replace the `#SBATCH` lines of the
-post-processing job. On Cosma8, that job uses the partition `cosma8-serial`, and `SBATCH_PARTITION` replaces it.
-
-Then run `artis/scripts/submit.sh` in the model folder:
-
-```sh
-artis/scripts/submit.sh
-```
-
-The script finds the cluster from the host name. It knows these clusters:
-
-- Cosma8;
-- Kelvin2;
-- Leonardo;
-- Virgo.
-
-The script gives `EMAIL` to `sbatch`. Each job script gives `EMAIL` to `sbatch` again when it submits the next job.
-On Leonardo and Virgo, the script calls the submit script of the cluster, `artis/scripts/artis-<cluster>-submit.sh`,
-because `sbatch` must get some options on the command line there:
-
-- The Virgo submit script gives these values:
-  - the rank count;
-  - the memory;
-  - the partition;
-  - the wall time.
-
-  `SBATCH_PARTITION` thus does not change the partition there.
-- The Leonardo submit script gives only the job name and the email address. The other values come from the `#SBATCH`
-  lines of `scripts/artis-leonardo-slurmjob.sh`.
-
-The job script holds the other values, e.g. the rank count and the wall time. On Virgo, the submit script holds these
-values. Each model folder has its own clone, so an edit of these scripts changes only the values of that model folder.
-The `git status` line of the log then names the changed script.
-
-A new simulation keeps the default Slurm output file, `slurm-<job ID>.out`, and a custom submission script such as
-`submit.slurm`. Put a custom output file such as `job.out` outside the model folder.
-See [which files a new simulation removes](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).
-
-## What the job scripts do
-
-The job scripts resubmit themselves until the simulation finishes. They then queue a post-processing job
-(`scripts/exspec-zip-*.sh`) that merges and compresses the output files. A job that stops at a `timestep_finish` before
-the last timestep of the model queues no job. A job that ends with a crash also queues no job.
-
-The post-processing job runs `exspec` only if both `emission.out` and `emission.out.zst` are absent.
-The job also installs [artistools](https://github.com/artis-mcrt/artistools) with uv.
-It runs `artistools cache make .` to make Parquet caches of the packets, the {term}`estimators <estimator>`,
-and other files.
-
-## Port the job scripts to a new cluster
-
-The scripts of `scripts/` hold the partitions and the compiler setup of four clusters. Three of them load modules, and
-the scripts of Virgo use spack and pixi. For a different cluster, copy
-`scripts/artis-cosma8.sh` to a new file, e.g. `scripts/artis-mycluster.sh`. Change these lines of the copy:
-
-- the `#SBATCH` lines of these values, unless the variables of [Submit the job](#submit-the-job) set them:
-  - the partition;
-  - the account;
-  - the rank count;
-  - the wall time;
-- the `module` lines;
-- the two `sbatch` commands at the end. They name `artis/scripts/artis-cosma8.sh` and
-  `artis/scripts/exspec-zip-cosma8.sh`, so a copy that keeps them submits the jobs of Cosma8.
-
-A job script must do these steps:
-
-1. Set the Slurm values, e.g. the rank count, the wall time, the partition, and the account.
-2. Load a compiler and an MPI library, or export `OMPI_CXX`.
-3. Go to the model folder. Slurm gives it in `SLURM_SUBMIT_DIR`.
-4. Run `make sn3d exspec` in `artis`, so that `exspec` has the same source version as `sn3d`.
-5. Get the hours that remain with `scripts/slurmjobhoursleft.py`, and give them to `sn3d -w`.
-6. Stop if the status of `mpirun` is not zero, because that is a crash. `sn3d` gives zero when it writes
-   `RESTART_NEEDED`.
-7. Search `output_0-0.txt` for `RESTART_NEEDED`. If the text is there, submit the same job script again.
-8. If that text is absent, search `output_0-0.txt` for `No need for restart`. `sn3d` writes it after the last timestep
-   of the model. If the text is there, submit the post-processing job.
-
-Copy `scripts/exspec-zip-cosma8.sh` for the post-processing job. Change its modules, and change its `#SBATCH` lines of
-the partition, the account, and the memory. Add the host name of the
-cluster to `scripts/submit.sh` if you use that script.
-
-[Bundled scripts](scripts.md) lists every script, and [Post-processing with exspec](exspec.md) says what `exspec`
-does.
 
 Next: [Analyse the results](analysis.md).
