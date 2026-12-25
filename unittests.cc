@@ -3094,6 +3094,25 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
   grid::set_modelinitnucmassfrac(mgi, nucindex_ni56, initial_ni56_massfrac);
 }
 
+void test_populations_of_absent_element(const int nonemptymgi) {
+  // Decay can remove an element from a thin cell. The next solver must see zero ion populations immediately.
+  const int element = get_elementindex(8);
+  check(get_nnion(nonemptymgi, element, 1) > 0., "the cell contains ionised oxygen before the decay");
+  grid::set_elem_massfrac(nonemptymgi, element, 0.F);
+  for (int ion = 0; ion < get_nions(element); ion++) {
+    check(get_nnion(nonemptymgi, element, ion) == 0., "an absent element has zero ion populations before the solve");
+  }
+  if (elem_has_nlte_levels(element)) {
+    solve_nlte_pops_element(element, nonemptymgi, globals::timestep, 0);
+    check(!elem_has_nlte_solution(nonemptymgi, element), "an absent element has no NLTE solution");
+  }
+  for (int ion = 0; ion < get_nions(element); ion++) {
+    for (int level = 0; level < get_nlevels(element, ion); level++) {
+      check(calculate_levelpop(nonemptymgi, element, ion, level) == 0., "an absent element has zero level populations");
+    }
+  }
+}
+
 // The NLTE solver, the thermal balance, and the cooling list must give the known solution of thermodynamic
 // equilibrium. The test starts MPI, because the initialisation of the shared arrays uses MPI barriers.
 // The tests leave out these terms:
@@ -3128,6 +3147,7 @@ void test_gas_state_in_thermodynamic_equilibrium(int& argc, char**& argv) {
     test_nlte_solution_is_saha_boltzmann(nonemptymgi);
     test_decays_in_proper_time();
     test_pellet_decays_in_proper_time(nonemptymgi);
+    test_populations_of_absent_element(nonemptymgi);
   }
   MPI_Finalize();
 }

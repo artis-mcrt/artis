@@ -1044,25 +1044,19 @@ void set_element_pops_lte(const int nonemptymgi, const int element) {
 // row-major so that the rate matrix assembled in a flat std::vector can be mapped without a copy
 using RowMajorMatrixXd = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
 
-// Check the diagonal of an LU decomposition for zero or non-finite elements, which indicate levels that are
-// disconnected from the rest of the NLTE rate matrix. Reports and returns true if the matrix is singular.
+// The normalisation row can move a zero pivot to a different column from that of an isolated level.
 [[nodiscard]] auto lumatrix_is_singular(const RowMajorMatrixXd& lumatrix, const int element, const int first_ion_used,
                                         const int nions_used) -> bool {
   bool is_singular = false;
   for (Eigen::Index i = 0; i < lumatrix.rows(); i++) {
-    // diagonal elements of LU matrix must be non-zero and finite
     const double matrixelement = lumatrix(i, i);
     if (matrixelement == 0. || !std::isfinite(matrixelement)) {
-      if (!is_singular) {
-        printlog("  [error] cell {} ts {}: NLTE matrix is singular for element Z={} (disconnected:",
-                 nltelog.modelgridindex, nltelog.timestep, get_atomicnumber(element));
-        is_singular = true;
-      }
+      printlog("  [error] cell {} timestep {} NLTE matrix for Z={} has a pivot of {:g} in column {} for",
+               nltelog.modelgridindex, nltelog.timestep, get_atomicnumber(element), matrixelement, i);
       printlog_nlte_vector_index(i, element, first_ion_used, nions_used);
+      printlnlog("");
+      is_singular = true;
     }
-  }
-  if (is_singular) {
-    printlnlog(")");
   }
   return is_singular;
 }
@@ -1643,6 +1637,9 @@ void nltepop_apply_solution(const int element, const int nonemptymgi, const int 
   if (print_detailed_level_stats) {
     const int ionstage = 2;
     const int ion = ionstage - get_ionstage(element, 0);
+    if (ion < first_ion_used || ion >= first_ion_used + nions_used - 1) {
+      return;
+    }
 
     const int nlevels = get_nlevels_excited_nlte(element, ion) + (ion_has_superlevel(element, ion) ? 1 : 0);
     for (int level = 0; level <= nlevels; level++) {

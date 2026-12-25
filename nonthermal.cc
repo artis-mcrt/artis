@@ -273,17 +273,18 @@ auto read_shell_configs() {
 
   std::string line;
   assert_always(get_noncommentline(shells_file, line));
-  std::istringstream{line} >> nshells >> n_z_binding;
+  assert_always(std::istringstream{line} >> nshells >> n_z_binding);
+  assert_always(n_z_binding > 0 && n_z_binding == std::ssize(elements_electron_binding));
+  assert_always(nshells > 0 && nshells == std::ssize(elements_electron_binding.front()));
   printlnlog("Reading electron_shell_occupancy.txt with {} elements and {} shells", n_z_binding, nshells);
 
-  std::vector<std::vector<int>> elements_shells_q;
-
-  elements_shells_q.resize(n_z_binding, std::vector<int>(nshells, 0.));
-
-  assert_always(elements_shells_q.size() == elements_electron_binding.size());
+  std::vector<std::vector<int>> elements_shells_q(n_z_binding, std::vector<int>(nshells));
 
   int zminusone = 0;
   while (get_noncommentline(shells_file, line)) {
+    if (zminusone >= n_z_binding) {
+      fatal_crash("electron_shell_occupancy.txt has more than {} rows", n_z_binding);
+    }
     std::istringstream ssline(line);
 
     int z_element = 0;
@@ -291,10 +292,18 @@ auto read_shell_configs() {
     assert_always(z_element == (zminusone + 1));
 
     assert_always(elements_shells_q[zminusone].size() == elements_electron_binding[zminusone].size());
-    for (int shell = 0; shell < nshells; shell++) {
-      int q = 0;
-      assert_always(ssline >> q);
-      elements_shells_q.at(zminusone).at(shell) = q;
+    int electrons_left = z_element;
+    for (int& shell_occupancy : elements_shells_q[zminusone]) {
+      assert_always(ssline >> shell_occupancy);
+      if (shell_occupancy < 0 || shell_occupancy > electrons_left) {
+        fatal_crash("electron_shell_occupancy.txt gives {} electrons for a shell of Z={}. The range is 0 to {}.",
+                    shell_occupancy, z_element, electrons_left);
+      }
+      electrons_left -= shell_occupancy;
+    }
+    if (electrons_left != 0) {
+      fatal_crash("electron_shell_occupancy.txt gives only {} electrons for Z={}", z_element - electrons_left,
+                  z_element);
     }
     zminusone++;
   }
@@ -582,6 +591,10 @@ void read_collion_data() {
                   collionrow.ionpot_ev >> collionrow.A >> collionrow.B >> collionrow.C >> collionrow.D);
 
     assert_always(nelec > 0);
+    if (collionrow.A < 0.) {
+      fatal_crash("collion.txt has a negative coefficient A={:g} in row {} for Z={}", collionrow.A, i + 1,
+                  collionrow.Z);
+    }
     collionrow.ionstage = collionrow.Z - nelec + 1;
 
     const int element = get_elementindex(collionrow.Z);
@@ -836,7 +849,9 @@ constexpr auto xs_impactionisation(const double energy_ev, const ShellParams& co
     const int element = get_elementindex(colliondata_ion.Z);
     const int ion = colliondata_ion.ionstage - get_ionstage(element, 0);
     const int shellindex = -colliondata_ion.l;
-    const int electronsinshell = allions_shell_occupancies[get_uniqueionindex(element, ion)][shellindex];
+    const auto& shells_q = allions_shell_occupancies[get_uniqueionindex(element, ion)];
+    assert_always(shellindex >= 0 && shellindex < std::ssize(shells_q));
+    const int electronsinshell = shells_q[shellindex];
     return xs_ionisation_lotz(energy_ev * EV, colliondata_ion, electronsinshell);
   }
 
