@@ -123,6 +123,7 @@ constexpr auto get_grid_type_name(const GridType gridtype) -> std::string_view {
 }
 
 // grid.cc
+[[nodiscard]] auto get_kappagrey_from_Ye(float Ye) -> double;  // grey opacity [cm^2/g]
 void set_rho_tmin(int modelgridindex, float x);
 [[nodiscard]] auto get_tracked_isotope_massfrac_sum_by_atomic_number(int mgi)
     -> std::array<double, max_atomic_number + 1>;

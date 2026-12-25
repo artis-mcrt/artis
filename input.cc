@@ -441,12 +441,9 @@ void read_phixs_file(const int phixs_file_version, const int phixs_groundstate_i
     printlnlog(
         "using NPHIXSPOINTS = {} and NPHIXSNUINCREMENT = {:g} from phixsdata_v2.txt to interpolate phixsdata.txt data",
         globals::NPHIXSPOINTS, globals::NPHIXSNUINCREMENT);
-    last_phixs_nuovernuedge = (1.0 + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1)));
   } else if (phixs_file_version == 1) {
     globals::NPHIXSPOINTS = 100;
     globals::NPHIXSNUINCREMENT = .1;
-    // not exactly where the last point is, but classic integrals go from nu_edge to 10*nu_edge
-    last_phixs_nuovernuedge = 10;
     printlnlog("using NPHIXSPOINTS = {} and NPHIXSNUINCREMENT = {:g} set in input.cc", globals::NPHIXSPOINTS,
                globals::NPHIXSNUINCREMENT);
   } else {
@@ -461,7 +458,6 @@ void read_phixs_file(const int phixs_file_version, const int phixs_groundstate_i
           "NPHIXSNUINCREMENT, but the values are {} and {:g}",
           globals::NPHIXSPOINTS, globals::NPHIXSNUINCREMENT);
     }
-    last_phixs_nuovernuedge = (1.0 + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1)));
   }
 
   int Z = -1;
@@ -1420,7 +1416,7 @@ void read_phixs_data() {
   // (the node-shared level lists are synchronised by the barrier)
   MPI_Bcast_safe(globals::NPHIXSPOINTS, 0, globals::mpi_comm_node);
   MPI_Bcast_safe(globals::NPHIXSNUINCREMENT, 0, globals::mpi_comm_node);
-  MPI_Bcast_safe(last_phixs_nuovernuedge, 0, globals::mpi_comm_node);
+  set_phixs_integration_range(phixs_file_version_exists[2]);
   MPI_Bcast_safe(globals::nbfcontinua, 0, globals::mpi_comm_node);
   MPI_Bcast_safe(globals::nbfcontinua_ground, 0, globals::mpi_comm_node);
   MPI_Barrier_node();

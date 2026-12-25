@@ -1151,6 +1151,19 @@ void test_sample_rpkt_emission() {
         "sample_rpkt_emission keeps the values of the emission that item_replaces_sample selects");
 }
 
+void test_kappagrey_from_Ye() {
+  constexpr std::array Ye_upper{0.10F, 0.15F, 0.20F, 0.25F, 0.30F, 0.35F};
+  constexpr std::array kappa{19.5, 32.2, 22.3, 5.6, 5.36, 3.3, 0.96};
+  for (size_t i = 0; i < Ye_upper.size(); i++) {
+    check(grid::get_kappagrey_from_Ye(std::nextafter(Ye_upper[i], 0.F)) == kappa[i],
+          "The electron fraction below the upper limit selects the current row.");
+    check(grid::get_kappagrey_from_Ye(Ye_upper[i]) == kappa[i],
+          "The electron fraction at the upper limit selects the current row.");
+    check(grid::get_kappagrey_from_Ye(std::nextafter(Ye_upper[i], 1.F)) == kappa[i + 1],
+          "The electron fraction above the upper limit selects the next row.");
+  }
+}
+
 void test_planck() {
   std::println("Planck function integrals...");
   const double temperature = 6000.;
@@ -1470,7 +1483,7 @@ void test_continuum_quantiles_structured_table() {
   std::println("free-bound quantiles of a table with structure against a fine integral...");
   globals::NPHIXSPOINTS = 100;
   globals::NPHIXSNUINCREMENT = 0.03;
-  last_phixs_nuovernuedge = 1. + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1));
+  set_phixs_integration_range(true);
   // The cross-section is zero at the threshold and has a resonance.
   std::vector<float> photoion_xs(globals::NPHIXSPOINTS, 1e-18F);
   std::fill_n(photoion_xs.begin(), 10, 0.F);
@@ -1506,7 +1519,7 @@ void test_continuum_quantiles_zero_at_table_point() {
   std::println("free-bound quantiles where the cross-section is zero at one end of a table interval...");
   globals::NPHIXSPOINTS = 2;
   globals::NPHIXSNUINCREMENT = 0.03;
-  last_phixs_nuovernuedge = 1. + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1));
+  set_phixs_integration_range(true);
   constexpr double nu_threshold = 13.6 * EV / H;
   const double nu_table_step = nu_threshold * globals::NPHIXSNUINCREMENT;
   // With the linear interpolation, the emissivity is zero at one end of the table interval, and the integral is
@@ -1534,12 +1547,27 @@ void test_continuum_quantiles_zero_at_table_point() {
   }
 }
 
+void test_continuum_quantiles_small_step() {
+  globals::NPHIXSPOINTS = 2;
+  globals::NPHIXSNUINCREMENT = 1.12e-16;
+  set_phixs_integration_range(true);
+  constexpr std::array photoion_xs{1e-18F, 1e-18F};
+  constexpr double nu_threshold = 1e15;
+  check(phixs_interval_count == 1, "A table with two points has one interval for a small step.");
+  for (const double probability : {0., 0.43, 1.}) {
+    const auto nu = get_continuum_nu_from_cumulative_probability(nu_threshold, 8000.F, photoion_xs, probability);
+    check(nu >= nu_threshold && nu <= nu_threshold + (nu_threshold * globals::NPHIXSNUINCREMENT),
+          "The sample stays in the interval of the table.");
+  }
+}
+
 void test_continuum_quantiles_range_below_last_table_point() {
   std::println("free-bound quantiles of a table with points above the upper limit of the range...");
   // the table of phixsdata.txt without phixsdata_v2.txt: the range ends at table point 90 of 100
   globals::NPHIXSPOINTS = 100;
   globals::NPHIXSNUINCREMENT = 0.1;
-  last_phixs_nuovernuedge = 10.;
+  set_phixs_integration_range(false);
+  check(phixs_interval_count == 90 && last_phixs_nuovernuedge == 10., "The classic grid stops at ten times nu_edge.");
   // A sampler that uses the points above the range gives almost all samples there.
   std::vector<float> photoion_xs(globals::NPHIXSPOINTS, 1e-18F);
   std::fill(photoion_xs.begin() + 91, photoion_xs.end(), 1e-6F);
@@ -1568,7 +1596,7 @@ void test_continuum_distribution_independent() {
   for (const int table_point_count : {20, 100}) {
     globals::NPHIXSPOINTS = table_point_count;
     globals::NPHIXSNUINCREMENT = 0.03;
-    last_phixs_nuovernuedge = 1. + (0.03 * (table_point_count - 1));
+    set_phixs_integration_range(true);
     const std::vector<float> photoion_xs(table_point_count, 1e-18F);
     for (const float T_e : {500.F, 1000.F, 3000.F, 10000.F, 50000.F}) {
       const double thermal_width = T_e / HOVERKB;
@@ -1603,7 +1631,7 @@ void test_phixs_table_lookup() {
   std::println("photoionisation cross-section table lookup...");
   globals::NPHIXSPOINTS = 10;
   globals::NPHIXSNUINCREMENT = 0.1;
-  last_phixs_nuovernuedge = 1.0 + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1));
+  set_phixs_integration_range(true);
 
   std::vector<float> photoion_xs(globals::NPHIXSPOINTS);
   for (int i = 0; i < globals::NPHIXSPOINTS; i++) {
@@ -2523,7 +2551,7 @@ void test_simpson_integrator() {
     // limit of the integrals
     globals::NPHIXSPOINTS = 100;
     globals::NPHIXSNUINCREMENT = 0.1;
-    last_phixs_nuovernuedge = 10.;
+    set_phixs_integration_range(false);
     check_close(ratecoeff_integrator(zigzag_times_exp, 0., 0.9, 1e-10), integral_simpson, 1e-12,
                 "ratecoeff_integrator has a sample at each table point and at the middle of each table interval");
   }
@@ -3152,6 +3180,7 @@ auto main(int argc, char* argv[]) -> int {
   test_random_sampling();
   test_item_replaces_sample();
   test_sample_rpkt_emission();
+  test_kappagrey_from_Ye();
   test_planck();
   test_nuclide_names();
   test_bateman();
@@ -3161,6 +3190,7 @@ auto main(int argc, char* argv[]) -> int {
   test_phixs_table_lookup();
   test_continuum_quantiles_structured_table();
   test_continuum_quantiles_zero_at_table_point();
+  test_continuum_quantiles_small_step();
   test_continuum_quantiles_range_below_last_table_point();
   test_continuum_distribution_independent();
   test_closest_transition_randomised();

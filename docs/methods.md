@@ -667,6 +667,12 @@ thermalisation probability for each bound-bound absorption can replace the macro
 packet is emitted again at once as an r-packet with a new frequency from the thermal emission of the cell. It does
 not become a k-packet. With the remaining probability, the packet scatters and keeps its comoving frequency.
 
+With binned opacities and a macro atom, the code uses the binned opacity to search complete bins for an event.
+It traces the lines in the selected bin and in each bin that the packet crosses only in part.
+The trace stops at the bin edge, the cell boundary or the end of the timestep, whichever comes first.
+If the packet crosses the bin edge without an event, the search continues with the same optical depth target.
+Only the continuum and the lines that the packet passed contribute to the optical depth of this trace.
+
 - Options:
     - [RPKT_USE_BINNED_OPACITIES](options.md#rpkt_use_binned_opacities) and
       [VPKT_USE_BINNED_OPACITIES](options.md#vpkt_use_binned_opacities) select the binned opacities for the real and
