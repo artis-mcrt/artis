@@ -350,8 +350,6 @@ inline void change_cell_or_escape(Packet& pkt, const int next_cellindex, const b
       stats::increment(stats::Counter::CELLCROSSINGS);
     }
   } else {
-    // Then the packet is exiting the grid. We need to record
-    // where and at what time it leaves the grid.
     pkt.escape_type = pkt.type;
     pkt.escape_time = static_cast<float>(pkt.prop_time);
     pkt.type = TYPE_ESCAPE;
