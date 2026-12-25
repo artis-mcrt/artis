@@ -1,7 +1,3 @@
-lib
-old
-version.cc
-.version_tmp.cc
 *.o
 *.d
 sn3d
@@ -15,11 +11,7 @@ exspec [0-9][0-9]
 unittests [0-9]
 unittests [0-9][0-9]
 tags
-browse.VC.db
-*.optrpt
-sn3d.dSYM
 .tags*
-.tags_swap
 .vscode/c_cpp_properties.json
 .DS_Store
 artisoptions.h

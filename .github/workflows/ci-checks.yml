@@ -133,7 +133,6 @@ jobs:
             - name: Set default C++ compiler to gcc version
               if: matrix.compiler.name == 'gcc'
               run: |
-                  echo "CXX=g++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
                   echo "OMPI_CXX=g++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
 
             - name: Install Open MPI and libzstd
@@ -148,7 +147,6 @@ jobs:
                   chmod +x llvm.sh
                   sudo ./llvm.sh ${{ matrix.compiler.ver }}
                   sudo .github/apt_install.sh lld-${{ matrix.compiler.ver }} clang-${{ matrix.compiler.ver }} libomp-${{ matrix.compiler.ver }}-dev
-                  echo "CXX=clang++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
                   echo "OMPI_CXX=clang++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
                   echo "LDFLAGS=-L/usr/lib/llvm-${{ matrix.compiler.ver }}/lib" >> $GITHUB_ENV
 
@@ -244,8 +242,6 @@ jobs:
                   brew install llvm lld
                   echo "/opt/homebrew/opt/llvm/bin" >> $GITHUB_PATH
                   echo "LDFLAGS=-L/opt/homebrew/opt/llvm/lib -L/opt/homebrew/opt/llvm/lib/c++ -L/opt/homebrew/opt/llvm/lib/unwind -lunwind" >> $GITHUB_ENV
-                  echo "CPPFLAGS=-I/opt/homebrew/opt/llvm/include" >> $GITHUB_ENV
-                  echo "CXX=clang++" >> $GITHUB_ENV
 
             - name: LLVM Clang Compile classic mode
               run: |
@@ -310,7 +306,6 @@ jobs:
               run: |
                   hipcc --version
                   hipconfig
-                  echo "CXX=hipcc" >> $GITHUB_ENV
                   echo "OMPI_CXX=hipcc" >> $GITHUB_ENV
                   echo "ROCM_PATH=$(hipconfig --rocmpath)" >> $GITHUB_ENV
 
@@ -361,7 +356,6 @@ jobs:
             - name: Set nvc++ as compiler
               run: |
                   nvc++ --version
-                  echo "CXX=nvc++" >> $GITHUB_ENV
                   echo "OMPI_CXX=nvc++" >> $GITHUB_ENV
                   # make nvc++ use the gcc-14 toolchain (the image's preconfigured system gcc is older)
                   echo "GCCTOOLCHAIN=$(which g++-14)" >> $GITHUB_ENV
