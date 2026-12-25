@@ -51,7 +51,6 @@ if grep -qs "No need for restart" output_0-0.txt && grep -qs "sn3d finished" out
   export PATH="$HOME/.local/bin/:$PATH"
   if ! command -v uv >/dev/null 2>&1
   then
-    # curl -LsSf https://astral.sh/uv/install.sh | sh
     # cosma disallows curl, so install uv with pip
     python3 -m ensurepip --upgrade
     python3 -m pip install --upgrade uv --target "$(pwd)/../uv"

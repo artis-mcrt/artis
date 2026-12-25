@@ -4,7 +4,6 @@
 #SBATCH --time=24:00:00
 #SBATCH --partition=k2-math-physics
 #SBATCH --mail-type=ALL
-##SBATCH --mail-user=fmcneill07@qub.ac.uk
 
 module load libs/gcc/14.1.0
 # GSL is no longer used by artis, but is still loaded so that these scripts work with older versions too
@@ -18,11 +17,9 @@ module list
 cd "${SLURM_SUBMIT_DIR:?}" || exit 1
 
 export MAKEFLAGS="--jobs=$(nproc)"
-cd artis
 # Build exspec together with sn3d, so that exspec reads the packet files with the same source version.
 # The exspec job scripts can run exspec without a build.
-make sn3d exspec || exit 1
-cd ..
+make -C artis --no-print-directory sn3d exspec || exit 1
 
 echo "CPU type: $(c++ -march=native -Q --help=target | grep -- '-march=  ' | cut -f3)"
 
