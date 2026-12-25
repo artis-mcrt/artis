@@ -144,7 +144,6 @@ else ifneq '' '$(findstring nvc++,$(COMPILER_VERSION))'
 	CPU_ARCH := $(shell g++ -march=native -Q --help=target | grep -- '-march=  ' | cut -f3)
 else
 $(warning Unknown compiler)
-	COMPILER_NAME := unknown
 endif
 
 # -Werror must not make these two warnings an error: ARTIS controls neither the gcc installations
@@ -358,14 +357,20 @@ endif
 ARTISOPTIONS_CHECKSUM := $(firstword $(shell cksum artisoptions.h 2> /dev/null))
 BUILD_DIR := $(BUILD_DIR)_options$(ARTISOPTIONS_CHECKSUM)
 
+ifneq ($(strip $(CPPFLAGS)),)
+  CPPFLAGS_CHECKSUM := $(firstword $(shell printf '%s' '$(subst ','"'"',$(CPPFLAGS))' | cksum))
+  BUILD_DIR := $(BUILD_DIR)_cppflags$(CPPFLAGS_CHECKSUM)
+endif
+
 # profile-guided optimisation (gcc and clang):
 #   1. build with 'make PGO=GENERATE', then run a representative simulation to collect profile data
 #      (written into the build directory)
 #   2. clang only: merge the raw profiles with
 #      llvm-profdata merge -output=<build dir>/default.profdata <build dir>/*.profraw
 #   3. rebuild with 'make PGO=USE' (switching phase automatically discards the instrumented objects)
+override PGO := $(strip $(PGO))
 ifneq ($(PGO),)
-  ifeq ($(filter $(PGO),GENERATE USE),)
+  ifneq ($(or $(filter-out GENERATE USE,$(PGO)),$(filter-out 1,$(words $(PGO)))),)
     $(error bad value for PGO option. Should be GENERATE or USE)
   endif
   ifeq ($(filter $(COMPILER_NAME),gcc clang),)
@@ -407,7 +412,7 @@ extern const char* const GIT_BRANCH = \"$(call text_without_quotes_and_escapes,$
 extern const char* const GIT_STATUS = \"$(call text_without_quotes_and_escapes,$(shell git status --short))\";
 extern const char* const ARTISOPTIONS_SYMLINK_TARGET = \"$(call text_without_quotes_and_escapes,$(or $(shell readlink artisoptions.h 2> /dev/null),unknown because artisoptions.h is not a symlink))\";
 extern const char* const COMPILER_VERSION_LINE = \"$(call text_without_quotes_and_escapes,$(shell $(CXX) --version 2> /dev/null | awk 'NF { print; exit }'))\";
-extern const char* const COMPILE_FLAGS = \"$(call text_without_quotes_and_escapes,$(CXXFLAGS))\";
+extern const char* const COMPILE_FLAGS = \"$(call text_without_quotes_and_escapes,$(strip $(CPPFLAGS) $(CXXFLAGS)))\";
 endef
 
 # the lines of artisoptions.h without the comment lines, the preprocessor lines, the blank lines, and the carriage
@@ -514,29 +519,29 @@ common_files := \
 
 sn3d_files = $(common_files) sn3d.cc
 sn3d_objects = $(addprefix $(BUILD_DIR)/,$(sn3d_files:.cc=.o) version.o)
-sn3d_dep = $(sn3d_objects:%.o=%.d)
 
 exspec_files = $(common_files) exspec.cc
 exspec_objects = $(addprefix $(BUILD_DIR)/,$(exspec_files:.cc=.o) version.o)
-exspec_dep = $(exspec_objects:%.o=%.d)
 
 unittests_files = $(common_files) unittests.cc
 unittests_objects = $(addprefix $(BUILD_DIR)/,$(unittests_files:.cc=.o) version.o)
-unittests_dep = $(unittests_objects:%.o=%.d)
 
 all: sn3d exspec
+
+all_objects := $(sort $(sn3d_objects) $(exspec_objects) $(unittests_objects))
+-include $(all_objects:.o=.d)
 
 # The name of the build folder holds the checksum of artisoptions.h, so an object needs no comparison with the
 # timestamp of that file. The sed command removes the file from the prerequisites that the compiler wrote.
 # An object from a different content of artisoptions.h must not stay in this folder, so the recipe compares the
 # checksum again after the compile.
 $(BUILD_DIR)/%.o: %.cc Makefile
-	$(CXX) $(CXXFLAGS) -c $< -o $@ || exit 1
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@ || exit 1
 	@set -- $$(cksum artisoptions.h); [ "$$1" = "$(ARTISOPTIONS_CHECKSUM)" ] || { rm -f $@; echo "error: artisoptions.h changed during the build. Run make again" >&2; exit 1; }
 	if [ -f $(@:.o=.d) ]; then sed -i.bak -e 's| artisoptions\.h | |' -e 's| artisoptions\.h$$||' $(@:.o=.d) && rm -f $(@:.o=.d).bak; fi
 
 $(BUILD_DIR)/version.o: $(VERSION_CC) Makefile
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
 # runs the same check as CI, over sn3d, exspec, and unittests
 check: compile_commands.json
@@ -553,7 +558,7 @@ CDB_CXX := $(shell command -v $(firstword $(CDB_SHOW)))
 CDB_INCFLAGS := $(patsubst -I%,-isystem%,$(filter -I%,$(CDB_SHOW)))
 CDB_SRC = $(sort $(sn3d_files) $(exspec_files) $(unittests_files))
 # the database always uses TESTMODE=ON, so add those flags when the build does not have them
-CDB_CXXFLAGS = $(CXXFLAGS) $(if $(filter ON,$(TESTMODE)),,$(TESTMODE_CXXFLAGS))
+CDB_CXXFLAGS = $(CPPFLAGS) $(CXXFLAGS) $(if $(filter ON,$(TESTMODE)),,$(TESTMODE_CXXFLAGS))
 
 # Each build writes the database. The content comes from the make options and not from a file
 # that make can examine, so the target is .PHONY. The recipe replaces the file only when the
@@ -576,28 +581,25 @@ endif
 
 $(BUILD_DIR)/sn3d: $(sn3d_objects)
 	$(CXX) $(CXXFLAGS) $(sn3d_objects) $(LDFLAGS) -o $(BUILD_DIR)/sn3d
--include $(sn3d_dep)
 
 # "ln -sf" gives "Invalid cross-device link" on an NFS folder, so remove first.
 sn3d: $(BUILD_DIR)/sn3d compile_commands.json
 	rm -f sn3d && ln -s $(BUILD_DIR)/sn3d sn3d
 
 $(BUILD_DIR)/sn3dwhole: $(sn3d_files) $(VERSION_CC) $(wildcard $(filter %.h,$(wildcard *.h))) Makefile
-	$(CXX) $(CXXFLAGS) $(sn3d_files) $(VERSION_CC) $(LDFLAGS) -o $(BUILD_DIR)/sn3dwhole
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(sn3d_files) $(VERSION_CC) $(LDFLAGS) -o $(BUILD_DIR)/sn3dwhole
 
 sn3dwhole: $(BUILD_DIR)/sn3dwhole compile_commands.json
 	rm -f sn3d && ln -s $(BUILD_DIR)/sn3dwhole sn3d
 
 $(BUILD_DIR)/exspec: $(exspec_objects)
 	$(CXX) $(CXXFLAGS) $(exspec_objects) $(LDFLAGS) -o $(BUILD_DIR)/exspec
--include $(exspec_dep)
 
 exspec: $(BUILD_DIR)/exspec compile_commands.json
 	rm -f exspec && ln -s $(BUILD_DIR)/exspec exspec
 
 $(BUILD_DIR)/unittests: $(unittests_objects)
 	$(CXX) $(CXXFLAGS) $(unittests_objects) $(LDFLAGS) -o $(BUILD_DIR)/unittests
--include $(unittests_dep)
 
 unittests: $(BUILD_DIR)/unittests compile_commands.json
 	rm -f unittests && ln -s $(BUILD_DIR)/unittests unittests

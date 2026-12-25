@@ -133,7 +133,6 @@ jobs:
             - name: Set default C++ compiler to gcc version
               if: matrix.compiler.name == 'gcc'
               run: |
-                  echo "CXX=g++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
                   echo "OMPI_CXX=g++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
 
             - name: Install Open MPI and libzstd
@@ -148,7 +147,6 @@ jobs:
                   chmod +x llvm.sh
                   sudo ./llvm.sh ${{ matrix.compiler.ver }}
                   sudo .github/apt_install.sh lld-${{ matrix.compiler.ver }} clang-${{ matrix.compiler.ver }} libomp-${{ matrix.compiler.ver }}-dev
-                  echo "CXX=clang++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
                   echo "OMPI_CXX=clang++-${{ matrix.compiler.ver }}" >> $GITHUB_ENV
                   echo "LDFLAGS=-L/usr/lib/llvm-${{ matrix.compiler.ver }}/lib" >> $GITHUB_ENV
 
@@ -177,7 +175,6 @@ jobs:
             - name: Compile classic mode STDPAR=ON
               if: matrix.compiler.extrabuilds
               run: |
-                  ln -sfv artisoptions_classic.h artisoptions.h
                   make STDPAR=ON OPTIMIZE=OFF -j$(nproc) sn3d exspec
 
             - name: Compile nebular mode
@@ -215,7 +212,6 @@ jobs:
             - name: Compile nebular mode STDPAR=ON
               if: matrix.compiler.extrabuilds
               run: |
-                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make STDPAR=ON OPTIMIZE=OFF -j$(nproc) sn3d exspec
 
             - name: Compile all remaining option files
@@ -279,7 +275,6 @@ jobs:
             - name: LLVM Clang Compile classic mode STDPAR=ON
               run: |
                   clang++ -v
-                  ln -sfv artisoptions_classic.h artisoptions.h
                   make STDPAR=ON OPTIMIZE=OFF -j$(nproc) sn3d exspec
 
             - name: LLVM Clang Compile nebular mode
@@ -289,12 +284,10 @@ jobs:
 
             - name: LLVM Clang Compile nebular mode OPENMP=ON
               run: |
-                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make OPENMP=ON OPTIMIZE=OFF -j$(nproc) sn3d exspec
 
             - name: LLVM Clang Compile nebular mode STDPAR=ON
               run: |
-                  ln -sfv artisoptions_nltenebular.h artisoptions.h
                   make STDPAR=ON OPTIMIZE=OFF -j$(nproc) sn3d exspec
 
             - name: LLVM Clang Compile all remaining option files
