@@ -850,7 +850,7 @@ constexpr auto xs_impactionisation(const double energy_ev, const ShellParams& co
     const int ion = colliondata_ion.ionstage - get_ionstage(element, 0);
     const int shellindex = -colliondata_ion.l;
     const auto& shells_q = allions_shell_occupancies[get_uniqueionindex(element, ion)];
-    assert_always(shellindex >= 0 && shellindex < std::ssize(shells_q));
+    assert_testmodeonly(shellindex >= 0 && shellindex < std::ssize(shells_q));
     const int electronsinshell = shells_q[shellindex];
     return xs_ionisation_lotz(energy_ev * EV, colliondata_ion, electronsinshell);
   }
