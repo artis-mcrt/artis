@@ -566,11 +566,13 @@ void assign_initial_temperatures() {
   int cells_below_mintemp = 0;
   int cells_above_maxtemp = 0;
 
-  // the Bateman factors depend only on the decay path and time, so compute them once and apply them to every
-  // cell's initial abundances. THERMAL_ENERGY_INPUT_FROM_FILES needs only the released fraction of the cell energy.
-  const auto endecay_per_massoftopnuc = THERMAL_ENERGY_INPUT_FROM_FILES
-                                            ? std::vector<double>{}
-                                            : decay::calc_energy_per_massoftopnuc_decaypath_withexpansion(ts0_tmid);
+  // The Bateman factors depend only on the decay path and the time, so one set applies to the initial abundances of all
+  // cells. With USE_COMOVING_DENSITY_AND_PROPER_TIME, each cell has its own proper time and its own set.
+  // THERMAL_ENERGY_INPUT_FROM_FILES needs only the released fraction of the cell energy.
+  std::vector<double> endecay_per_massoftopnuc;
+  if constexpr (!USE_COMOVING_DENSITY_AND_PROPER_TIME && !THERMAL_ENERGY_INPUT_FROM_FILES) {
+    endecay_per_massoftopnuc = decay::calc_energy_per_massoftopnuc_decaypath_withexpansion(ts0_tmid, 1.);
+  }
   const double thermal_input_fraction_after_expansion =
       THERMAL_ENERGY_INPUT_FROM_FILES ? energyinput::get_released_fraction_after_expansion(ts0_tmid) : 0.;
 
@@ -579,6 +581,10 @@ void assign_initial_temperatures() {
   for (int nonemptymgi = globals::rank_in_node; nonemptymgi < get_nonempty_npts_model();
        nonemptymgi += globals::node_nprocs) {
     const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
+    const double lorentz_factor = get_lorentz_factor(nonemptymgi);
+    if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME && !THERMAL_ENERGY_INPUT_FROM_FILES) {
+      endecay_per_massoftopnuc = decay::calc_energy_per_massoftopnuc_decaypath_withexpansion(ts0_tmid, lorentz_factor);
+    }
 
     // Both energies refer to ts0_tmid. The model file gives q at t_model with the adiabatic losses before t_model
     // already applied, and the reader scaled it to tmin. The 1/t law of a comoving mass element takes it from
@@ -592,8 +598,9 @@ void assign_initial_temperatures() {
                   (get_rho_tmin(mgi) * get_modelcell_assocvolume_tmin(mgi))
             : decay::get_modelcell_endecay_per_mass(nonemptymgi, endecay_per_massoftopnuc) + q;
 
-    auto T_initial = static_cast<float>(std::pow(
-        CLIGHT / 4 / STEBO * pow3(globals::tmin / ts0_tmid) * get_rho_tmin(mgi) * trapped_energy_per_mass, 1. / 4.));
+    auto T_initial = static_cast<float>(std::pow(CLIGHT / 4 / STEBO * pow3(globals::tmin / ts0_tmid) *
+                                                     get_rho_tmin(mgi) / lorentz_factor * trapped_energy_per_mass,
+                                                 1. / 4.));
 
     assert_always(std::isfinite(T_initial));
     if (T_initial < MINTEMP) {
@@ -800,7 +807,7 @@ void calc_modelinit_totmassnuclides() {
   return get_propcell_volume_tmin(modelgridindex);
 }
 
-auto get_rho_tmin(const int modelgridindex) -> float { return modelgrid_input[modelgridindex].rhoinit; }
+DEVICE_FUNC auto get_rho_tmin(const int modelgridindex) -> float { return modelgrid_input[modelgridindex].rhoinit; }
 
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_rho(const std::ptrdiff_t nonemptymgi) -> float {
   assert_testmodeonly(nonemptymgi >= 0);
@@ -839,6 +846,19 @@ auto get_rho_tmin(const int modelgridindex) -> float { return modelgrid_input[mo
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_modelcell_mean_radial_pos_tmin(const int modelgridindex) -> double {
   const int assoc_cells = get_numpropcells(modelgridindex);
   return modelgrid_input[modelgridindex].initial_radial_pos_sum / assoc_cells;
+}
+
+[[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_lorentz_factor([[maybe_unused]] const int nonemptymgi) -> double {
+  // cppcheck-suppress [incorrectLogicOperator, oppositeExpression]
+  static_assert(!USE_COMOVING_DENSITY_AND_PROPER_TIME || USE_RELATIVISTIC_DOPPLER_SHIFT,
+                "USE_COMOVING_DENSITY_AND_PROPER_TIME needs USE_RELATIVISTIC_DOPPLER_SHIFT");
+  if constexpr (!USE_COMOVING_DENSITY_AND_PROPER_TIME) {
+    return 1.;
+  }
+  const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
+  const double volume_averaged_velocity_squared =
+      modelgrid_input[mgi].initial_radial_pos_squared_sum / get_numpropcells(mgi) / pow2(globals::tmin);
+  return 1. / std::sqrt(1. - (volume_averaged_velocity_squared / CLIGHTSQUARED));
 }
 
 // mass fraction of an element (all isotopes combined)

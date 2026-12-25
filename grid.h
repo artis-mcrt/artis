@@ -262,12 +262,18 @@ void do_MPI_Bcast_nlte_solution_ranges(ptrdiff_t nstart_nonempty, ptrdiff_t ndo_
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto propcell_width_tmin(int cellindex, int axis) -> double;
 [[gnu::pure]] [[nodiscard]] auto get_modelcell_assocvolume_tmin(int modelgridindex) -> double;
 [[gnu::pure]] [[nodiscard]] auto get_propcell_volume_tmin(int cellindex) -> double;
-[[gnu::pure]] [[nodiscard]] auto get_rho_tmin(int modelgridindex) -> float;
+[[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_rho_tmin(int modelgridindex) -> float;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_rho(std::ptrdiff_t nonemptymgi) -> float;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_nne(int nonemptymgi) -> float;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_nnetot(int nonemptymgi) -> float;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_ffegrp(int modelgridindex) -> float;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_modelcell_mean_radial_pos_tmin(int modelgridindex) -> double;
+// With USE_COMOVING_DENSITY_AND_PROPER_TIME, the Lorentz factor gamma of the matter in the cell. The proper time is the
+// rest-frame time divided by gamma, and the comoving density is the rest-frame density divided by gamma. It is 1
+// without the option.
+// The Sobolev optical depth uses the proper time, because the comoving velocity gradient of a relativistic homologous
+// flow is gamma / t in each direction. Jeffery (1995), ApJ, 440, 810-814, doi:10.1086/175315.
+[[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_lorentz_factor(int nonemptymgi) -> double;
 void set_elem_massfrac(std::ptrdiff_t nonemptymgi, int element, float newmassfrac);
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_elem_numberdens(std::ptrdiff_t nonemptymgi, int element) -> double;
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_initenergyq(int modelgridindex) -> double;

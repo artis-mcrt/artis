@@ -3,6 +3,10 @@
 
 #include "packet.h"
 
+#pragma clang unsafe_buffer_usage begin
+#include <mpi.h>
+#pragma clang unsafe_buffer_usage end
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -61,7 +65,7 @@ constexpr auto get_packets_text_header() -> std::string {
 // radioactive pellet at a random position within that cell at t=tmin, and assign its decay time and initial
 // rest-frame energy.
 void place_pellet(const double e_cmf_per_packet, const std::span<const double> en_cumulative, const int pktnumber,
-                  Packet& pkt, const std::span<const double> energy_per_massoftopnuc_decaypath) {
+                  Packet& pkt, const std::span<const double> energy_per_massoftopnuc_decaypath_max_over_cells) {
   const auto etot_simtime = en_cumulative.back();
   const double targetval = rng_uniform(get_rngstate(pkt)) * etot_simtime;
 
@@ -84,7 +88,8 @@ void place_pellet(const double e_cmf_per_packet, const std::span<const double> e
     energyinput::setup_thermal_input_pellet(e_cmf_per_packet, pkt);
   } else {
     const auto nonemptymgi = grid::get_propcell_nonemptymgi(cellindex);
-    decay::setup_radioactive_pellet(e_cmf_per_packet, nonemptymgi, pkt, energy_per_massoftopnuc_decaypath);
+    decay::setup_radioactive_pellet(e_cmf_per_packet, nonemptymgi, pkt,
+                                    energy_per_massoftopnuc_decaypath_max_over_cells);
   }
 
   // initial e_rf is probably never needed (e_rf is set at pellet decay time), but we
@@ -147,26 +152,39 @@ void packet_init(std::span<Packet> packets) {
     printlnlog("e_cmf per packet (t_model to t_inf) {:g} [erg]", etot_tmodel_tinf / std::ssize(packets));
   }
 
-  // the decay data of the pellets, which THERMAL_ENERGY_INPUT_FROM_FILES does not use
-  const auto energy_per_massoftopnuc_decaypath =
-      THERMAL_ENERGY_INPUT_FROM_FILES ? std::vector<double>{} : decay::calc_energy_per_massoftopnuc_decaypath();
-
-  // the fraction of the cell energy of THERMAL_ENERGY_INPUT_FROM_FILES that the pellets release
-  const double thermal_input_fraction_released_by_pellets =
-      THERMAL_ENERGY_INPUT_FROM_FILES ? energyinput::get_fraction_released_by_pellets() : 0.;
-
   // the pellet energy per unit ejecta mass of each model cell (computed once per model cell, since many propagation
   // cells can map to the same model cell): the decay energy, or the input energy that the pellets release
-  auto cell_pellet_energy_per_mass = std::vector<double>(grid::get_nonempty_npts_model());
-  for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
-    if constexpr (THERMAL_ENERGY_INPUT_FROM_FILES) {
+  auto cell_pellet_energy_per_mass = std::vector<double>(grid::get_nonempty_npts_model(), 0.);
+  // the decay data of the pellets, which THERMAL_ENERGY_INPUT_FROM_FILES does not use
+  std::vector<double> energy_per_massoftopnuc_decaypath_max_over_cells;
+  if constexpr (THERMAL_ENERGY_INPUT_FROM_FILES) {
+    const double fraction_released_by_pellets = energyinput::get_fraction_released_by_pellets();
+    for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
       const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
-      cell_pellet_energy_per_mass[nonemptymgi] = grid::get_thermal_input_energy(mgi) *
-                                                 thermal_input_fraction_released_by_pellets /
+      cell_pellet_energy_per_mass[nonemptymgi] = grid::get_thermal_input_energy(mgi) * fraction_released_by_pellets /
                                                  (grid::get_rho_tmin(mgi) * grid::get_modelcell_assocvolume_tmin(mgi));
-    } else {
+    }
+  } else if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
+    // each cell has its own proper time and thus its own Bateman sums, so each rank calculates only its own cells
+    energy_per_massoftopnuc_decaypath_max_over_cells.resize(decay::get_num_decaypaths(), 0.);
+    const int nstart_nonempty = grid::get_nstart_nonempty(globals::my_rank);
+    const int ndo_nonempty = grid::get_ndo_nonempty(globals::my_rank);
+    for (int nonemptymgi = nstart_nonempty; nonemptymgi < (nstart_nonempty + ndo_nonempty); nonemptymgi++) {
+      const auto energy_per_massoftopnuc_decaypath =
+          decay::calc_energy_per_massoftopnuc_decaypath(grid::get_lorentz_factor(nonemptymgi));
       cell_pellet_energy_per_mass[nonemptymgi] =
           decay::get_modelcell_endecay_per_mass(nonemptymgi, energy_per_massoftopnuc_decaypath);
+      std::ranges::transform(energy_per_massoftopnuc_decaypath_max_over_cells, energy_per_massoftopnuc_decaypath,
+                             energy_per_massoftopnuc_decaypath_max_over_cells.begin(), std::ranges::max);
+    }
+    MPI_Allreduce_safe(std::span{cell_pellet_energy_per_mass}, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce_safe(std::span{energy_per_massoftopnuc_decaypath_max_over_cells}, MPI_MAX, MPI_COMM_WORLD);
+  } else {
+    // the energies of the decay paths are the same in all cells
+    energy_per_massoftopnuc_decaypath_max_over_cells = decay::calc_energy_per_massoftopnuc_decaypath(1.);
+    for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
+      cell_pellet_energy_per_mass[nonemptymgi] =
+          decay::get_modelcell_endecay_per_mass(nonemptymgi, energy_per_massoftopnuc_decaypath_max_over_cells);
     }
   }
 
@@ -202,7 +220,7 @@ void packet_init(std::span<Packet> packets) {
   printlnlog("Placing pellets...");
   const auto allpktindices = std::ranges::iota_view{0, static_cast<int>(std::ssize(packets))};
   std::ranges::for_each(allpktindices, [&, e_cmf_per_packet](const int n) {
-    place_pellet(e_cmf_per_packet, en_cumulative, n, packets[n], energy_per_massoftopnuc_decaypath);
+    place_pellet(e_cmf_per_packet, en_cumulative, n, packets[n], energy_per_massoftopnuc_decaypath_max_over_cells);
   });
 
   const double e_cmf_total =
