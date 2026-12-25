@@ -1777,15 +1777,18 @@ void create_shared_levellist(std::vector<TempEnergyLevel>& temp_alllevels) {
   // the remaining alllevels members are built and published by read_autoion_data(), read_phixs_data(),
   // and setup_phixs_list()
   if (globals::rank_in_node == 0) {
-    int chtransindex = 0;
+    std::int64_t chtransindex = 0;
     for (auto i = 0ZU; i < temp_alllevels.size(); i++) {
       alllevels_alltrans_startdown[i] = temp_alllevels[i].alltrans_startdown;
       alllevels_ndowntrans[i] = temp_alllevels[i].ndowntrans;
       alllevels_nuptrans[i] = temp_alllevels[i].nuptrans;
       alllevels_epsilon[i] = temp_alllevels[i].epsilon;
       alllevels_statweight[i] = temp_alllevels[i].stat_weight;
-      alllevels_matransblock_start[i] = chtransindex;
-      chtransindex += ((2 * alllevels_ndowntrans[i]) + alllevels_nuptrans[i]);
+      alllevels_matransblock_start[i] = static_cast<int>(chtransindex);
+      chtransindex += (std::int64_t{2} * alllevels_ndowntrans[i]) + alllevels_nuptrans[i];
+      if (chtransindex > std::numeric_limits<int>::max()) {
+        fatal_crash("The macro atom needs more than {} transition entries", std::numeric_limits<int>::max());
+      }
     }
   }
   MPI_Barrier_node();
@@ -2212,7 +2215,8 @@ void read_parameterfile(std::span<Packet> packets) {
     const auto [firstpktindex_thisrank, npkts_thisrank] =
         get_range_chunk(NUM_PACKETS, globals::nprocs, globals::my_rank);
     assert_always(std::ssize(packets) <= npkts_thisrank);
-    const auto rank_seed_base = static_cast<std::uint64_t>(pre_zseed + firstpktindex_thisrank);
+    const auto rank_seed_base =
+        static_cast<std::uint64_t>(pre_zseed) + static_cast<std::uint64_t>(firstpktindex_thisrank);
     for (auto packetnumber = 0ZU; packetnumber < std::size(packets); packetnumber++) {
       get_rngstate(packets[packetnumber]).seed64(rank_seed_base + packetnumber);
     }
@@ -2222,7 +2226,19 @@ void read_parameterfile(std::span<Packet> packets) {
     // This runs on the main thread only; OpenMP/stdpar worker threads get their own randomly-seeded
     // thread_local generators on first use (see get_rngstate()), so multi-threaded runs are not
     // reproducible (they also accumulate to shared memory in a non-deterministic order)
-    const auto rank_seed_step = std::int64_t{13} * get_max_threads();
+    // All ranks must use the same step, also when they have different numbers of threads.
+#if defined(_OPENMP) || defined(STDPAR_ON)
+    int max_threads_per_rank = std::max(1, get_max_threads());
+    MPI_Allreduce_safe(max_threads_per_rank, MPI_MAX, MPI_COMM_WORLD);
+#else
+    constexpr int max_threads_per_rank = 1;
+#endif
+    const auto rank_seed_step = std::int64_t{13} * max_threads_per_rank;
+    constexpr std::int64_t max_seed = std::numeric_limits<std::uint32_t>::max();
+    if (pre_zseed > max_seed || (globals::nprocs - 1) > (max_seed - pre_zseed) / rank_seed_step) {
+      fatal_crash("The seed {} with a step of {} for {} ranks exceeds the 32-bit range. Give a smaller seed.",
+                  pre_zseed, rank_seed_step, globals::nprocs);
+    }
     const auto seed_with_distinct_rank_rngstates =
         get_seed_with_distinct_rank_rngstates(pre_zseed, rank_seed_step, globals::nprocs);
     if (!seed_with_distinct_rank_rngstates.has_value()) {
@@ -2234,13 +2250,6 @@ void read_parameterfile(std::span<Packet> packets) {
                  *seed_with_distinct_rank_rngstates);
     }
     const auto rngseed = seed_with_distinct_rank_rngstates.value_or(pre_zseed) + (rank_seed_step * globals::my_rank);
-    // the generator takes a 32-bit seed, so a larger seed stops the run instead of a silent truncation
-    if (!std::in_range<std::uint32_t>(rngseed)) {
-      fatal_crash(
-          "the seed {} of input.txt gives rank {} the seed {}, which is outside the 32-bit range of the generator. "
-          "Give a smaller seed",
-          pre_zseed, globals::my_rank, rngseed);
-    }
     get_rngstate().seed(static_cast<std::uint32_t>(rngseed));
     for (int n = 0; n < 100; n++) {
       rng_uniform(get_rngstate());

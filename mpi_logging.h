@@ -257,8 +257,7 @@ constexpr auto get_range_chunk(const ptrdiff_t size, const ptrdiff_t nchunks, co
   assert_always(nchunk < nchunks);
   const auto minchunksize = size / nchunks;  // integer division, minimum number of items per chunk
   const auto n_remainder = size % nchunks;
-  const auto nstart =
-      ((minchunksize + 1) * std::min(n_remainder, nchunk)) + (minchunksize * std::max(0Z, nchunk - n_remainder));
+  const auto nstart = (minchunksize * nchunk) + std::min(n_remainder, nchunk);
   const auto nsize = (nchunk < n_remainder) ? minchunksize + 1 : minchunksize;
   assert_testmodeonly(nstart >= 0);
   assert_testmodeonly(nsize >= 0);
@@ -303,6 +302,9 @@ template <typename T>
   // Every rank then applies that one offset.
   // Each process maps the segment at its own virtual address, so the offset must come from a single rank, or the
   // spans of the ranks would refer to different parts of the segment.
+  constexpr auto max_bytes =
+      std::min<std::uintmax_t>(std::numeric_limits<MPI_Aint>::max(), std::numeric_limits<std::size_t>::max());
+  assert_always(static_cast<std::uintmax_t>(num_allranks) <= (max_bytes - shared_array_alignment_bytes) / sizeof(T));
   auto size = static_cast<MPI_Aint>((num_thisnoderank * sizeof(T)) +
                                     ((num_thisnoderank > 0) ? shared_array_alignment_bytes : 0));
   int disp_unit = sizeof(T);

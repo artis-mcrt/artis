@@ -112,7 +112,7 @@ void setup_cellcache() {
 
         const int ndowntrans = get_ndowntrans(element, ion, level);
         const int nuptrans = get_nuptrans(element, ion, level);
-        chtransblocksize += ((2 * ndowntrans) + nuptrans);
+        chtransblocksize += (2UZ * ndowntrans) + nuptrans;
       }
     }
   }
@@ -1055,6 +1055,7 @@ void print_options_help(std::FILE* stream, const char* progname) {
   std::println(stream, "  -t SPECTRUMTIMEDAYS    with -c, report if the spectrum at this time [days] has the light of");
   std::println(stream, "                         all the ejecta");
   std::println(stream, "  -w WALLTIMELIMITHOURS  finish cleanly (writing restart files) before this much wall time");
+  std::println(stream, "                          The program rounds the limit to the nearest second.");
   std::println(stream, "  -h, --help             print this help and exit");
   std::println(stream, "  --version              print the git version, the preset, and the compiler, and exit");
 }
@@ -1118,7 +1119,7 @@ auto parse_command_line(const int argc, char* const* argv) -> CommandLineOptions
       options.spectrum_times_days.push_back(spectrum_time_days);
     } else if (opt == 'w') {
       char* parse_end = nullptr;
-      const float walltime_limit_hours = strtof(optarg, &parse_end);  // NOLINT(misc-include-cleaner)
+      const double walltime_limit_hours = strtod(optarg, &parse_end);  // NOLINT(misc-include-cleaner)
       if (parse_end == optarg || *parse_end != '\0' || !std::isfinite(walltime_limit_hours) ||
           walltime_limit_hours <= 0.) {
         // silently accepting a bad value would disable the wall time limit instead of applying it
@@ -1131,7 +1132,7 @@ auto parse_command_line(const int argc, char* const* argv) -> CommandLineOptions
             progname, std::format("wall time limit of {} hours is outside the range of 1 second to {} seconds", optarg,
                                   std::numeric_limits<int>::max()));
       }
-      options.walltime_limit_seconds = static_cast<int>(walltime_limit_seconds_exact);
+      options.walltime_limit_seconds = static_cast<int>(std::round(walltime_limit_seconds_exact));
       options.walltime_limit_hours_str = optarg;
     } else if (opt == ':') {
       // NOLINTNEXTLINE(misc-include-cleaner)
