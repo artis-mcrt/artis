@@ -13,6 +13,13 @@ folder does not show these values. Run `make clean` after you change them.
 Do not set `CXXFLAGS` or `LDFLAGS` on the command line. A value on the command line replaces all the flags of the
 Makefile, e.g. `-O3` and `-lzstd`.
 
+To add preprocessor flags, e.g. `-I` or `-D`, set `CPPFLAGS` in the environment or on the command line. The Makefile
+gives these flags to the libzstd check and to each compile command, before the flags of `CXXFLAGS`. The name of the
+build folder then holds `_cppflags` and a checksum of the value, so a change of `CPPFLAGS` needs no `make clean`.
+
+The compiler packages of conda can export `CPPFLAGS` with `-D_FORTIFY_SOURCE=2`. A build with `OPTIMIZE=OFF` can then
+stop with the message "_FORTIFY_SOURCE requires compiling with optimization". Run `unset CPPFLAGS` before such a build.
+
 | Option | Effect |
 | --- | --- |
 | `TESTMODE=ON` | Enable additional assertions and the address and undefined behaviour sanitizers. |
