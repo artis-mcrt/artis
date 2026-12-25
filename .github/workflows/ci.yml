@@ -361,11 +361,8 @@ jobs:
                   rm -f ./*.tmp
                   mpirun -np 2 --oversubscribe --mca osc ^ucx ./exspec
                   python3 ../../scripts/mergeangleres.py
-                  shopt -s nullglob
                   for folder in ${{ matrix.testname }}_testrun ${{ matrix.testname }}_onejob; do
-                      (cd "../${folder}" && for zstfile in *.out.zst packets/*.out.zst vpackets/*.out.zst vspecpol/*.out.zst vpkt_grid/*.out.zst speclc_angle_res/*.zst; do
-                          zstdcat "$zstfile" | md5sum | sed "s|  -$|  ${zstfile%.zst}|"
-                      done) > "$RUNNER_TEMP/md5_${folder}.txt"
+                      (cd "../${folder}" && ../outputchecksums.sh) > "$RUNNER_TEMP/md5_${folder}.txt"
                   done
                   diff "$RUNNER_TEMP/md5_${{ matrix.testname }}_testrun.txt" "$RUNNER_TEMP/md5_${{ matrix.testname }}_onejob.txt"
                   # Both jobs write the timestep of the restart, and artistools keeps the text of the first job for that

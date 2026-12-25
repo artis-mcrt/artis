@@ -90,6 +90,10 @@ default test for a change of the code.
 [Installation](installation.md) lists the library and the commands that the script needs. The script writes the checksums of the run into the model folder, e.g.
 `tests/kilonova_1d_testrun/results_md5_job0.txt`.
 
+`tests/outputchecksums.sh` calculates each checksum from the decompressed data. It writes the file name without
+`.zst`. The tests require `ZSTD=ON`, so the script also rejects a plain `.out` file, except a Slurm log.
+A plain copy can hide a compressed file from a reader.
+
 :::{note}
 CI makes the reference checksums on an arm64 runner with g++-16, so a different compiler or CPU type can give
 different checksums. Examine a local mismatch first as a real change of the results. Let CI give the decision. For a
@@ -131,7 +135,7 @@ workflow is not necessary. The workflow needs write access to the repository, an
 `artis-mcrt/artis`.
 
 1. Wait until the CI run of the head commit of the branch is complete.
-2. Make sure that each failed test job failed only at a checksum step, with no crash and no failed assertion.
+2. Make sure that only differences in the checksums caused any test failures. Stop if a test failed for another reason.
 3. Make sure that only the tests that the change must affect have different checksums.
 4. Start the workflow with the branch as the input. With gh 2.87.0 or later, the first command prints the URL of the new
    run, and the URL ends with the run ID. With an older gh, `gh run list --workflow updatechecksums.yml` shows the run
@@ -147,11 +151,19 @@ workflow is not necessary. The workflow needs write access to the repository, an
 7. Make sure that the CI run of the new commit passes.
 8. Pull the new commit before your next push to the branch.
 
-The workflow gets a token with write access, so it runs only from `main`, and the first command needs no `--ref`. The
-workflow takes the checksums from the CI artifact of the nearest commit in the history of the branch. If these
-checksums are different from the reference checksums, it pushes a commit with them. A failed step of a test job, e.g. a
-crash, makes the artifact incomplete. The workflow then takes an older commit and gives only a warning. An older
-commit is correct only if the later commits do not change the results.
+The workflow gets a token with write access, so it runs only from `main`, and the first command needs no `--ref`.
+The workflow selects the nearest commit in the history of the branch with a complete CI artifact.
+Each test needs both checksum files and their `.complete` markers.
+
+- CI writes the marker for `results_md5_job0.txt` after `inputcheck` and `job0` succeed and the script writes the full file.
+- The marker for `results_md5_final.txt` also requires `resume` and `exspec` to succeed and the script to write the full
+  final file. For `nebular_1d_3dgrid`, CI removes this marker if the comparison with a simulation in one job fails.
+
+CI can write both markers when the checksums differ. A failure of the separate `formatcheck` step also permits both
+markers, but it fails the test. Do not start the workflow after this failure, a crash or a failed assertion.
+
+If the workflow selects an older commit, it gives a warning. An older commit is correct only if the later commits
+do not change the results. If the checksums differ from the reference checksums, the workflow pushes a commit with them.
 
 ## A new end-to-end test
 
@@ -174,11 +186,16 @@ The setup script does these steps:
    `artisoptions_base.h` to the preset, so the log can compare the options with the committed preset.
 6. It changes some options with `setoption`.
 
-`tests/setupfuncs.sh` holds these functions of the setup scripts:
+`tests/setupfuncs.sh` holds the functions that the setup scripts share.
 
-- `getatomicdata` gets an atomic data archive;
-- `copypreset` copies a preset and makes the symlink `artisoptions_base.h`;
-- `setoption` changes the value of an option in `artisoptions.h`;
+- `getatomicdata` gets an atomic data archive.
+- `prepare_model_folder` extracts the archive in the model folder and then copies the input files.
+- `setup_classic_model` also makes the `artis` symlink, copies the classic preset and sets the packet count.
+- `set_kilonova_rate_table` sets the size and the temperature limits of the rate table.
+- `set_kilonova_packets_and_rates` sets the packet count before it calls `set_kilonova_rate_table`.
+- `setup_nebular_options` makes the `artis` symlink, copies the nebular preset and sets the common options.
+- `copypreset` copies a preset and makes the symlink `artisoptions_base.h`.
+- `setoption` changes the value of an option in `artisoptions.h`.
 - `setnlevelsmax` sets the maximum number of levels of each ion in `compositiondata.txt`.
 
 The setup script of a variant first copies the input folder of the other test. Then it copies its own input folder

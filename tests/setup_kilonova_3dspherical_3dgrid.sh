@@ -6,16 +6,7 @@ source ./setupfuncs.sh
 
 modelpath=kilonova_3dspherical_3dgrid_testrun
 
-getatomicdata atomicdata_feconi.tar.xz
-
-mkdir -p $modelpath
-
-cd $modelpath
-
-tar -xf ../atomicdata_feconi.tar.xz --directory ./
-
-# same input files as the other test run
-rsync -av ../kilonova_3dspherical_inputfiles/ ./
+prepare_model_folder atomicdata_feconi.tar.xz "$modelpath" kilonova_3dspherical_inputfiles
 
 # the checksum files of this test
 rsync -av --ignore-times ../kilonova_3dspherical_3dgrid_inputfiles/ ./
@@ -33,9 +24,7 @@ setoption CUBOID_NCOORDGRID_X '24'
 setoption CUBOID_NCOORDGRID_Y '24'
 setoption CUBOID_NCOORDGRID_Z '24'
 
-setoption RATECOEFF_TABLESIZE '20'
-setoption MINTEMP '1000.'
-setoption MAXTEMP '20000.'
+set_kilonova_rate_table
 
 setoption KEEP_ESCAPED_GAMMAS 'true'
 

@@ -120,7 +120,7 @@ When you rename or remove an option, or change its type or its form, search the 
 git grep -w <name>
 ```
 
-Change each match outside the text that `scripts/make_options_docs.py` writes. Most matches are in `tests/setup_*.sh`,
+Change each match outside the text that `scripts/make_options_docs.py` writes. Most matches are in `tests/setup*.sh`,
 in `.github/workflows/ci.yml`, and in the pages of `docs/`. Also search
 [artistools](https://github.com/artis-mcrt/artistools) for the name. artistools reads some options from the
 `artisoptions.h` of a model folder.
