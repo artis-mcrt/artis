@@ -112,7 +112,7 @@ void setup_cellcache() {
 
         const int ndowntrans = get_ndowntrans(element, ion, level);
         const int nuptrans = get_nuptrans(element, ion, level);
-        chtransblocksize += (2UZ * ndowntrans) + nuptrans;
+        chtransblocksize += ((2 * ndowntrans) + nuptrans);
       }
     }
   }
