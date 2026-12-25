@@ -54,10 +54,11 @@ Keep the values of `POL_ON` and `SAMPLE_RPKT_EMISSION`. These options select col
 The key `num_packet_files` of `input.toml` gives the number of `sn3d` ranks that wrote the packet files.
 
 :::{warning}
-If `input.toml` and `input.toml.zst` are both absent, `exspec` copies a plain `input-newrun.toml` to `input.toml` when it
-finds one.
-Before you resume `sn3d`, [check the mode and timestep](troubleshooting.md#the-run-starts-again-from-the-first-timestep)
-against your restart files. A new simulation [removes the previous output and restart files](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).
+If `input.toml` and `input.toml.zst` are both absent, `exspec` copies a plain `input-newrun.toml` to `input.toml` when
+it finds one. Before you resume `sn3d`,
+[check the mode and timestep](troubleshooting.md#the-run-starts-again-from-the-first-timestep) against your restart
+files. A new simulation
+[removes the previous output and restart files](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).
 :::
 
 Rank 0 writes the log to `exspec.txt`. It writes one line to the standard output at the start and one at the end.
@@ -87,8 +88,9 @@ The script needs Python 3.11 or later.
 python3 artis/scripts/mergeangleres.py
 ```
 
-Run the command again if `sn3d` or `exspec` writes new files for the direction bins.
-The [output file reference](outputfiles.md#the-direction-resolved-files) gives the bin numbers, file layout, and flux normalisation.
+Run the command again if `sn3d` or `exspec` writes new files for the direction bins. The
+[output file reference](outputfiles.md#the-direction-resolved-files) gives the bin numbers, file layout, and flux
+normalisation.
 
-For a spectrum along a direction from `vpkt.txt`, use the [virtual packet files](outputfiles.md#the-virtual-packet-files).
-`sn3d` calculates those spectra during the simulation.
+For a spectrum along a direction from `vpkt.txt`, use the
+[virtual packet files](outputfiles.md#the-virtual-packet-files). `sn3d` calculates those spectra during the simulation.

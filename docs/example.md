@@ -1,9 +1,9 @@
 # Example: a nebular spectrum
 
-This page takes a small model through a complete non-LTE ({term}`NLTE`) run in the nebular phase. It makes the {term}`model folder`,
-limits the levels of the atomic data, sets the options and the {term}`timesteps <timestep>`, follows the run, checks the results, and
-plots a spectrum. Do the [Quickstart](quickstart.md) first, because it installs the compiler, the Message Passing
-Interface (MPI) library, and artistools.
+This page takes a small model through a complete non-LTE ({term}`NLTE`) run in the nebular phase. It makes the
+{term}`model folder`, limits the levels of the atomic data, sets the options and the {term}`timesteps <timestep>`,
+follows the run, checks the results, and plots a spectrum. Do the [Quickstart](quickstart.md) first, because it installs
+the compiler, the Message Passing Interface (MPI) library, and artistools.
 
 The simulation on this page took about one minute with four {term}`ranks <rank>` on an Apple M4 Pro.
 
@@ -60,8 +60,8 @@ comment line of `model.txt` gives the source of the cells: cells 70, 100, and 12
 | 1 | 10260 | Si 0.496, S 0.284, Ni 0.066, Fe 0.060 |
 | 2 | 12415 | Si 0.467, S 0.253, O 0.190 |
 
-The cell identifiers of `model.txt` start at 1. The log messages and artistools give the 0-based cell index, as this table
-does.
+The cell identifiers of `model.txt` start at 1. The log messages and artistools give the 0-based cell index, as this
+table does.
 
 ## 3. Limit the levels of the atomic data
 
@@ -91,10 +91,10 @@ The file of this dataset thus selects Fe I to Fe V, Co II to Co IV, and Ni II to
 each ion. `adata.txt` holds up to 2823 levels for an ion (Fe II). A run reads only the lowest levels up to the limit,
 and only the lines between these levels.
 
-A lower limit gives a quicker run with less memory, and it also changes the results. The run then has fewer lines,
-and it has no photoionisation from the levels above the limit. The run stops at the start if a kept level
-photoionises to a level of the upper ion that is above the limit. This table gives the memory lines of the log (see section 7) and the wall time for three limits. Each row is a
-run of this model with four ranks, 20 timesteps, and 2e6 packets.
+A lower limit gives a quicker run with less memory, and it also changes the results. The run then has fewer lines, and
+it has no photoionisation from the levels above the limit. The run stops at the start if a kept level photoionises to a
+level of the upper ion that is above the limit. This table gives the memory lines of the log (see section 7) and the
+wall time for three limits. Each row is a run of this model with four ranks, 20 timesteps, and 2e6 packets.
 
 | Column 5 | Line list | Transition lists | Cell cache | Wall time |
 | --- | --- | --- | --- | --- |
@@ -152,8 +152,8 @@ num_grey_timesteps = 4
 grey_optical_depth_threshold = 0.0
 ```
 
-The first four timesteps solve the gas state in {term}`LTE`, and every cell is thick in these timesteps, because the limit
-of the optical depth is 0. [Plan a simulation](planning.md) describes each of these values.
+The first four timesteps solve the gas state in {term}`LTE`, and every cell is thick in these timesteps, because the
+limit of the optical depth is 0. [Plan a simulation](planning.md) describes each of these values.
 
 ## 6. Build and run
 
@@ -295,4 +295,4 @@ By then, T_e of cell 0 is stable.
 - **The checks.** Examine each warning of `artistools check`. Make sure that T_e of each cell is between the limits
   and is stable at the times of the spectra that you use.
 
-Next: [Make your own model](ownmodel.md).
+Next: [Example: the directions of a 3D model](directions.md).

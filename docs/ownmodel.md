@@ -13,9 +13,9 @@ Run these commands in a clone of `https://github.com/artis-mcrt/artis.git`, e.g.
 commit of that clone must be on GitHub, because the script clones from the URL of `origin`.
 
 The script makes the model folder and clones the branch `release` into its subfolder `artis`, so that the options of
-section 4 belong to this model only. The `git` command then checks out the commit of your clone in place of `release`. The `cp` command copies the template of `input.toml` of
-that commit, because the keys of `input.toml` can change between versions. The last two commands download the atomic
-data of the tests and unpack it:
+section 4 belong to this model only. The `git` command then checks out the commit of your clone in place of `release`.
+The `cp` command copies the template of `input.toml` of that commit, because the keys of `input.toml` can change between
+versions. The last two commands download the atomic data of the tests and unpack it:
 
 ```sh
 scripts/new-model-folder.sh ~/ownmodel
