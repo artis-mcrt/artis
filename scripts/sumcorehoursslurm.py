@@ -119,6 +119,7 @@ def main() -> None:
             job_ncores = int(str(jobdict["ntasks"])) * int(str(jobdict.get("cpus-per-task", "1")))
         else:
             # a Slurm log of an old job script logs ntasks only after a clean finish
+            # only an sn3d job can use the core count of the other sn3d jobs
             job_ncores = ncores if sn3d_started else None
         run_finished = bool(jobdict.get("run_finished", False))
         struct_time_run_start = jobdict.get("time_run_start")
