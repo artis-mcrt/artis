@@ -287,6 +287,7 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
       next_trans = -1;
     } else if (boundarydist > 0) {
       const auto doppler = calculate_doppler_nucmf_on_nurf(vpktpos, obsdir, t_future);
+      const double lorentz_factor = grid::get_lorentz_factor(nonemptymgi);
       calculate_chi_rpkt_cont<false>(nu_cmf, chi_vpkt_cont, nonemptymgi);
 
       // ratio of the number densities when the packet crosses this cell to those of the grid state the
@@ -380,8 +381,9 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
           // n ∝ t^-3, exactly as densityscalefactor does for the continuum opacity. Combined with the factor of
           // t_line in the Sobolev optical depth this gives the expected tau_sobolev ∝ t^-2.
           const double popscalefactor = pow3(t_gridstate / t_line);
-          const double tau_line =
-              std::max(0., ((B_lu * n_l) - (B_ul * n_u)) * popscalefactor * HCLIGHTOVERFOURPI * t_line);
+          const double proper_time_since_explosion = t_line / lorentz_factor;
+          const double tau_line = std::max(
+              0., ((B_lu * n_l) - (B_ul * n_u)) * popscalefactor * HCLIGHTOVERFOURPI * proper_time_since_explosion);
 
           // Check on the element to exclude (or -1 for no line opacity)
           const int Z = get_atomicnumber(element);

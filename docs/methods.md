@@ -64,12 +64,16 @@ $$
 $$
 
 $B_{lu}$ and $B_{ul}$ are the Einstein coefficients, $n_l$ and $n_u$ are the level populations, and $t$ is the time at
-which the packet reaches the line. A packet samples an optical depth $\tau_\mathrm{rnd} = -\ln \xi$ with $\xi$ a
-uniform random number in $(0, 1)$. The event occurs where the sum of the line optical depths and of the continuum
-optical depth $\chi_\mathrm{cont} \, d$ reaches $\tau_\mathrm{rnd}$. The distance $d$ is the path of the packet.
+which the packet reaches the line. An option replaces $t$ with the proper time $t / \gamma$ of the matter (see
+[the frame of the density and of the time](#the-frame-of-the-density-and-of-the-time)). A packet samples an optical
+depth $\tau_\mathrm{rnd} = -\ln \xi$ with $\xi$ a uniform random number in $(0, 1)$. The event occurs where the sum of
+the line optical depths and of the continuum optical depth $\chi_\mathrm{cont} \, d$ reaches $\tau_\mathrm{rnd}$. The
+distance $d$ is the path of the packet.
 
 - Options:
     - [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift) selects the full Doppler factor.
+    - [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) selects the comoving
+      densities and the proper time of the matter.
     - [PHIXS_CLASSIC_NO_INTERPOLATION](options.md#phixs_classic_no_interpolation) takes the photoionisation cross
       section from the table point at or below the frequency. Without it, the code interpolates between two table
       points.
@@ -78,6 +82,39 @@ optical depth $\chi_\mathrm{cont} \, d$ reaches $\tau_\mathrm{rnd}$. The distanc
       They also limit the frequency that a {term}`k-packet` samples from a Planck function, so they change the transport.
 - The alternatives are the [binned opacities](#the-binned-opacities-and-the-thermalisation-probability) and the
   [grey opacity of a thick cell](#the-grey-opacity-of-a-thick-cell).
+
+## The frame of the density and of the time
+
+Code: `grid.cc` (see [Code map](codemap.md)).
+
+The formulas of this page have the densities and the time $t$ of the rest frame. This is the method with
+[USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) false, which each preset of
+[Option presets](presets.md) has. With the value true, the code uses the comoving densities and the proper time of the
+matter. Each model cell has one Lorentz factor from the volume average of $v^2$ in the cell:
+
+$$
+\gamma = \frac{1}{\sqrt{1 - \langle v^2 \rangle / c^2}}
+$$
+
+These quantities then change:
+
+- Each mass density and each number density is a factor $\gamma$ lower. All opacities and rates use these densities.
+- The Sobolev optical depth of a line has the time $t / \gamma$.
+- The adiabatic cooling is $C_\mathrm{ad} = 3 p \gamma / t$.
+- The time terms of the NLTE solver and of the thermal balance have the interval $\Delta t / \gamma$. The estimators
+  of the radiation field keep $V \, \Delta t$, because this product has the same value in both frames.
+- The decays have the time $(t - t_\mathrm{model}) / \gamma$ since the snapshot time.
+- The collisional energy loss of the decay particles has the comoving density and the proper time.
+- The gamma-ray optical depth of the `WOLLAEGER` and the `GUTTMAN` schemes has the comoving density and the Doppler
+  factor.
+
+The masses do not change, so the energy of the pellets keeps the density $\rho(t_\mathrm{min})$ of the rest frame.
+
+The option needs [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift) true. Without it, the
+build stops.
+
+- Reference for the velocity gradient of the Sobolev optical depth: Jeffery (1995), ApJ, 440, 810-814,
+  doi:10.1086/175315.
 
 ## The macro atom and the k-packets
 
@@ -386,6 +423,15 @@ of that timestep. $\varepsilon_\mathrm{cmf}$ is the comoving energy of a packet,
 the cell. The sum holds the paths of all ranks. Each rank holds the energy of the whole model, so the code divides by
 $N_\mathrm{ranks}$. The estimator of $\nu J$ has the additional factor $\nu_\mathrm{cmf}$ in the sum.
 
+With [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length) true, $D \, ds$
+replaces $ds$ in the path-length estimators of the r-packets, with the Doppler factor
+$D = \nu_\mathrm{cmf} / \nu_\mathrm{rf}$. That product is the length of the path in the comoving frame. The product
+$V \, \Delta t$ has the same value in both frames.
+
+The option does not change the detailed line estimators. A packet that crosses a line adds
+$c \, t \, \varepsilon_\mathrm{cmf} / \nu_\mathrm{cmf}$, with the same time $t$ as in the Sobolev optical depth. The
+excitation rate then agrees with the number of absorptions of the packets.
+
 Outside an LTE update, a cell that used detailed transport in the previous timestep gets a dilute blackbody fit.
 The full spectrum gives the dilution factor W and the radiation temperature T_R. With the multibin model,
 the code also fits a dilute blackbody to each frequency bin. In the last bin, the code sets the temperature to the
@@ -412,6 +458,8 @@ the initial temperature of the cell (see [the thermal balance](#the-thermal-bala
       [RADFIELDBINS_NU_MAX](options.md#radfieldbins_nu_max), and
       [RADFIELDBINS_T_E_SUPERBIN_NU_MAX](options.md#radfieldbins_t_e_superbin_nu_max) set the bins.
     - [DETAILED_LINE_ESTIMATORS_ON](options.md#detailed_line_estimators_on) stores the estimators of selected lines.
+    - [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length) selects the
+      comoving path length for the estimators.
 - Reference: Shingles et al. (2020), MNRAS, 492, 2029-2043, section 2.2, doi:10.1093/mnras/stz3412.
 
 ## The photoionisation rates and the bound-free estimators
@@ -430,7 +478,7 @@ The photoionisation rate coefficient of a level comes from one of three sources:
 The detailed estimator of a continuum is:
 
 $$
-\gamma = \frac{1}{h \, V \, \Delta t \, N_\mathrm{ranks}}
+\gamma_\mathrm{phot} = \frac{1}{h \, V \, \Delta t \, N_\mathrm{ranks}}
 \sum_\mathrm{paths} \sigma_\mathrm{contr}(\nu_\mathrm{cmf}) \, \frac{\varepsilon_\mathrm{cmf}}{\nu_\mathrm{cmf}} \, ds
 $$
 
@@ -661,14 +709,18 @@ matter. The composition of a cell changes only by the decays.
 - With [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift) false, the Doppler factor of
   the frequency is the first-order factor $1 - \mathbf{n} \cdot \mathbf{v} / c$. The `classic`, the `nltenebular`,
   and the `nltephotospheric` presets have this value.
-- With the value true, which the `kilonova_lte` preset has, the Sobolev optical depth also uses the time $t$. The
-  velocity gradient of a relativistic homologous flow is $\gamma / t$ in the comoving frame, so the optical depth is
-  a factor $\gamma$ too large. The densities use the volume in the rest frame and the time $t$ ([issue
-  694](https://github.com/artis-mcrt/artis/issues/694)).
-- The {term}`estimators <estimator>` of the r-packets add $\varepsilon_\mathrm{cmf} \, ds$ for a path $ds$ in the
-  rest frame (see [the radiation field model](#the-radiation-field-model)). The estimator of the gamma-ray deposition
-  has one more Doppler factor. The two forms differ by a term of order v/c ([issue
-  692](https://github.com/artis-mcrt/artis/issues/692)).
+- With [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) false, which each
+  preset of [Option presets](presets.md) has, the densities use the volume in the rest frame, so they are a factor
+  $\gamma$ above the comoving densities. All opacities and rates use these densities. The decays, the adiabatic
+  cooling, and the Sobolev optical depth use the time $t$ in the rest frame, which is a factor $\gamma$ above the
+  proper time of the matter. The Sobolev optical depth of a line is then a factor $\gamma^2$ too large.
+- With [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length) false, which
+  each preset of [Option presets](presets.md) has, the path-length {term}`estimators <estimator>` of the r-packets add
+  $\varepsilon_\mathrm{cmf} \, ds$ for a path $ds$ in the rest frame (see
+  [the radiation field model](#the-radiation-field-model)). With the full Doppler factor, the mean intensity is then
+  $\gamma (J + \beta H)$ and not $J$. With the first-order Doppler factor, it is $J + \beta H$ to first order in
+  $\beta$. $H$ is the radial Eddington flux in the comoving frame, and $\beta = v/c$. The estimator of the gamma-ray
+  deposition always has the comoving path length.
 
 ### The gas state
 

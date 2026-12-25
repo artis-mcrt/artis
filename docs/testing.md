@@ -12,6 +12,12 @@ make unittests && ./unittests
 Continuous integration (CI) runs them for the classic and the {term}`NLTE` nebular {term}`presets <preset>`. The
 harness is hand-written, so there is no gtest and no catch.
 
+CI also runs them for the NLTE nebular preset with these three relativistic options true:
+
+- [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift)
+- [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time)
+- [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length)
+
 The last tests write a small model atom and a model with one cell into a temporary folder, and run the initialisation
 of `sn3d`. The cell has a Planck radiation field with T_R = T_e and a dilution factor W = 1. In this thermodynamic
 equilibrium, the tests compare these results with the known solution:
@@ -100,9 +106,12 @@ tests then pass in seconds. The merge queue and `main` always run the simulation
 CI builds with `REPRODUCIBLE=ON ZSTD=ON FASTMATH=OFF MAX_NODE_SIZE=2` and compares md5 checksums of the
 output files with the reference checksums in the `tests/*_inputfiles` folders. It also compiles every
 `artisoptions_*.h` preset with gcc and clang, and the classic and the NLTE nebular presets additionally with Apple
-Clang, nvc++, and hipcc, including the GPU code paths. CI installs artistools. It reads the estimator files and
-`deposition.out` of each test, and the NLTE and radiation field files of the tests that write them. It also plots the
-light curves, and the spectra of most tests. A change of the format of these files fails CI there.
+Clang, nvc++, and hipcc, including the GPU code paths. The GPU builds of the NLTE nebular preset have the three
+relativistic options of [the unit tests](#the-unit-tests) true.
+
+CI installs artistools. It reads the estimator files and `deposition.out` of each test, and the NLTE and radiation
+field files of the tests that write them. It also plots the light curves, and the spectra of most tests. A change of
+the format of these files fails CI there.
 
 CI installs the artistools requirement of `tests/artistools_requirement.txt`. A pull request can set it to a branch of
 artistools, but the merge queue accepts only a release.
