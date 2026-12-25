@@ -316,6 +316,19 @@ auto read_text_packets(const std::string& filename) -> std::vector<Packet> {
     if (remainder.find_first_not_of(token_whitespace) != std::string_view::npos) {
       fatal_crash("read_text_packets: the packet row has more columns than the header: '{}'", line);
     }
+    // A packet before its first absorption has zero in both absorption columns.
+    const bool has_absorption = pkt.absorptionfreq != 0. || pkt.absorptiontype != 0;
+    if (pkt.emissiontype >= globals::nlines || pkt.trueemissiontype >= globals::nlines ||
+        (has_absorption && pkt.absorptiontype >= globals::nlines)) {
+      fatal_crash(
+          "{} has a line index outside the list of {} lines for packet {}. The indices for emission, true "
+          "emission and absorption are {}, {} and {}.",
+          filename, globals::nlines, pkt.number, pkt.emissiontype, pkt.trueemissiontype, pkt.absorptiontype);
+    }
+    if (pkt.type == TYPE_ESCAPE && pkt.escape_type == TYPE_RPKT && pkt.e_rf < 0.) {
+      fatal_crash("{} gives the escaped r-packet {} a negative energy of {:g} erg in the rest frame", filename,
+                  pkt.number, pkt.e_rf);
+    }
   }
 
   packets.shrink_to_fit();
