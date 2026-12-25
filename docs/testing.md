@@ -109,10 +109,6 @@ artistools, but the merge queue accepts only a release.
 
 Once each week, a separate workflow builds the site with the `linkcheck` builder of Sphinx and tests every link.
 
-A change that must not alter the numerical results has to give identical checksums. For such a change, a mismatch is an
-error in the change. A change that alters the results for a good reason needs new reference checksums, which the
-"Update checksums" workflow writes.
-
 ## New reference checksums
 
 Start the "Update checksums" workflow (`.github/workflows/updatechecksums.yml`) after a change that alters the results
@@ -165,12 +161,8 @@ The setup script does these steps:
    `artisoptions_base.h` to the preset, so the log can compare the options with the committed preset.
 6. It changes some options with `setoption`.
 
-`tests/setupfuncs.sh` holds these functions of the setup scripts:
-
-- `getatomicdata` gets an atomic data archive;
-- `copypreset` copies a preset and makes the symlink `artisoptions_base.h`;
-- `setoption` changes the value of an option in `artisoptions.h`;
-- `setnlevelsmax` sets the maximum number of levels of each ion in `compositiondata.txt`.
+`tests/setupfuncs.sh` holds these functions, and also `setnlevelsmax`, which sets the maximum number of levels of each
+ion in `compositiondata.txt`.
 
 The setup script of a variant first copies the input folder of the other test. Then it copies its own input folder
 with `rsync --ignore-times`. The input folder must hold at least one file. Git keeps no empty folder.

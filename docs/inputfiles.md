@@ -84,7 +84,6 @@ It saves a copy in `input-newrun.txt`. At each restart point, it updates only `i
 If the search for `input.txt` and `input.txt.zst` finds neither file, both programs look for a plain
 `input-newrun.txt` in the model folder. If they find it, they restore it to `input.txt`. The search covers the same
 folders as for the other input files, so they also find `data/input.txt.zst`.
-A plain `input.txt` takes priority over `input.txt.zst`.
 The [input check](running.md#check-the-input-before-a-job) reads the same parameters without restoring the file.
 
 ## model.txt
@@ -295,8 +294,6 @@ The cells:
   for a cell that is not empty, and it must have one cell line or more.
 - `sn3d` calculates the number of cells as the product of the numbers of cells on the axes. `sn3d` stops if a cell id
   is equal to or larger than this number, or if the file has more cell lines than this number.
-- A model of format version 2 has no `Ye.txt`, and `sn3d` stops if that file is present. The column `Ye` gives the
-  electron fraction.
 - The columns `rho`, `X_Fegroup`, `X_<nuclide>`, `Ye`, and `q` have the meaning of the table above. Each model of
   format version 2 holds `rho`, and no model holds `logrho`.
 - Each column after `rho` is optional and has no fixed place. A nuclide with no column has the mass fraction 0, also
@@ -332,8 +329,7 @@ both cells, and the output files give the model cells of the file. With
 [GRID_TYPE_OVERRIDE](options.md#grid_type_override), each Cartesian cell with z < 0 takes the model cell of its mirror
 position.
 
-A version of `sn3d` without this key gives a warning for the unknown key and stops at the edge rules above, because
-it needs a z axis from -`vmax` and a polar axis to pi. Format version 1 has no mirror symmetry.
+Format version 1 has no mirror symmetry.
 
 ### The element mass fractions
 

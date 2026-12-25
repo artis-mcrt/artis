@@ -74,9 +74,7 @@ artistools check --frompackets <model folder>
 ```
 
 The row `packet noise` gives the largest relative noise of a timestep and the noise at the peak.
-Check the time of the largest value against the row `arrival times`.
-A timestep outside that range can have very few packets. For each timestep,
-that noise is the square root of the sum of the squared packet energies, divided by the sum of the packet energies.
+For each timestep, that noise is the square root of the sum of the squared packet energies, divided by the sum of the packet energies.
 The check reads the packet files, so it is slow. With packets of equal energy, 100 times more packets give 10 times
 less noise (see [Plan a simulation](planning.md#the-packets)).
 

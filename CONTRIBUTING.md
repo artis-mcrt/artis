@@ -60,9 +60,3 @@ reproducible results, and the portability to GPUs.
   that access, do not change the stored checksums. The text of the pull request then names the tests that change.
   [Testing](https://artis-mcrt.readthedocs.io/en/latest/testing.html#new-reference-checksums)
   gives the checks before and after the workflow.
-- If your pull request changes `docs/` or `artisoptions_doc.md`, start its text with this line and put the number of
-  the pull request in both places. Read the Docs builds this preview for each pull request.
-
-  ```text
-  Preview the documentation: https://artis-mcrt--<number>.org.readthedocs.build/en/<number>/
-  ```

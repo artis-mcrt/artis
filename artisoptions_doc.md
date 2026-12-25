@@ -434,10 +434,9 @@ constexpr NonThermalScheme NT_SCHEME;
 // timestep. The value 0.5 means 50 percent, and nne per ion is nne divided by the total ion density.
 //
 // From timestep num_lte_timesteps + 1, the code solves the Spencer-Fano equation at the first NLTE iteration of each
-// timestep. Before that timestep, the code uses the work function approximation.
-// A later iteration of the same timestep keeps that solution, unless nne per ion changed by this fraction or more. A
-// value of 0 gives a new solution at each iteration. With COLLISIONAL_HEATING_FROM_LEVELPOPS, an iteration also makes
-// a new solution after an element falls back to LTE or leaves the LTE fallback.
+// timestep. A later iteration of the same timestep keeps that solution, unless nne per ion changed by this fraction or
+// more. A value of 0 gives a new solution at each iteration. With COLLISIONAL_HEATING_FROM_LEVELPOPS, an iteration
+// also makes a new solution after an element falls back to LTE or leaves the LTE fallback.
 // This value has an effect only with NT_SPENCERFANO.
 constexpr double SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF;
 
