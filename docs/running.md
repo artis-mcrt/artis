@@ -9,11 +9,15 @@ tail -F output_0-0.txt
 
 `tail -F` waits until `sn3d` makes the log file. Press Ctrl+C to stop following it.
 
+Run `artis/sn3d -h` to list all command-line options. `artis/sn3d --version` gives the git version, the preset, and
+the compiler of the build. An unknown option or argument stops `sn3d` before it reads a file.
+
+
 ## The logs
 
-`sn3d` writes one line with the name of the {term}`job folder` to the standard output, and then nothing more unless a crash
-occurs. Each MPI rank n writes a log file `output_n-t.txt` into the job folder, where t is the thread of that rank (see
-[Output files](outputfiles.md)). A run without threads writes only the files of thread 0. `sn3d` keeps a symlink
+`sn3d` writes one line with the name of the {term}`job folder` to the standard output, and then nothing more unless a
+crash occurs. Each MPI rank n writes a log file `output_n-t.txt` into the job folder, where t is the thread of that rank
+(see [Output files](outputfiles.md)). A run without threads writes only the files of thread 0. `sn3d` keeps a symlink
 `output_0-0.txt` in the model folder that points to the log of rank 0 and thread 0.
 
 The log of rank 0 starts with these lines:
@@ -87,18 +91,19 @@ spectrum that you plan, give its time in days with the option `-t`. You can give
 mpirun -np 4 artis/sn3d -c -t 220 -t 240
 ```
 
-`sn3d` then writes one line for each time. The line gives the timestep whose spectrum holds that time, and it says
-if the start and the end of that timestep are in the range. For the model of the example page, a run from 170 to 250
-days gives these lines:
+`sn3d` reports whether the entire timestep of each spectrum lies within the range of arrival times.
+The [nebular example](example.md#4-select-the-options) uses the spherical grid of the input model.
+For a run from 170 to 250 days, the check gives these lines.
 
 ```text
-input check: the arrival times from 182.19 to 232.07 days have the light of all the ejecta, for a run that stops before timestep 50 at 250.00 days.
+input check: the arrival times from 177.04 to 239.65 days have the light of all the ejecta, for a run that stops before timestep 50 at 250.00 days.
 input check: the spectrum at 220 days is the spectrum of timestep 33, from 219.28 to 220.97 days. It has the light of all the ejecta.
-input check: the spectrum at 240 days is the spectrum of timestep 44, from 238.69 to 240.54 days. It does not have the light of all the ejecta. For this spectrum, the run must stop at 259.13 days or later.
+input check: the spectrum at 240 days is the spectrum of timestep 44, from 238.69 to 240.54 days. It does not have the light of all the ejecta. For this spectrum, the run must stop at 250.93 days or later.
 ```
 
-The start time or the stop time that such a line gives is approximate, because a new `tmin_days` or `tmax_days` moves
-the edges of the timesteps. Do the check again with the new values.
+Read the line for each spectrum. The check can finish with `input check: complete` even if a spectrum lacks light
+from part of the ejecta. The suggested start and stop times are approximate. A change to `tmin_days` or `tmax_days`
+moves the edges of the timesteps. Repeat the check after each change.
 
 The check works in the folder `inputcheck` of the model folder, and it changes no other file of the model folder. The
 folder holds the log of each rank, e.g. `inputcheck/output_0-0.txt`, with the `mem_usage` lines for the memory of the
@@ -119,7 +124,25 @@ A check differs from a run in these points:
 
 To split a simulation across jobs, give `sn3d -w` the available wall time in hours.
 The [cluster scripts](clusters.md#what-the-job-scripts-do) get this value from Slurm.
-From the second timestep of a job, `sn3d` saves the grid and the packets before it tests the remaining wall time.
+`sn3d` always starts the first timestep of a job. From the second timestep, it saves the grid and the packets
+before it tests the remaining wall time.
+
+### When sn3d writes the restart files
+
+`sn3d` writes the {term}`restart files <restart file>` and updates `input.txt` after the grid update of each timestep,
+except the first timestep of a job. It removes the restart files of the timestep before only after each rank writes
+its new files. `input.txt` thus always names the timestep of the newest complete set of restart files, also after a
+crash. A job of one timestep writes no restart files.
+
+### The remaining wall time
+
+`sn3d` measures the time from the start of the previous packet propagation until it saves the current restart files.
+This interval includes the grid update. To continue, `sn3d` needs at least 1.5 times this interval plus 120 seconds.
+For the last requested timestep, it increases the allowance from 120 to 900 seconds for the additional output files.
+The log lines with `TIMED_RESTARTS` show the decision.
+
+### The next step after a job
+
 Read the log of rank 0 to decide what to do next.
 
 | Text in the log | Next step |
@@ -132,9 +155,6 @@ For example, a new job with the range `000 009` propagates timesteps 0 to 8.
 Its last restart files hold the state before packet propagation at timestep 8.
 To continue a 20-timestep model, change `008 009` to `008 020` in the current `input.txt`.
 Keep the continuation flag at 1. The next job propagates timestep 8 again.
-
-Run `artis/sn3d -h` to list all command-line options. `artis/sn3d --version` gives the git version, the preset, and
-the compiler of the build. An unknown option or argument stops `sn3d` before it reads a file.
 
 ## Check a run
 
@@ -157,8 +177,9 @@ The log of a complete job ends with the line `sn3d finished (job: ...)`. A job w
 
 ## The ranks and the threads
 
-Each MPI rank holds an equal share of `NUM_PACKETS` in memory, and it updates its own range of the cells (see
+Each MPI rank holds its share of `NUM_PACKETS` in memory and updates its own range of cells (see
 [Plan a simulation](planning.md#the-ranks)).
 
-A build with `OPENMP=ON` or with `STDPAR=ON` can add threads inside each rank, and `STDPAR=ON GPU=ON` runs the loops
-on a GPU. [Make options](makeoptions.md) says which compiler gives threads with each option. A multithreaded run gives no reproducible results.
+A build with `OPENMP=ON` or with `STDPAR=ON` can add threads inside each rank, and `STDPAR=ON GPU=ON` runs the loops on
+a GPU. [Make options](makeoptions.md) says which compiler gives threads with each option. A multithreaded run gives no
+reproducible results.

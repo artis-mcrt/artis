@@ -58,15 +58,16 @@ constexpr bool FORCE_SPHERICAL_ESCAPE_SURFACE;
 // including the stable component, instead of the mass in compositiondata.txt.
 constexpr bool USE_CALCULATED_MEANATOMICWEIGHT;
 
-// Multiply these rates by the clumping factor of the cell:
+// Include the clumping of the gas in a cell in the rates of the collisions, the recombination, the charge transfer, and
+// the free-free processes. The code multiplies these rates by the clumping factor of the cell:
 // - collisional excitation, de-excitation, ionisation, and recombination;
-// - radiative and stimulated recombination, and collisional capture;
+// - radiative and stimulated recombination, and dielectronic capture;
 // - free-free heating and cooling, and bound-free cooling;
 // - the charge transfer reactions;
 // - the photoionisation equilibrium of the elements without NLTE levels. The Saha balance is unaffected.
 // With USE_LUT_PHOTOION, the stimulated recombination correction inside the tabulated photoionisation
 // coefficients cannot include the clumping factor of the cell. The stimulated recombination then gets the factor
-// through the direct bound-free integrals and through the departure ratios of the packet opacity.
+// only through the departure ratios of the packet opacity.
 constexpr bool USE_MICROCLUMPING;
 
 // The clumping factor of a cell from the time and the radial velocity. The code passes
@@ -87,6 +88,42 @@ constexpr bool PHIXS_CLASSIC_NO_INTERPOLATION;
 // The number of temperature points of the rate coefficient tables, spaced in log T between MINTEMP and MAXTEMP.
 constexpr int RATECOEFF_TABLESIZE;
 
+// Select the quadrature of the rate coefficient integrals over the frequency range of a photoionisation
+// cross-section table. The option applies to the integrals of these coefficients:
+// - the spontaneous recombination coefficient;
+// - the bound-free cooling coefficient;
+// - the photoionisation coefficient;
+// - the bound-free heating coefficient.
+// The values of the option select these quadratures:
+// - false: adaptive 61-point Gauss-Kronrod quadrature over the frequency range of the integral. The quadrature
+//   compares its error estimate with a tolerance on the scale of the frequency interval in Hz, so it never divides
+//   the interval. A table has NPHIXSPOINTS table points, usually more than 61, so the quadrature does not resolve
+//   the structure of the cross section. For the Fe I ground state of a test data set with 500 table points in each
+//   table, the spontaneous recombination coefficient is 9% too low at 10000 K.
+// - true: the composite Simpson rule with a sample at each table point and at the middle of each table interval.
+//   The integral over a table interval from nu_a to nu_b is (nu_b - nu_a) / 6 * (f(nu_a) + 4 f(nu_mid) + f(nu_b)).
+//   Here f is the integrand, and nu_mid is the middle of the interval. The rule needs about 16 times more
+//   evaluations of the integrand for 500 table points.
+//
+// The frequency range of each integral starts at the threshold frequency nu_edge and ends at the last table point.
+// For a phixsdata.txt file without phixsdata_v2.txt, it ends at 10 times nu_edge.
+//
+// The Simpson rule is accurate only when the Boltzmann factor of the integrand changes little in one table
+// interval. Let x = h delta_nu / (k T), where delta_nu is the width of a table interval. For the Fe IV ground
+// state of the same data set, x is 1.1 at 6000 K and 3.2 at 2000 K. At 6000 K, the spontaneous recombination
+// coefficient of each continuum is within 0.05% of the sum of one Gauss-Kronrod quadrature for each table
+// interval. At 2000 K, the spontaneous recombination coefficient of Fe IV is 2.7% too high, and its bound-free
+// cooling coefficient is 6.9% too low. The Gauss-Kronrod quadrature of false has errors of 0.15% and 0.8% there.
+//
+// With PHIXS_CLASSIC_NO_INTERPOLATION, the cross section is a step function with a step at each table point. The
+// error of the Simpson rule is then up to 33% for the same data set. The rounding of each sample position selects
+// the value at a step, so the result can also change by some percent between compilers and CPUs.
+//
+// A GPU build uses the Simpson rule for both values. For false, it has 2 * NPHIXSPOINTS + 1 equally spaced samples,
+// and most of them do not lie on a table point. Neither quadrature has a break point at an edge of a radiation
+// field bin, so the integrals with the binned radiation field keep an error from the steps of the field.
+constexpr bool RATECOEFF_INTEGRALS_USE_SIMPSON_RULE;
+
 // The limits [K] of T_e, T_J, the initial temperature, and the T_R of the whole spectrum. The code clamps them
 // into this range. The rate coefficient tables cover this range, and the accelerator rejects a step outside it.
 // The bins of the radiation field have their own T_R limits in radfield.cc.
@@ -97,8 +134,9 @@ constexpr double MAXTEMP;
 // recombrates.txt, if that file exists.
 constexpr double RECOMBCALIBRATION_T_ELEC;
 
-// The lower bound of the level populations, the ion populations, and the electron density nne [cm^-3]. A level
-// population from the NLTE solver has no lower bound, and an absent element has zero population.
+// The lower bound of the level populations and the ion populations [cm^-3]. A level population from the NLTE solver
+// has no lower bound, and an absent element has zero population. The lower bound of the electron density nne is the
+// larger value of MINPOP and the smallest normal 32-bit float, which is approximately 1.18e-38 (MINNNE in ltepop.h).
 constexpr double MINPOP;
 
 // --- Ionisation and excitation ---
@@ -146,7 +184,7 @@ constexpr int NLTE_TE_NNE_MAXITER;
 // the state is then different. A new non-thermal solution also clears the history. The loop rejects five kinds
 // of step:
 // - a step outside [MINTEMP, MAXTEMP];
-// - a step with an electron density below MINPOP;
+// - a step with an electron density below its lower bound (see MINPOP);
 // - a step with an electron density above the total electron density of the cell;
 // - a step with an ion population below MINPOP or above the population of its element;
 // - a step away from the map output that is larger than twice the residual.
@@ -209,7 +247,7 @@ constexpr bool NLTE_USE_GTH_SOLVER;
 // gives c_heatcapacity and the k-packet energy factor of each cell.
 constexpr std::optional<int> NLTE_TIME_DEPENDENT_FIRST_TIMESTEP;
 
-// Reject an NLTE solution with one of these faults:
+// Reject an NLTE solution that is not physical. Each of these faults rejects the solution:
 // - a population that is not finite;
 // - a ground population below MINPOP;
 // - a population below -MINPOP;
@@ -234,8 +272,15 @@ constexpr float STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING;
 constexpr std::optional<double> NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION;
 
 // Include the charge transfer reactions in the NLTE population solver. The published fits come from
-// data/chargetransfer.txt, which holds reactions with hydrogen and helium (Kingdon & Ferland 1996, ApJS, 106, 205-211,
-// doi:10.1086/192335). The code estimates the other electron
+// data/chargetransfer.txt, which names the source of each reaction:
+// - the reactions with hydrogen from the Cloudy data files: Kingdon & Ferland (1996), ApJS, 106, 205-211,
+//   doi:10.1086/192335, with the later updates of Cloudy;
+// - the reactions of Ge, Se, Br, Kr, Rb, and Xe with hydrogen: Sterling & Stancil (2011), A&A, 535, A117,
+//   doi:10.1051/0004-6361/201117584;
+// - the recombination with neutral helium: Arnaud & Rothenflug (1985), A&AS, 60, 425-457, bibcode
+//   1985A&AS...60..425A.
+//
+// The code estimates the other electron
 // captures from a neutral donor at startup (see chargetransfer.cc). A singly charged ion gets a flat rate of
 // 1e-12 cm3/s, the median of the tabulated rates, for an energy release up to 4 eV. Above 4 eV it gets the
 // radiative floor of 1e-14 cm3/s. An ion with a charge of two or more gets a multichannel Landau-Zener
@@ -393,12 +438,14 @@ constexpr NonThermalScheme NT_SCHEME;
 // points) is in nonthermal.h, and SF_EMIN and SF_EMAX (the grid limits in eV) are at the top of nonthermal.cc.
 // They apply to every preset.
 
+// The fractional change of nne per ion that gives a new Spencer-Fano solution in a later NLTE iteration of the same
+// timestep. The value 0.5 means 50 percent, and nne per ion is nne divided by the total ion density.
+//
 // From timestep num_lte_timesteps + 1, the code solves the Spencer-Fano equation at the first NLTE iteration of each
 // timestep. Before that timestep, the code uses the work function approximation.
-// A later iteration of the same timestep keeps that solution, unless nne per ion (nne divided by the total ion
-// density) changed by this fraction or more, e.g. 0.5 for 50 percent. A value of 0 gives a new solution at each
-// iteration. With COLLISIONAL_HEATING_FROM_LEVELPOPS, an iteration also makes a new solution after an element falls
-// back to LTE or leaves the LTE fallback.
+// A later iteration of the same timestep keeps that solution, unless nne per ion changed by this fraction or more. A
+// value of 0 gives a new solution at each iteration. With COLLISIONAL_HEATING_FROM_LEVELPOPS, an iteration also makes
+// a new solution after an element falls back to LTE or leaves the LTE fallback.
 // This value has an effect only with NT_SPENCERFANO.
 constexpr double SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF;
 
@@ -429,15 +476,17 @@ constexpr bool SF_AUGER_CONTRIBUTION_ON;
 
 // The thermalisation of the non-thermal particles (positrons, electrons, and alpha particles):
 // - INSTANTFULLDEPOSITION deposits the particle energy at once;
-// - TIMEDEPENDENT transports the particles with the Monte Carlo method;
+// - TIMEDEPENDENT keeps the particles in the gas of their cell, and they lose their energy over time at the
+//   collisional loss rate for the density of the cell;
 // - TIMEDEPENDENT_WITH_ADIABATIC_LOSS adds the adiabatic loss rate E (E + 2 m c^2) / ((E + m c^2) t) of the
 //   kinetic energy E to the collisional loss rate. This rate is 2E/t for a non-relativistic particle. Only the
 //   collisional share of the lost energy heats the gas;
 // - TIMEDEPENDENT_WITH_ADIABATIC_LOSS_ULTRARELATIVISTICLIMIT is the same as TIMEDEPENDENT_WITH_ADIABATIC_LOSS, but it
 //   uses the ultra-relativistic limit E/t of the adiabatic loss rate. This rate is a factor of 2 too low for a
 //   non-relativistic particle, for example an alpha particle from a radioactive decay;
-// - TIMEDEPENDENTWITHGAMMAPRODUCTS also transports the electrons and positrons from Compton scattering,
-//   photoelectric absorption, and pair production, instead of an instant deposition;
+// - TIMEDEPENDENTWITHGAMMAPRODUCTS is the same as TIMEDEPENDENT, and it also gives this gradual energy loss to the
+//   electrons and positrons from Compton scattering, photoelectric absorption, and pair production, instead of an
+//   instant deposition;
 // - BARNES and WOLLAEGER use analytic thermalisation efficiencies (Barnes, Kasen, Wu & Martínez-Pinedo 2016,
 //   ApJ, 829, 110, doi:10.3847/0004-637X/829/2/110; Wollaeger, Korobkin, Fontes, Rosswog, Even & Fryer 2018,
 //   MNRAS, 478, 3298-3334, doi:10.1093/mnras/sty1018).
@@ -454,7 +503,8 @@ constexpr ParticleThermalisationScheme PARTICLE_THERMALISATION_SCHEME;
 // The deposited fraction is 1 - exp(-tau). BARNES takes tau = (t_ineff / t)^2, with t_ineff from the ejecta mass and
 // the mean ejecta velocity. WOLLAEGER takes the radial optical depth to the edge of the grid of a grey opacity of
 // 0.1 cm^2/g. GUTTMAN takes the mean over 100 random directions of 1 - exp(-tau) with a grey opacity of
-// 0.03 cm^2/g. These opacities are constants in gammapkt.cc, and no option changes them.
+// 0.03 cm^2/g. The directions are isotropic in the rest frame, or in the comoving frame with
+// USE_COMOVING_DENSITY_AND_PROPER_TIME. These opacities are constants in gammapkt.cc, and no option changes them.
 constexpr GammaThermalisationScheme GAMMA_THERMALISATION_SCHEME;
 
 // Use the XCOM table for the gamma-ray photoelectric absorption instead of the Si and Fe power laws of
@@ -494,6 +544,49 @@ constexpr bool POL_ON;
 // and the walk over the binned opacities then use a linear interpolation of the frequency along the path. The
 // aberration of a direction and the solid-angle factor of a virtual packet are exact for both values.
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT;
+
+// Select the frame of the density and of the time in the calculation of the gas state, the opacities, and the decays:
+// - false: the densities are the mass and the particle numbers per volume in the rest frame, and the time is the time t
+//   since the explosion in the rest frame.
+// - true: the densities are the comoving densities, which are a factor gamma lower, and the time of the matter is the
+//   proper time t / gamma. gamma is 1 / sqrt(1 - <v^2> / c^2), and <v^2> is the volume average of v^2 in the model
+//   cell.
+// With true, these quantities change:
+// - each number density and each mass density, and thus each opacity and each rate that depends on them;
+// - the Sobolev optical depth of a line, tau = (B_lu n_l - B_ul n_u) (h c / 4 pi) t / gamma, because the comoving
+//   velocity gradient of a relativistic homologous flow is gamma / t in each direction (Jeffery 1995, ApJ, 440,
+//   810-814, doi:10.1086/175315). The detailed line estimators of DETAILED_LINE_ESTIMATORS_ON use the same time;
+// - the adiabatic cooling rate 3 p gamma / t, and the time interval of NLTE_TIME_DEPENDENT_FIRST_TIMESTEP;
+// - the decays and their energy release, which are slower by a factor gamma in the rest frame;
+// - the collisional energy loss of the non-thermal particles of PARTICLE_THERMALISATION_SCHEME;
+// - the gamma-ray optical depth of the WOLLAEGER and the GUTTMAN schemes, which also gets the Doppler factor. The
+//   density and the Doppler factor are then those at the midpoint of the path in each cell. The random directions of
+//   GUTTMAN are then isotropic in the comoving frame;
+// - the grey optical depth that selects the thick cells, and the column grey_depth of the estimator files. Both are a
+//   factor gamma lower, because the estimate multiplies the comoving density by the distance in the rest frame.
+// The densities of model.txt stay densities in the rest frame at the snapshot time, so the masses do not change. The
+// decays start at the snapshot time. The number densities in the estimator files and in the nlte files are comoving
+// densities, so their product with the volume in the rest frame is a factor gamma too low. The analytic powers in
+// deposition.out are the comoving energy per time in the rest frame. The BARNES schemes use the time in the rest frame
+// for both values.
+// True needs USE_RELATIVISTIC_DOPPLER_SHIFT.
+constexpr bool USE_COMOVING_DENSITY_AND_PROPER_TIME;
+
+// Use the comoving path length in the path-length estimators of the r-packets. A path ds in the rest frame has the
+// length D ds in the comoving frame, with the Doppler factor D = nu_cmf / nu_rf. The mean intensity is then
+// J = sum(e_cmf D ds) / (4 pi V dt), because V dt has the same value in both frames. The r-packets see the comoving
+// opacity times D, so the estimated heating then agrees with the energy that the packets lose. The option applies to
+// the estimators of:
+// - J, nu J, and the bins of the radiation field;
+// - the free-free heating and the bound-free heating;
+// - the photoionisation rates.
+// The option does not change the estimators of DETAILED_LINE_ESTIMATORS_ON. They use the time of the Sobolev optical
+// depth, so the excitation rates agree with the absorptions of the packets. J of these lines is exact only with
+// USE_COMOVING_DENSITY_AND_PROPER_TIME true.
+// With the value false, the sum has the path ds of the rest frame. J is then too large by a term of order v/c where the
+// radiation flows outwards in the comoving frame. Equation 152 of Noebauer & Sim (2019), Living Reviews in
+// Computational Astrophysics, 5, 1, doi:10.1007/s41115-019-0004-9 has the comoving energy and path length.
+constexpr bool RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH;
 
 // Select how sn3d samples the frequency of a free-bound photon. The distribution is the energy-weighted
 // emissivity sigma_bf(nu) nu^3 exp(-h (nu - nu_edge) / (k T_e)) on the range of the photoionisation cross-section
@@ -545,9 +638,10 @@ constexpr bool SAMPLE_RPKT_EMISSION;
 // option.
 constexpr bool VPKT_ON;
 
-// Write a line to the file vpackets/vpackets_<rank>.out for each emission of a real packet in a thin cell whose
-// virtual packets escape in at least one observer direction of vpkt.txt. The line holds the arrival time, the
-// frequency, and the energy of the contribution to each direction. This needs VPKT_ON.
+// Write a line to the file vpackets/vpackets_<rank>.out for each emission or scattering of a real packet in a thin
+// cell whose virtual packets escape in at least one observer direction of vpkt.txt. The line starts with the emission
+// type, the true emission type, the absorption type, and the absorption frequency of the real packet. Then it holds
+// the arrival time, the frequency, and the energy of the contribution to each direction. This needs VPKT_ON.
 constexpr bool VPKT_WRITE_CONTRIBS;
 
 // --- Binned opacities ---
@@ -586,7 +680,8 @@ constexpr double LINE_BINNED_CAPPED_TAU_MAX;
 
 // --- Output files ---
 
-// Write the text of all MPI ranks into one combined file of the job folder for each of these types:
+// Write one combined file of all MPI ranks for each file type, instead of one file for each rank. The job folder then
+// holds these files:
 // - estimators_allranks.out;
 // - nlte_allranks.out;
 // - radfield_allranks.out;

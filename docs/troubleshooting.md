@@ -6,7 +6,8 @@ This page gives the messages that stop a build or a run, and what each one needs
 
 ### make cannot find artisoptions.h
 
-The build needs an `artisoptions.h` in the repository root, and git does not track that file. Symlink a {term}`preset` to it:
+The build needs an `artisoptions.h` in the repository root, and git does not track that file. Symlink a {term}`preset`
+to it:
 
 ```sh
 ln -s artisoptions_classic.h artisoptions.h
@@ -27,7 +28,8 @@ environment variable, e.g. `export OMPI_CXX=g++-16`.
 
 ### gcc is older than the minimum version
 
-The build needs gcc 14 or a later version. Load a newer gcc. With Open MPI you can also export `OMPI_CXX` with the name of the newer g++.
+The build needs gcc 14 or a later version. Load a newer gcc. With Open MPI you can also export `OMPI_CXX` with the name
+of the newer g++.
 
 ### The binary does not hold your change
 
@@ -39,8 +41,8 @@ repository root (see [Make options](makeoptions.md#the-build-folders)).
 
 ### The photoionisation data needs phixsdata.txt or phixsdata_v2.txt
 
-The {term}`model folder` holds no photoionisation file. [Atomic and model data](data.md) gives the datasets, and each dataset holds such a
-file. A run also needs `adata.txt`, `transitiondata.txt`, and `compositiondata.txt`.
+The {term}`model folder` holds no photoionisation file. [Atomic and model data](data.md) gives the datasets, and each
+dataset holds such a file. A run also needs `adata.txt`, `transitiondata.txt`, and `compositiondata.txt`.
 
 ### Not enough slots available
 
@@ -49,11 +51,10 @@ Open MPI stops when the rank count is higher than the core count of the machine.
 
 ### The log has the line RESTART_NEEDED
 
-This is the clean end of a job, and not an error. `sn3d` writes that text when the job stops because too little wall time remains
-for another {term}`timestep`. The {term}`restart files <restart file>` and `input.txt` are then already current,
-because `sn3d` writes them after the grid update of each timestep, except in the first timestep of a job. The next job continues the
-simulation. The job scripts of `scripts/` search the log for the text and submit the next job. See
-[Running sn3d](running.md).
+This is the clean end of a job, and not an error. `sn3d` writes that text when the job stops because too little wall
+time remains for another {term}`timestep`. The {term}`restart files <restart file>` and `input.txt` are then already
+current (see [When sn3d writes the restart files](running.md#when-sn3d-writes-the-restart-files)). The next job
+continues the simulation. The job scripts of `scripts/` search the log for the text and submit the next job.
 
 ### A resumed run stops at a restart file
 
@@ -80,11 +81,10 @@ submit no next job (see [Runs on a cluster](clusters.md#what-the-job-scripts-do)
 - `sacct -j <job ID> --format=JobID%20,State%20,MaxRSS`. It gives the end state of each step of the job. It also
   gives the largest memory of one task of the step. The state `OUT_OF_MEMORY` is a kill at the memory limit.
 
-`sn3d` writes the {term}`restart files <restart file>` and updates `input.txt` after the grid update of each
-{term}`timestep`, except the first timestep of a job. It removes the restart files of the timestep before only after
-each rank writes its new files. After a crash, `input.txt` thus names the timestep of the newest complete set of
-restart files. After a crash in the first timestep of a job, `input.txt` and the restart files are the same as at the
-start of that job.
+After a crash, `input.txt` names the {term}`timestep` of the newest complete set of
+{term}`restart files <restart file>` (see
+[When sn3d writes the restart files](running.md#when-sn3d-writes-the-restart-files)). After a crash in the first
+timestep of a job, `input.txt` and the restart files are the same as at the start of that job.
 
 Correct the cause. Then submit the job again, e.g. with `artis/scripts/submit.sh`. The next job continues from
 the timestep that `input.txt` names. If that timestep is the start timestep of the crashed job, the next job uses the
@@ -132,18 +132,20 @@ Read the selected mode and timestep in its log.
 grep -E 'input: (resuming simulation|starting a new simulation)|sn3d stops before timestep' inputcheck/output_0-0.txt
 ```
 
-For a restart, the log must show `resuming simulation from saved point` and the timestep of the restart files.
-If it shows a new simulation, correct `input.txt` before you run `sn3d`.
-A new simulation [removes the previous output and restart files](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).
+For a restart, the log must show `resuming simulation from saved point` and the timestep of the restart files. If it
+shows a new simulation, correct `input.txt` before you run `sn3d`. A new simulation
+[removes the previous output and restart files](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).
 
 ## The results
 
 ### artistools draws fewer times than the run holds
 
-The light of the far side of the ejecta reaches the observer later than the light of the near side. artistools
-therefore accepts only the observer times that have light from the whole model. The fastest ejecta set that range, so
-it is shorter than the time range of the run. The row `arrival times` of `artistools check` gives it, and
-`--plotinvalidpart` draws the other times.
+Read the row `arrival times` of `artistools check`. The [range of arrival times](planning.md#the-time-range)
+depends on the propagation grid and the time of the last complete timestep.
+
+`plotlightcurves` selects points by the midpoint of each timestep. For a spectrum, `plotspectra` checks both
+edges of the timestep. Thus a time on the light curve can give an error in `plotspectra`.
+The option `--plotinvalidpart` also shows times outside the range. These results can lack light from part of the ejecta.
 
 ## The log
 
@@ -172,9 +174,15 @@ and to the standard error, which a Slurm job puts into its output file. The mess
 An error in the command line of `sn3d` or `exspec` is different. Rank 0 writes `[error] <message>` and the usage to
 the standard error, and the program stops before it reads a file.
 
-`artistools logsummary <model folder>` counts each kind of warning in the logs of rank 0, with the first and the last
-timestep of each kind. The line of each timestep in the log of rank 0 gives the number of warnings in the logs of all
-ranks since the start of the job. The end of the log gives the total.
+The progress line of rank 0 gives the number of warnings from all ranks since the start of the job.
+The end of the log gives the total for that job.
+To find the first and last timestep of each kind of warning across all jobs, read the logs of all ranks.
+
+```sh
+artistools logsummary --ranks all <model folder>
+```
+
+Use `--ranks 0` to compare the counts with the row `log messages` of `artistools check`.
 
 ### Warnings that most runs give
 
@@ -190,6 +198,7 @@ The run continues after each of these warnings:
 | `cell ... timestep ...: B_planck(T_e=...) peak at ... is outside the radiation field frequency range` | The Planck function of the electron temperature has its peak outside the range from [NU_MIN_R](options.md#nu_min_r) to [NU_MAX_R](options.md#nu_max_r). |
 | `calculate_ionfractions: ... the calculation of the ion fractions overflows` | An intermediate value in the product of the population ratios of an element was not finite. The code then calculates the ion fractions of that element from the logarithms of the ratios. The message reports one evaluation of the ion balance, which can be at a trial nne or at a trial T_e of a solver. |
 | `NLTE (Spencer-Fano/Te/pops) solver mgi ... failed to converge` | The iteration of T_e and the NLTE populations of a cell stopped at the limit [NLTE_TE_NNE_MAXITER](options.md#nlte_te_nne_maxiter) before it converged. When [NT_SCHEME](options.md#nt_scheme) is NT_SPENCERFANO, the iteration also includes the non-thermal solution. The code keeps the solution of the last iteration. |
+
 ### Warnings of the temperature limits
 
 The run continues after these warnings. The code limits a radiation temperature to the range from
@@ -201,7 +210,8 @@ For the electron temperature, the solver tests heating minus cooling at both lim
 sign or either value is zero, the solver selects a limit. A solution can still lie between the limits.
 
 - `call_T_e_finder: cooling bigger than heating at lower T_e boundary ... T_e forced to be MINTEMP` means cooling
-  exceeds heating at the upper limit. The solver selects `MINTEMP`.
+  exceeds heating at the upper limit. The two differences have the same sign, so cooling also exceeds or equals
+  heating at the lower limit, which the message names. The solver selects `MINTEMP`.
 - `call_T_e_finder: heating bigger than cooling over the whole T_e range ... T_e forced to be MAXTEMP` means heating
   equals or exceeds cooling at the upper limit. The solver selects `MAXTEMP`.
 
@@ -267,7 +277,7 @@ Each of these messages stops the run. The page in the last column gives more inf
 | `model.txt: found only ... cells instead of ... expected.` | `model.txt` has fewer cells than its first line gives. | [Input files](inputfiles.md#modeltxt) |
 | `model.txt cell ... has vel_r_max_kmps ..., but it must be larger than ... of the cell before` | The outer velocities of a 1D model do not increase. | [Input files](inputfiles.md#modeltxt) |
 | `abundances.txt ends before cell ... of the ... cells of model.txt` | `abundances.txt` has fewer cells than `model.txt`. | [Input files](inputfiles.md#abundancestxt) |
-| `abundances.txt cell ... has element mass fractions that sum to ..., which is more than 1` | The element mass fractions of a cell sum to more than 1. | [Input files](inputfiles.md#abundancestxt) |
+| `...: cell ... has element mass fractions that sum to ..., which is more than 1` | The element mass fractions of a cell sum to more than 1. The message starts with the name of the file that gives them, which is `abundances.txt` or `model.txt`. | [Input files](inputfiles.md#abundancestxt) |
 | `compositiondata.txt has ... elements, but the row of element ... is absent or unreadable` | `compositiondata.txt` has fewer element rows than its first line gives, or a row has a value of the wrong type. | [Input files](inputfiles.md#compositiondatatxt) |
 | `... has ... timesteps and ... ranks, but this simulation has ... timesteps and ... ranks` | A resumed run has a different timestep count or rank count than the run that wrote the restart files. | [A resumed run stops at a restart file](#a-resumed-run-stops-at-a-restart-file) |
 | `the restart files have ... ranks (nprocs_exspec in input.txt), but this simulation has ... ranks` | A resumed run has a different rank count than the run that wrote the restart files. The line `nprocs_exspec` of `input.txt` gives the rank count of that run. | [A resumed run stops at a restart file](#a-resumed-run-stops-at-a-restart-file) |

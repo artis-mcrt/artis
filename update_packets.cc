@@ -86,7 +86,7 @@ void do_nonthermal_predeposit(Packet& pkt, const int nts, const double ts_end) {
     // which differs slightly from the expression of Barnes et al. (2016), ApJ, 829, 110,
     // doi:10.3847/0004-637X/829/2/110
     const double A = (pkt.type == TYPE_NONTHERMAL_PREDEPOSIT_ALPHA) ? 1.2 * 1.e-11 : 1.3 * 1.e-11;
-    const double aux_term = 2 * A / (ts * grid::get_rho(nonemptymgi));
+    const double aux_term = 2 * A / (ts / grid::get_lorentz_factor(nonemptymgi) * grid::get_rho(nonemptymgi));
     // Equation 7 of Bulla (2023), MNRAS, 520, 2558-2570, doi:10.1093/mnras/stad232, has a typo. This line uses the
     // original Wollaeger expression.
     const double f_p = std::log1p(aux_term) / aux_term;
@@ -101,9 +101,11 @@ void do_nonthermal_predeposit(Packet& pkt, const int nts, const double ts_end) {
     const double particle_en = H * pkt.nu_cmf;  // energy of the particles in the packet
 
     // the positive energy loss rate per particle [erg/s] from figure 6 of Barnes et al. (2016), ApJ, 829, 110,
-    // doi:10.3847/0004-637X/829/2/110
+    // doi:10.3847/0004-637X/829/2/110. The Lorentz factor converts the rate from the proper time to the rest-frame
+    // time. The adiabatic rate below needs no factor, because it is proportional to 1 / t.
     const double endot_collisional =
-        (pkt.type == TYPE_NONTHERMAL_PREDEPOSIT_ALPHA) ? 5.e11 * MEV * rho : 4.e10 * MEV * rho;
+        ((pkt.type == TYPE_NONTHERMAL_PREDEPOSIT_ALPHA) ? 5.e11 * MEV * rho : 4.e10 * MEV * rho) /
+        grid::get_lorentz_factor(nonemptymgi);
     // Positive energy loss rate from adiabatic expansion in [erg/s]. E is the kinetic energy of one particle, m is its
     // rest mass, and p and v are its momentum and its speed in the frame of the local gas. The steps are:
     // 1. In homologous expansion, the gas at radius r has the velocity r / t. In a time dt, the particle moves a

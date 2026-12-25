@@ -40,6 +40,26 @@ source is in the repository root. A comment at the top of each `.cc` file descri
 | `stats.cc` | The counters of the packet events. |
 | `mpi_logging.cc` | The log files. |
 
+## The headers without a `.cc` file
+
+Each other header declares the interface of the `.cc` file with the same name.
+
+| File | Purpose |
+| --- | --- |
+| `anderson.h` | The Anderson acceleration of the iteration of the NLTE populations, T_e, and nne. |
+| `atomic.h` | The access functions for the elements, the ions, the levels, the transitions, and the photoionisation cross-sections. |
+| `constants.h` | The physical constants, the unit conversions, and low-level helpers. |
+| `gausskronrod.h` | The adaptive Gauss-Kronrod quadrature from Boost.Math. |
+| `globals.h` | The global state of the simulation. |
+| `grid_internal.h` | The state and the helper functions that the three grid files share. |
+| `inputfilestream.h` | The input file streams, for plain and for zstd compressed files. |
+| `integrator.h` | The numerical integrators of the rate coefficient integrals. |
+| `outputfilestream.h` | The output file streams, for plain and for zstd compressed files. |
+| `random.h` | The random number generator. |
+| `toms748.h` | The root finder from Boost.Math. |
+| `vectors.h` | The geometry of the 3-vectors, the Doppler factors, and the frame transformations. |
+| `version.h` | The git metadata and the build options. The Makefile writes their definitions into `version.cc`. |
+
 ## The sequence of one timestep
 
 `do_timestep()` in `sn3d.cc` calls these functions:
@@ -76,10 +96,11 @@ reaches the end of the timestep or escapes.
 | `TYPE_PRE_KPKT` | `kpkt::do_kpkt_blackbody()` | r-packet |
 | `TYPE_RPKT` | `do_rpkt()` | macro atom, k-packet, or escape |
 
-A {term}`macro atom` has no step of its own. `do_macroatom()` in `macroatom.cc` runs directly after the event that activates
-it, and it ends as an {term}`r-packet` or as a {term}`k-packet`.
+A {term}`macro atom` has no step of its own. `do_macroatom()` in `macroatom.cc` runs directly after the event that
+activates it, and it ends as an {term}`r-packet` or as a {term}`k-packet`.
 
 ## The three cell indices
 
-`cellindex` selects a {term}`propagation cell`, `modelgridindex` selects a {term}`model grid cell`, and `nonemptymgi` selects a model
-grid cell that contains matter. The comment above `get_propcell_modelgridindex()` in `grid.h` defines them.
+`cellindex` selects a {term}`propagation cell`, `modelgridindex` selects a {term}`model grid cell`, and `nonemptymgi`
+selects a model grid cell that contains matter. The comment above `get_propcell_modelgridindex()` in `grid.h` defines
+them.

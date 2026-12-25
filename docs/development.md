@@ -36,7 +36,8 @@ tools check the assertions of the test mode. Use the clangd language server to e
 ## A new source file
 
 The Makefile compiles every `.cc` file of the variable `common_files` into the three programs. Add a new source file
-to it, because the Makefile finds no file automatically. [Code map](codemap.md) names the purpose of each file.
+to it, because the Makefile finds no file automatically. [Code map](codemap.md) names the purpose of each `.cc`
+file and of each header that has no `.cc` file.
 
 ## Linting and formatting
 
@@ -53,7 +54,7 @@ it. The database holds only the `.cc` files. Continuous integration (CI) runs th
 tool makes the CI job of that tool fail:
 
 - The pre-commit hooks apply clang-format with the settings of `.clang-format` to the C++ files outside `third_party/`.
-  They also do the checks of the whitespace and of the files. They run the two documentation scripts and the checks of
+  They also do the checks of the whitespace and of the files. They run the three documentation scripts and the checks of
   the Python scripts. CI skips the `make` hook, which compiles the code.
 - clang-tidy reads `compile_commands.json` and makes almost every diagnostic an error (see `.clang-tidy`). The database
   holds the flags of the compiler that `mpicxx` calls, so only a database of clang has `-Wunsafe-buffer-usage`. In CI,
@@ -104,6 +105,26 @@ dashboard. `latest` comes from the `main` branch. A local build shows no version
 `artisoptions_doc.md` and the `artisoptions_*.h` presets, and a pre-commit hook runs the script. Change the comment of
 the option in `artisoptions_doc.md`, not the generated text.
 
+The lines of the pages have a maximum of 120 characters, as the lines of the code have. A pre-commit hook runs
+`scripts/wrap_docs.py`, which fills each paragraph that has a longer line. The script does not change a table row, a
+code block, or a line that it cannot divide, e.g. one long link.
+
+### The figures
+
+`docs/images/` holds the figures of the pages. An artistools plot command writes a PNG file when the name after `-o`
+ends in `.png`. Make a figure again after a change of the results or of the plot. Use the model folder of its page:
+
+| Figure | Model folder | Command |
+| --- | --- | --- |
+| `lightcurve.png` | `tests/kilonova_1d_testrun` of the [Quickstart](quickstart.md) | `artistools plotlightcurves <model folder> -o docs/images/lightcurve.png` |
+| `spectrum.png` | the same folder | `artistools plotspectra -t 1 <model folder> -o docs/images/spectrum.png` |
+| `nebular_te.png` | the model folder of [Example: a nebular spectrum](example.md) | `artistools plotestimators Te -x timestep --cell 0 <model folder> -o docs/images/nebular_te.png` |
+| `nebular_emission.png` | the same folder | `artistools plotspectra -t 220 --emissionabsorption <model folder> -o docs/images/nebular_emission.png` |
+| `directions_dirbins.png` | the model folder of [Example: the directions of a 3D model](directions.md) | `artistools plotspectra -t 5 <model folder> --plotviewingangle 0 90 --average-over-phi-angle -o docs/images/directions_dirbins.png` |
+| `directions_vspecpol.png` | the same folder | `artistools plotspectra -t 5 <model folder> --plotvspecpol 0 1 2 -o docs/images/directions_vspecpol.png` |
+
+`grids.svg` and `arrival_times.svg` are drawings. Change their SVG text in an editor.
+
 ## A new compile-time option
 
 A new option must go into every `artisoptions_*.h` preset and into `artisoptions_doc.md`, under the same heading and at
@@ -131,7 +152,7 @@ A new make option needs these changes:
 - a suffix of `BUILD_DIR` in the Makefile, if the option changes `CXXFLAGS`;
 - an entry in the `foreach` list of the Makefile, if the values of the option are `ON` and `OFF`;
 - the name of the option in `MAKE_OPTION_NAMES` of the Makefile;
-- a fixed value in the `make` command of `tests/runtest.sh`;
+- a fixed value in the `make` command of `tests/runtest.sh`, if the option can change the build of a test;
 - a line in the help text of the Makefile, and a row in the table of [Make options](makeoptions.md).
 
 Without the suffix, two values of the option share one build folder, and make can then link objects that it compiled

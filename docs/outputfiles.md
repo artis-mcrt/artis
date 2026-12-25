@@ -2,12 +2,12 @@
 
 A simulation uses two types of folder:
 
-- The {term}`model folder` is the top-level folder. It holds the input files, the {term}`restart files <restart file>`, and the files of the whole
-  simulation.
-- A {term}`job folder` is a subfolder of the model folder. `sn3d` writes one job folder in each Slurm job. `sn3d` names the
-  folder from the start {term}`timestep` of the job, e.g. `job_from_ts0000` for a new simulation and `job_from_ts0008` for a
-  job that resumes at timestep 8. Rank 0 writes the name of the folder to the standard output, so the log of a Slurm
-  job names its folder.
+- The {term}`model folder` is the top-level folder. It holds the input files, the {term}`restart files <restart file>`,
+  and the files of the whole simulation.
+- A {term}`job folder` is a subfolder of the model folder. `sn3d` writes one job folder in each Slurm job. `sn3d` names
+  the folder from the start {term}`timestep` of the job, e.g. `job_from_ts0000` for a new simulation and
+  `job_from_ts0008` for a job that resumes at timestep 8. Rank 0 writes the name of the folder to the standard output,
+  so the log of a Slurm job names its folder.
 
 A model folder after two jobs has this layout:
 
@@ -26,7 +26,9 @@ mymodel/                              the model folder
 └── job_from_ts0008/                  the job folder of the second job
 ```
 
-During a run, the model folder also holds the restart files `gridsave_ts*.tmp` and `packets_*_ts*.tmp`.
+During a run, the model folder also holds the restart files `gridsave_ts*.tmp` and `packets_*_ts*.tmp`. A run with
+`VPKT_ON` adds restart files of the virtual packets (see
+[The files of the whole simulation](#the-files-of-the-whole-simulation)).
 
 A build with libzstd writes each `.out` file zstd compressed, e.g. `spec.out.zst`, so that no separate compression
 step is necessary. The logs, `input.txt`, and the restart files stay plain.
@@ -41,8 +43,9 @@ Each job writes these files into its job folder:
 
 - `output_n-t.txt`: a log file for each MPI {term}`rank` n and each thread t of that rank. A run without threads writes
   only the files of thread 0.
-- the {term}`estimators <estimator>` of each cell at each timestep: the temperatures, the ionisation, and the heating and cooling rates.
-  The option `WRITE_COMBINED_ALLRANK_OUT_FILES` selects one of two forms, and every {term}`preset` sets the option:
+- the {term}`estimators <estimator>` of each cell at each timestep: the temperatures, the ionisation, and the heating
+  and cooling rates. The option `WRITE_COMBINED_ALLRANK_OUT_FILES` selects one of two forms, and every {term}`preset`
+  sets the option:
     - with the option, `sn3d` writes the text of all ranks into one combined file, `estimators_allranks.out`;
     - without the option, each rank writes its own file, `estimators_nnnn.out`. A rank that updates no cell writes
       no file.
@@ -54,21 +57,33 @@ Each job writes these files into its job folder:
 
 ## The files of the whole simulation
 
-A run writes these files into the model folder:
+`sn3d` writes these files in the model folder after each complete timestep.
 
-- `packets/packets00_nnnn.out`: the Monte Carlo packets from each rank, which `exspec` can turn into spectra and light
-  curves again.
-- the files of the {term}`virtual packets <virtual packet>`, which a run with `VPKT_ON` writes at the last requested timestep:
-    - `vspecpol/vspecpol_nnnn.out`: the spectrum of each observer direction, with the Stokes parameters I, Q, and U;
-    - `vpkt_grid/vpkt_grid_nnnn.out`: the emission over the velocity grid, when `vpkt.txt` switches that map on;
-    - `vpackets/vpackets_nnnn.out`: one row for each contribution of a virtual packet, with `VPKT_WRITE_CONTRIBS`.
-- `light_curve.out`, `spec.out`, and the other spectrum files that [Post-processing with exspec](exspec.md) lists.
-  `sn3d` writes the light curves and spectra at each timestep. It writes the emission and absorption files at the
-  last requested timestep. A 2D or a 3D model also gives the direction-resolved files there.
-- `deposition.out`: the radioactive energy deposition rate as a function of time. The columns of the deposited
-  luminosities come from the Monte Carlo estimators, also when `PARTICLE_THERMALISATION_SCHEME` is
-  `INSTANTFULLDEPOSITION` and the heating of the cells uses the analytic emission rates. For a beta-plus decay, the
-  `Qdot_ana_erg/s/g` column uses the energy Q_EC, which includes the annihilation of the positron.
+- `light_curve.out` and `spec.out` give the angle-averaged light curve and spectra.
+  The [build options](exspec.md) select additional files for gamma rays and polarisation.
+- `deposition.out` gives the radioactive energy deposition rate as a function of time.
+  The Monte Carlo estimators give the deposited luminosities. This also applies with
+  `PARTICLE_THERMALISATION_SCHEME` set to `INSTANTFULLDEPOSITION`. The heating of the cells then uses the analytic
+  emission rates. For a beta-plus decay, the `Qdot_ana_erg/s/g` column uses the energy Q_EC, which includes the
+  annihilation of the positron.
+
+At the last requested timestep, `sn3d` also writes these files.
+
+- Each rank writes its Monte Carlo packets to `packets/packets00_nnnn.out`. The number `nnnn` gives the rank.
+- The [emission and absorption files](#the-emission-and-absorption-files) give the flux for each atomic process.
+- A 2D or a 3D input model gives [files for each direction bin](#the-direction-resolved-files).
+- A run with `VPKT_ON` gives the [files of the virtual packets](#the-virtual-packet-files).
+    - `vspecpol/vspecpol_nnnn.out` gives the spectrum for each observer direction with the Stokes parameters I, Q, and
+      U.
+    - `vpkt_grid/vpkt_grid_nnnn.out` gives the emission over the velocity grid if `vpkt.txt` selects that map.
+    - With `VPKT_WRITE_CONTRIBS`, `vpackets/vpackets_nnnn.out` lists the events of real packets for which at least one
+      virtual packet escapes.
+
+If you extend a run, these four sets of files can still hold the results of the earlier job. Check the
+[job status](running.md#a-simulation-in-several-jobs) before you [run `exspec`](exspec.md) or read the packets.
+
+The model folder also holds the following files.
+
 - `linelist.out`: the list of the atomic lines. The first row is a header that starts with "#" and names the
   columns:
     - the vacuum wavelength in Angstroms;
@@ -103,7 +118,8 @@ A restart file must only be consistent with the binary that wrote it. A resumed 
 
 ## The format of the files
 
-The files are text. The values of a row have a space between them. In this section, the times are in seconds, the
+The following tables describe the text output. The restart files use a separate format.
+The values of a row have a space between them. In this section, the times are in seconds, the
 lengths in cm, the energies in erg, and the frequencies in Hz, unless a different unit is given.
 
 ### The light curves
@@ -119,8 +135,8 @@ one row for each timestep of the model:
 
 You can also [calculate the luminosity in column 2 from the packet files](#luminosity-from-the-packet-files).
 
-`gamma_light_curve.out` has the same columns for the escaped {term}`gamma packets <gamma packet>`. Only a run with `KEEP_ESCAPED_GAMMAS`
-writes it.
+`gamma_light_curve.out` has the same columns for the escaped {term}`gamma packets <gamma packet>`. Only a run with
+`KEEP_ESCAPED_GAMMAS` writes it.
 
 ### The spectra
 
@@ -133,18 +149,26 @@ spacing from `NU_MIN_R` to `NU_MAX_R`.
 - The flux is F_nu [erg/s/cm^2/Hz] for an observer at a distance of 1 Mpc. A packet goes into the timestep of its
   arrival time at the observer.
 
-`gamma_spec.out` has the same layout for the escaped gamma packets, with the frequency range of the gamma rays. Only
-a run with `KEEP_ESCAPED_GAMMAS` writes it. `specpol.out` has the timestep columns three times in sequence, for the
+The [light curve](#the-light-curves) includes escaped r-packets at all frequencies.
+The spectrum includes only packets with `NU_MIN_R < nu_rf < NU_MAX_R`.
+The luminosity from the spectrum can therefore be less than the value in column 2 of `light_curve.out`.
+
+`gamma_spec.out` has the same layout for escaped gamma packets. Its frequency limits correspond to photon energies
+of 0.05 and 4 MeV. Only a run with `KEEP_ESCAPED_GAMMAS` writes it.
+`specpol.out` has the timestep columns three times in sequence, for the
 Stokes parameters I, Q, and U. Only a run with `POL_ON` writes `specpol.out`, `emissionpol.out`, and
 `absorptionpol.out`.
 
 ### The emission and absorption files
 
-`emission.out` and `emissiontrue.out` divide the flux of `spec.out` between the atomic processes of the last
-emission. A packet whose last emission has no process is in `spec.out` and in neither of these two files, e.g.
-after a {term}`thermalisation` with `RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY`. `absorption.out` gives the flux of the escaped packets for each process of their last absorption, in the
-frequency bin of that absorption. Its columns therefore do not divide the flux of the same bin of `spec.out`. The
-files have no header, no frequency column, and no time column.
+`emission.out` groups the flux of `spec.out` by `emissiontype`. `emissiontrue.out` groups it by `trueemissiontype`. For
+example, a k-packet emits an r-packet. The r-packet then activates a macro atom that emits in a different line. The new
+line sets `emissiontype`, but `trueemissiontype` still identifies the k-packet emission. An emission type of -9999000
+gives no contribution to the corresponding emission file. The packet still contributes to `spec.out`.
+
+`absorption.out` groups the flux of the escaped packets by the process and frequency of their last absorption.
+Its columns therefore do not divide the flux of the same bin of `spec.out`.
+The three files have no header, no frequency column, and no time column.
 
 - The files have one row for each frequency bin and each timestep of the model. The rows of all timesteps of the
   first frequency bin come first, then the rows of the second bin. `timesteps.out` gives the number of timesteps.
@@ -187,17 +211,18 @@ The number of a direction bin is 10 times its cos(theta) bin plus its phi bin. T
 the z axis, and the cos(theta) bin 0 starts at cos(theta) = -1. The phi bins do not follow the azimuthal angle phi in
 sequence. The bins 0 to 4 go from 2 pi down to pi, and the bins 5 to 9 go from 0 up to pi.
 
-The [merge command](exspec.md#read-the-spectra-of-each-direction) writes `light_curve_res.out`, `spec_res.out`, and, with `POL_ON`, `specpol_res.out`
-in the model folder. For each file type, it needs all 100 bins in the same form, either plain or compressed.
-The merged file has the same form. It holds one block per direction bin in order from 0 to 99.
-Each spectrum block starts with its own header and has 1000 frequency rows. For example, the eighth block holds bin 7.
-The emission and absorption files stay separate for each bin.
+The [merge command](exspec.md#read-the-spectra-of-each-direction) writes `light_curve_res.out`, `spec_res.out`, and,
+with `POL_ON`, `specpol_res.out` in the model folder. For each file type, it needs all 100 bins in the same form, either
+plain or compressed. The merged file has the same form. It holds one block per direction bin in order from 0 to 99. Each
+spectrum block starts with its own header and has 1000 frequency rows. For example, the eighth block holds bin 7. The
+emission and absorption files stay separate for each bin.
 
 ### deposition.out
 
 `deposition.out` has a header row that starts with `#` and names the columns. Then it has one row for each complete
 timestep. A column with `Lsun` in its name is a luminosity [L_sun], and a column with `erg/s/g` is a power for each
-gram of the model.
+gram of the model. Each power is the comoving energy for each second in the rest frame, also with
+[USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) true.
 
 | Column | Meaning |
 | --- | --- |
@@ -233,7 +258,7 @@ timestep 0 modelgridindex 1 titeration 0 TR 17366.9 Te 17366.9 W 1 TJ 17366.9 gr
 | `TR`, `W` | The radiation temperature [K] and the dilution factor of the radiation field model. |
 | `Te` | The electron temperature [K]. |
 | `TJ` | The temperature [K] of a blackbody with the mean intensity of the cell. |
-| `grey_depth` | The grey optical depth from the cell to the outer boundary. |
+| `grey_depth` | The grey optical depth from the cell to the outer boundary. With [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) true, it has the comoving density and is a factor $\gamma$ lower. |
 | `thick` | 0 for a cell with the detailed opacities, 1 for a cell with the grey opacity treatment, and 2 for a cell that is thick only for the virtual packets. |
 | `nne` | The number density of the free electrons [cm^-3]. |
 | `Ye` | The electron fraction. |
@@ -250,7 +275,7 @@ above zero in the cell:
 | `populations` | The number density of each ion stage [cm^-3]. `SUM` is the number density of the element. Then each nuclide of the element has its number density, and `<element>_otherstable` is the density of the stable nuclides that `model.txt` does not give. |
 | `gamma_R` | The photoionisation rate coefficient of each ion stage [1/s]. This line, `gamma_R_integral`, and `gamma_NT` have no value for the highest ion stage of the element. |
 | `gamma_R_integral` | The same coefficient from the radiation field model, without the bound-free estimators. Only a run with `DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP` has this line. |
-| `gamma_NT` | The non-thermal ionisation rate coefficient [1/s]. Only a run with a non-thermal solver has this line. |
+| `gamma_NT` | The non-thermal ionisation rate coefficient [1/s]. Only a run with an `NT_SCHEME` other than `NT_OFF` has this line. |
 | `corrphotoionrenorm` | The renormalisation factor of the tabulated photoionisation coefficient of each ion stage. Only a run with `USE_LUT_PHOTOION` has this line. |
 | `gammaestimator` | The ionisation rate of each ion stage, divided by the population of its ground level [1/s]. Only a run with `USE_LUT_PHOTOION` has this line. This line and `corrphotoionrenorm` hold only the ion stages with a photoionisation from the ground level, and they have no value for the highest ion stage. |
 | `heating_bf`, `heating_coll`, `heating_ff`, `cooling_ff`, `cooling_fb`, `cooling_coll` | The heating and the cooling rate of each ion [erg/s/cm^3]. Only a run with `WRITE_ION_HEATING_COOLING_RATES` has these lines. A cell with no thermal balance in the grid update has none of them. This is a cell in an LTE timestep, a cell with the grey opacity, and each cell in the first timestep of a job. `heating_bf` and `cooling_fb` have no value for the highest ion stage. `heating_coll` also needs `COLLISIONAL_HEATING_FROM_LEVELPOPS`. |
@@ -259,13 +284,20 @@ above zero in the cell:
 | `heating:` | The free-free, the bound-free, and the collisional heating rate, and the heating rate of the deposition [erg/s/cm^3]. `heating_dep/total_dep` is the fraction of the deposition that heats the gas. |
 | `cooling:` | The free-free, the free-bound, the collisional, and the adiabatic cooling rate [erg/s/cm^3]. |
 
+The number densities are those of the rest frame. With
+[USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) true, they are comoving
+densities, also in the nlte files. The number of particles in a cell is then the comoving density times $\gamma$ times
+the volume in the rest frame. [The frame of the density and of the time](methods.md#the-frame-of-the-density-and-of-the-time)
+defines the Lorentz factor $\gamma$ of a cell. The rates in erg/s/cm^3 need no Lorentz factor. A rate coefficient in
+1/s is then a rate for each second of proper time.
+
 The first timestep of a resumed job has no thermal balance in the grid update, so its blocks have no `heating:` line
 and no `cooling:` line. The job folder of the earlier job holds these rates for that timestep.
 
 ### The nlte files
 
-A run with no {term}`NLTE` levels writes no nlte file. An nlte file has a header row and then one row for each level of the
-NLTE solution:
+A run with no {term}`NLTE` levels writes no nlte file. An nlte file has a header row and then one row for each level of
+the NLTE solution:
 
 | Column | Meaning |
 | --- | --- |
@@ -276,8 +308,8 @@ NLTE solution:
 | `n_NLTE` | The number density of the level from the NLTE solution [cm^-3]. |
 | `ion_popfrac` | `n_NLTE` divided by the number density of the ion. |
 
-The {term}`LTE` timesteps write no rows. In the other timesteps, an element without an NLTE solution in a cell has no rows
-for that cell:
+The {term}`LTE` timesteps write no rows. In the other timesteps, an element without an NLTE solution in a cell has no
+rows for that cell:
 
 - an element with no NLTE levels;
 - an element with no mass in the cell;
@@ -342,13 +374,18 @@ The values of `pellet_decaytype`:
 - 3: a beta-minus decay;
 - 5: a spontaneous fission.
 
-A run with `SAMPLE_RPKT_EMISSION` adds the columns of the sampled emission:
+With [SAMPLE_RPKT_EMISSION](options.md#sample_rpkt_emission), `sn3d` samples one r-packet emission per packet.
+Each emission that sets `emissiontype` has the same probability.
+A scattering preserves `emissiontype` and does not enter the sample.
 
-- `nemissiontype_updates`;
-- `sampled_emissiontype`;
-- `sampled_absorption_type` and `sampled_absorption_freq`;
-- `sampled_em_posx`, `sampled_em_posy`, and `sampled_em_posz`;
-- `sampled_em_time`.
+| Extra column | Meaning |
+| --- | --- |
+| `nemissiontype_updates` | The number of emissions that set `emissiontype`. A value of 0 means that the packet has no sample. |
+| `sampled_emissiontype` | The emission type of the sample. |
+| `sampled_absorption_type`, `sampled_absorption_freq` | The type and frequency of the last absorption before that emission. |
+| `sampled_em_posx`, `sampled_em_posy`, `sampled_em_posz`, `sampled_em_time` | The position and time of that emission. |
+
+To estimate the number of emissions of each type, give each sample a weight of `nemissiontype_updates`.
 
 The values of `type_id` and of `escape_type_id`:
 
@@ -371,7 +408,8 @@ The values of `emissiontype` and of `trueemissiontype`:
 - A negative value above -9999000 is a bound-free continuum. The index of the continuum in `bflist.out` is
   -1 - the value.
 - -9999999 is free-free emission.
-- -9999000 means that no emission has set the value.
+- -9999000 means that the packet has no process for this emission type.
+  A {term}`thermalisation` with `RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY` sets both emission types to this value.
 
 The values of `absorption_type`:
 
@@ -396,8 +434,8 @@ use all packet files.
 3. Sum `e_rf` over all ranks for each arrival bin. The file `timesteps.out` gives the bin starts and widths in days.
 4. Divide each sum by the number of `sn3d` ranks and by the bin width in seconds.
 
-The result is in erg/s. The value of `nprocs_exspec` in `input.txt` gives the number of `sn3d` ranks.
-Column 2 of [the light curve](#the-light-curves) uses solar luminosities. ARTIS uses $L_\odot = 3.826 \times 10^{33}$ erg/s.
+The result is in erg/s. The value of `nprocs_exspec` in `input.txt` gives the number of `sn3d` ranks. Column 2 of
+[the light curve](#the-light-curves) uses solar luminosities. ARTIS uses $L_\odot = 3.826 \times 10^{33}$ erg/s.
 
 ### The virtual packet files
 
@@ -518,7 +556,7 @@ and folder whose name starts with a dot.
 [artistools](https://github.com/artis-mcrt/artistools) reads these files. Some commands for a first look:
 
 ```sh
-artistools describe <model folder>
+artistools inputmodel describe <model folder>
 artistools check <model folder>
 artistools plotlightcurves <model folder>
 artistools plotspectra -t <days> <model folder>
@@ -527,5 +565,6 @@ artistools plotestimators <model folder>
 
 [Analyse the results](analysis.md) gives the commands for each task.
 
-`artistools filterpackets` removes each packet except the escaped {term}`r-packets <r-packet>` from the packet files, which makes the
-files smaller. `artistools corehours` sums the core hours of the jobs from the `output_0-0.txt` log of each job.
+`artistools filterpackets` removes each packet except the escaped {term}`r-packets <r-packet>` from the packet files,
+which makes the files smaller. `artistools corehours` sums the core hours of the jobs from the `output_0-0.txt` log of
+each job.

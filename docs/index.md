@@ -1,14 +1,15 @@
 # ARTIS
 
-ARTIS is a 3D Monte Carlo radiative transfer code for ejecta in homologous expansion, e.g. supernovae and kilonovae.
-It follows indivisible energy packets through the ejecta, and it gives the light curves and the spectra.
-[Lucy (2002), A&A, 384, 725-735, doi:10.1051/0004-6361:20011756](https://ui.adsabs.harvard.edu/abs/2002A%26A...384..725L/abstract)
+ARTIS is a 3D Monte Carlo radiative transfer code for ejecta in homologous expansion, e.g. supernovae and kilonovae. It
+follows indivisible energy packets through the ejecta, and it gives the light curves and the spectra. [Lucy (2002), A&A,
+384, 725-735, doi:10.1051/0004-6361:20011756](https://ui.adsabs.harvard.edu/abs/2002A%26A...384..725L/abstract)
 describes the packets, and [How a simulation works](simulation.md) describes the method of ARTIS.
 
 Go to the page for your task:
 
 - **A first run.** The [Quickstart](quickstart.md) gives a first simulation and a plot on a laptop. Then
-  [Example: a nebular spectrum](example.md) takes a small model through a complete {term}`NLTE` run.
+  [Example: a nebular spectrum](example.md) takes a small model through a complete {term}`NLTE` run, and
+  [Example: the directions of a 3D model](directions.md) reads the results of a 3D model for each direction.
 - **A production run.** Start with [Make your own model](ownmodel.md), [Plan a simulation](planning.md), and
   [Runs on a cluster](clusters.md). Then use [Analyse the results](analysis.md).
 - **A change of the code.** Start with [Development setup](development.md) and the [Code map](codemap.md).
@@ -46,8 +47,8 @@ and the spectrum of each observer direction (see [Output files](outputfiles.md))
 ### Parallel runs
 
 - **MPI.** A run can use many hundreds of ranks over many nodes, and each node holds one copy of the atomic data.
-- **Threads and GPUs.** `OPENMP=ON` adds OpenMP threads inside each rank with gcc, clang, or nvc++, and `STDPAR=ON GPU=ON` builds for a GPU
-  with nvc++ or with hipcc (see [Make options](makeoptions.md)).
+- **Threads and GPUs.** `OPENMP=ON` adds OpenMP threads inside each rank with gcc, clang, or nvc++, and
+  `STDPAR=ON GPU=ON` builds for a GPU with nvc++ or with hipcc (see [Make options](makeoptions.md)).
 
 ## The programs
 
@@ -64,16 +65,20 @@ output files.
 ## Citing ARTIS
 
 ADS holds a list of [papers that use ARTIS](https://ui.adsabs.harvard.edu/user/libraries/g5NyA9gKT5KdDFLY6SixWg) and a
-list of [papers that use ARTIS with non-LTE enabled](https://ui.adsabs.harvard.edu/user/libraries/CX8fnPInSu2q1rAE4wWQrg).
+list of
+[papers that use ARTIS with non-LTE enabled](https://ui.adsabs.harvard.edu/user/libraries/CX8fnPInSu2q1rAE4wWQrg).
 
 If you use ARTIS, please cite it with the Zenodo DOI
 [10.5281/zenodo.7728326](https://doi.org/10.5281/zenodo.7728326). This DOI always resolves to the newest version.
+Also give the version that made your results. A reader can then get the same code. The log of rank 0 starts with
+the git version of the build (see [Runs on a cluster](clusters.md#which-version-to-use)). For a release tag, the
+Zenodo page lists the DOI of each version.
 
 These papers describe an early version of the code: [Sim (2007), MNRAS, 375, 154-162,
-doi:10.1111/j.1365-2966.2006.11271.x](https://ui.adsabs.harvard.edu/abs/2007MNRAS.375..154S/abstract) and
-[Kromer & Sim (2009), MNRAS, 398, 1809-1826,
-doi:10.1111/j.1365-2966.2009.15256.x](https://ui.adsabs.harvard.edu/abs/2009MNRAS.398.1809K/abstract). These papers describe
-specific features:
+doi:10.1111/j.1365-2966.2006.11271.x](https://ui.adsabs.harvard.edu/abs/2007MNRAS.375..154S/abstract) and [Kromer & Sim
+(2009), MNRAS, 398, 1809-1826,
+doi:10.1111/j.1365-2966.2009.15256.x](https://ui.adsabs.harvard.edu/abs/2009MNRAS.398.1809K/abstract). These papers
+describe specific features:
 
 - Polarisation and virtual packets: [Bulla, Sim & Kromer (2015), MNRAS, 450, 967-981,
   doi:10.1093/mnras/stv657](https://ui.adsabs.harvard.edu/abs/2015MNRAS.450..967B/abstract)
@@ -83,21 +88,13 @@ specific features:
 - Alpha, beta, and fission decay, and time-dependent particle thermalisation for kilonovae:
   [Shingles et al. (2023), ApJL, 954, L41,
   doi:10.3847/2041-8213/acf29a](https://ui.adsabs.harvard.edu/abs/2023ApJ...954L..41S/abstract)
-- Expansion opacities and parameterised scattering/thermalisation ratio (instead of default line-by-line opacity and
-  macroatom): Shingles et al. (in prep)
+- Expansion opacities, line-binned opacities, and thermalisation of the absorbed line radiation (instead of the default
+  line-by-line opacity and macroatom): [Shingles et al. (2026), submitted to MNRAS,
+  arXiv:2611.24627](https://arxiv.org/abs/2611.24627)
 
-## Source code availability and license
-
-The ARTIS source code is available under a
-[BSD 3-Clause license](https://github.com/artis-mcrt/artis/blob/main/LICENSE), which requires attribution and
-preservation of copyright notices on any substantial copies. If you find the ARTIS code useful in any way, we request
-that you cite us as described above and star the repository to help show impact in funding proposals.
-
-## Support
-
-No one is employed specifically to maintain ARTIS. The developers improve the code when their own research needs it.
-Thus ARTIS comes as it is, and the developers do not promise to correct a defect or to answer a question. They accept
-a [pull request](https://github.com/artis-mcrt/artis/pulls) sometimes.
+:::{include} ../README.md
+:start-after: <!-- docs/index.md includes the text below this line -->
+:::
 
 :::{toctree}
 :caption: Tutorials
@@ -106,6 +103,7 @@ a [pull request](https://github.com/artis-mcrt/artis/pulls) sometimes.
 
 quickstart
 example
+directions
 ownmodel
 :::
 

@@ -389,6 +389,11 @@ jobs:
                   done
                   trap - EXIT
 
+            - name: Compare the values of the Quickstart page with the test run
+              # docs/quickstart.md and docs/planning.md quote values of this test, e.g. the range of the arrival times
+              if: always() && matrix.testname == 'kilonova_1d' && inputs.testmode != 'ON' && env.TEXT_ONLY_CHANGE != 'true'
+              run: python3 scripts/check_docs.py --quickstart-testrun tests/${{ matrix.testname }}_testrun
+
             - name: Prepare for next steps
               if: always() && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/${{ matrix.testname }}_testrun
@@ -556,6 +561,8 @@ jobs:
                   setoption DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP '2'
                   setoption DETAILED_BF_ESTIMATORS_LEVEL_SELECTED '{ return true; }'
                   setoption DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS 'true'
+                  # each cell then calculates its own decay coefficients in the parallel loop
+                  setoption USE_COMOVING_DENSITY_AND_PROPER_TIME 'true'
 
             - name: Compile
               run: |

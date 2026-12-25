@@ -230,8 +230,9 @@ DEVICE_FUNC inline auto get_nphixstargets(const int element, const int ion, cons
   // truncation toward zero would map ireal in (-1, 0) to the first table point instead
   const int i = static_cast<int>(std::floor(ireal));
 
-  if (i < 0) {
-    sigma_bf = 0.;
+  if (i < 0) [[unlikely]] {
+    // a fast-math build can round ireal below zero at the threshold
+    sigma_bf = (nu == nu_edge) ? photoion_xs[0] : 0.F;
   } else if (i < globals::NPHIXSPOINTS - 1) {
     const double sigma_bf_a = photoion_xs[i];
     const double sigma_bf_b = photoion_xs[i + 1];

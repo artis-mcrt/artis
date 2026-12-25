@@ -61,10 +61,13 @@ constexpr bool SINGLE_LEVEL_TOP_ION = false;
 
 constexpr bool PHIXS_CLASSIC_NO_INTERPOLATION = false;
 
+constexpr int RATECOEFF_TABLESIZE = 200;
+
+constexpr bool RATECOEFF_INTEGRALS_USE_SIMPSON_RULE = false;
+
 // Pognan, Grumer, Jerkstrand & Wanajo (2023), MNRAS, 526, 5220-5248, doi:10.1093/mnras/stad3106, find
 // temperatures that rise with time. The temperatures go from about 4000 K at 5 days to 35000 K in the
 // outer layers of a low-Ye model at 20 days.
-constexpr int RATECOEFF_TABLESIZE = 200;
 constexpr double MINTEMP = 3000.;
 constexpr double MAXTEMP = 150000.;
 
@@ -185,6 +188,10 @@ constexpr bool DIPOLE = false;
 constexpr bool POL_ON = false;
 
 constexpr bool USE_RELATIVISTIC_DOPPLER_SHIFT = true;
+
+constexpr bool USE_COMOVING_DENSITY_AND_PROPER_TIME = true;
+
+constexpr bool RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH = true;
 
 constexpr bool FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL = false;
 
