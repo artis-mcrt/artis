@@ -3,6 +3,10 @@
 
 #include "packet.h"
 
+#pragma clang unsafe_buffer_usage begin
+#include <mpi.h>
+#pragma clang unsafe_buffer_usage end
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -60,7 +64,7 @@ constexpr auto get_packets_text_header() -> std::string {
 // radioactive pellet at a random position within that cell at t=tmin, and assign its decay time and initial
 // rest-frame energy.
 void place_pellet(const double e_cmf_per_packet, const std::span<const double> en_cumulative, const int pktnumber,
-                  Packet& pkt, const std::span<const double> energy_per_massoftopnuc_decaypath) {
+                  Packet& pkt, const std::span<const double> energy_per_massoftopnuc_decaypath_max_over_cells) {
   const auto etot_simtime = en_cumulative.back();
   const double targetval = rng_uniform(get_rngstate(pkt)) * etot_simtime;
 
@@ -81,7 +85,7 @@ void place_pellet(const double e_cmf_per_packet, const std::span<const double> e
 
   const auto nonemptymgi = grid::get_propcell_nonemptymgi(cellindex);
 
-  decay::setup_radioactive_pellet(e_cmf_per_packet, nonemptymgi, pkt, energy_per_massoftopnuc_decaypath);
+  decay::setup_radioactive_pellet(e_cmf_per_packet, nonemptymgi, pkt, energy_per_massoftopnuc_decaypath_max_over_cells);
 
   // initial e_rf is probably never needed (e_rf is set at pellet decay time), but we
   // might as well give it a correct value since this code is fast and runs only once
@@ -141,14 +145,32 @@ void packet_init(std::span<Packet> packets) {
 
   printlnlog("e_cmf per packet (t_model to t_inf) {:g} [erg]", etot_tmodel_tinf / std::ssize(packets));
 
-  const auto energy_per_massoftopnuc_decaypath = decay::calc_energy_per_massoftopnuc_decaypath();
-
   // decay energy per unit ejecta mass of each model cell (computed once per model cell, since many propagation
   // cells can map to the same model cell)
-  auto cell_endecay_per_mass = std::vector<double>(grid::get_nonempty_npts_model());
-  for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
-    cell_endecay_per_mass[nonemptymgi] =
-        decay::get_modelcell_endecay_per_mass(nonemptymgi, energy_per_massoftopnuc_decaypath);
+  auto cell_endecay_per_mass = std::vector<double>(grid::get_nonempty_npts_model(), 0.);
+  std::vector<double> energy_per_massoftopnuc_decaypath_max_over_cells;
+  if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
+    // each cell has its own proper time and thus its own Bateman sums, so each rank calculates only its own cells
+    energy_per_massoftopnuc_decaypath_max_over_cells.resize(decay::get_num_decaypaths(), 0.);
+    const int nstart_nonempty = grid::get_nstart_nonempty(globals::my_rank);
+    const int ndo_nonempty = grid::get_ndo_nonempty(globals::my_rank);
+    for (int nonemptymgi = nstart_nonempty; nonemptymgi < (nstart_nonempty + ndo_nonempty); nonemptymgi++) {
+      const auto energy_per_massoftopnuc_decaypath =
+          decay::calc_energy_per_massoftopnuc_decaypath(grid::get_lorentz_factor(nonemptymgi));
+      cell_endecay_per_mass[nonemptymgi] =
+          decay::get_modelcell_endecay_per_mass(nonemptymgi, energy_per_massoftopnuc_decaypath);
+      std::ranges::transform(energy_per_massoftopnuc_decaypath_max_over_cells, energy_per_massoftopnuc_decaypath,
+                             energy_per_massoftopnuc_decaypath_max_over_cells.begin(), std::ranges::max);
+    }
+    MPI_Allreduce_safe(std::span{cell_endecay_per_mass}, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce_safe(std::span{energy_per_massoftopnuc_decaypath_max_over_cells}, MPI_MAX, MPI_COMM_WORLD);
+  } else {
+    // the energies of the decay paths are the same in all cells
+    energy_per_massoftopnuc_decaypath_max_over_cells = decay::calc_energy_per_massoftopnuc_decaypath(1.);
+    for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
+      cell_endecay_per_mass[nonemptymgi] =
+          decay::get_modelcell_endecay_per_mass(nonemptymgi, energy_per_massoftopnuc_decaypath_max_over_cells);
+    }
   }
 
   // the cumulative energy of the propagation cells, for the sampling of the pellet cell
@@ -181,7 +203,7 @@ void packet_init(std::span<Packet> packets) {
   printlnlog("Placing pellets...");
   const auto allpktindices = std::ranges::iota_view{0, static_cast<int>(std::ssize(packets))};
   std::ranges::for_each(allpktindices, [&, e_cmf_per_packet](const int n) {
-    place_pellet(e_cmf_per_packet, en_cumulative, n, packets[n], energy_per_massoftopnuc_decaypath);
+    place_pellet(e_cmf_per_packet, en_cumulative, n, packets[n], energy_per_massoftopnuc_decaypath_max_over_cells);
   });
 
   const double e_cmf_total =

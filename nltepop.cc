@@ -521,6 +521,7 @@ void get_element_superlevelpartfuncs(const int nonemptymgi, const int element,
 void nltepop_matrix_add_boundbound(const int nonemptymgi, const int element, const int ion, const double t_mid,
                                    const std::span<const double> s_renorm, RateMatrices& rate_matrices,
                                    const int first_ion_used) {
+  const double proper_time_since_explosion = t_mid / grid::get_lorentz_factor(nonemptymgi);
   const auto T_e = grid::Te_allcells[nonemptymgi];
   const auto clumpednne = grid::get_clumpfactor(nonemptymgi) * grid::get_nne(nonemptymgi);
   const int nlevels = get_nlevels(element, ion);
@@ -567,9 +568,10 @@ void nltepop_matrix_add_boundbound(const int nonemptymgi, const int element, con
       const auto nnlevel_lower = levelpops[lower];
 
       const double epsilon_trans = epsilon_level - epsilon(lower_uniquelevelindex);
-      const double R = rad_deexcitation_ratecoeff(epsilon_trans, globals::alltrans.einstein_A[alltransindex],
-                                                  statweight, lower_statweight, nnlevel, nnlevel_lower, t_mid) *
-                       s_renorm[level];
+      const double R =
+          rad_deexcitation_ratecoeff(epsilon_trans, globals::alltrans.einstein_A[alltransindex], statweight,
+                                     lower_statweight, nnlevel, nnlevel_lower, proper_time_since_explosion) *
+          s_renorm[level];
       const double C =
           col_deexcitation_ratecoeff(T_e, clumpednne, epsilon_trans, statweight, lower_statweight, alltransindex) *
           s_renorm[level];
@@ -601,10 +603,10 @@ void nltepop_matrix_add_boundbound(const int nonemptymgi, const int element, con
       const auto upper_statweight = stat_weight(upper_uniquelevelindex);
       const auto nnlevel_upper = levelpops[upper];
 
-      const double R =
-          rad_excitation_ratecoeff(nonemptymgi, upper_statweight, globals::alltrans.einstein_A[alltransindex],
-                                   epsilon_trans, nnlevel, nnlevel_upper, statweight, alltransindex, t_mid) *
-          s_renorm[level];
+      const double R = rad_excitation_ratecoeff(nonemptymgi, upper_statweight,
+                                                globals::alltrans.einstein_A[alltransindex], epsilon_trans, nnlevel,
+                                                nnlevel_upper, statweight, alltransindex, proper_time_since_explosion) *
+                       s_renorm[level];
 
       const double C =
           col_excitation_ratecoeff(T_e, clumpednne, epsilon_trans, upper_statweight, statweight, alltransindex) *
@@ -2090,14 +2092,14 @@ void nltepop_update_solution_time(const int nonemptymgi, const int nts) {
 
 void nltepop_clear_solution_time(const int nonemptymgi) { solution_time_allcells[nonemptymgi] = -1.; }
 
-// The time interval of the backward Euler step, or no value when the timestep or the cell uses the
-// steady-state equations
+// The time interval of the backward Euler step in the proper time of the cell, or no value when the timestep or the
+// cell uses the steady-state equations
 auto get_time_dependent_dt(const int nonemptymgi, const int nts) -> std::optional<double> {
   if (!timestep_is_time_dependent(nts)) {
     return std::nullopt;
   }
   const double t_prev = prev_solution_time_allcells[nonemptymgi];
-  const double dt = globals::timesteps[nts].mid - t_prev;
+  const double dt = (globals::timesteps[nts].mid - t_prev) / grid::get_lorentz_factor(nonemptymgi);
   if (t_prev <= 0. || dt <= 0.) {
     return std::nullopt;
   }
