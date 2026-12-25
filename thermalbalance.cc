@@ -149,8 +149,6 @@ auto get_heating_ion_coll_deexc(const int nonemptymgi, const int element, const 
   return C_deexc;
 }
 
-// Calculate the heating rates for a given cell. Results are returned via the elements of the heatingrates data
-// structure.
 void calculate_heating_rates(const int nonemptymgi, const float T_e, const float clumpednne,
                              HeatingCoolingRates& heatingcoolingrates, const std::span<const double> bfheatingcoeffs) {
   double C_deexc = 0.;
@@ -205,7 +203,6 @@ auto T_e_eqn_heating_minus_cooling(const double T_e, int nonemptymgi, const doub
     -> double {
   const auto T_e_float = static_cast<float>(T_e);
 
-  // Set new T_e guess for the current cell and update populations
   grid::Te_allcells[nonemptymgi] = T_e_float;
 
   if constexpr (!LTEPOP_EXCITATION_USE_TJ) {
@@ -232,7 +229,6 @@ auto T_e_eqn_heating_minus_cooling(const double T_e, int nonemptymgi, const doub
   const auto nne = grid::get_nne(nonemptymgi);
   const float clumpfactor = grid::get_clumpfactor(nonemptymgi);
 
-  // Then calculate heating and cooling rates
   kpkt::calculate_cooling_rates(nonemptymgi, &heatingcoolingrates);
   if constexpr (BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR) {
     calculate_bfheatingcoeffs(nonemptymgi, bfheatingcoeffs);
@@ -367,7 +363,6 @@ void calculate_ion_heating_cooling_rates(const int nonemptymgi, HeatingCoolingRa
     ffweight_sum += ffweight;
   }
 
-  // give each ion its share of the free-free heating rate
   const double ffheating_per_weight = (ffweight_sum > 0.) ? (heatingcoolingrates.heating_ff / ffweight_sum) : 0.;
   for (auto& ffheating_ion : heatingcoolingrates.heating_ff_ion) {
     ffheating_ion *= ffheating_per_weight;

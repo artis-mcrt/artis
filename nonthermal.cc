@@ -92,10 +92,7 @@ struct ShellParams {
   // the average kinetic energy released in Auger electrons after making a hole in this shell
   float en_auger_ev{NAN};
 
-  ShellParams() {
-    std::ranges::fill(prob_num_auger, 0.);
-    prob_num_auger[0] = 1.;
-  }
+  ShellParams() { prob_num_auger[0] = 1.; }
 };
 
 std::vector<ShellParams> colliondata;
@@ -140,7 +137,6 @@ const auto logengrid_mid = [] {
 constexpr auto sourcevec(const int index) {
   assert_testmodeonly(index >= 0 && index < SFPTS);
 
-  // spread the source over some energy width
   constexpr int source_spread_pts = static_cast<int>(SFPTS * 0.03333) + 1;
   constexpr double source_spread_en = source_spread_pts * DELTA_E;
   constexpr int sourcestartindex = SFPTS - source_spread_pts;
@@ -643,7 +639,6 @@ void read_collion_data() {
           ShellParams collionrow{};
           collionrow.Z = Z;
           collionrow.ionstage = ionstage;
-          collionrow.n = -1;
           collionrow.l = -shellindex;
           collionrow.ionpot_ev = p / EV;
           collionrow.A = -1.;
@@ -786,9 +781,6 @@ static_assert([] {
 constexpr auto xs_ionisation_lotz(const double en_erg, const ShellParams& colliondata_ion, const int electronsinshell)
     -> double {
   const double ionpot = colliondata_ion.ionpot_ev * EV;
-  if (en_erg < ionpot) {
-    return 0.;
-  }
   // relativistic, to match the relativistic correction terms in the Axelrod equation below. The classical
   // betasq = 2 * en_erg / (ME * pow2(CLIGHT)) is 5% high at the 16 keV top of the energy grid, 30% high at 100 keV,
   // and reaches one at 255 keV, where log(1 - betasq) would be undefined and the cross section spuriously zero.
@@ -797,13 +789,6 @@ constexpr auto xs_ionisation_lotz(const double en_erg, const ShellParams& collio
   // 0 < betasq < 1 holds for any finite en_erg >= ionpot, so this only fires on a non-finite input. Both log terms
   // below need it, and without the check a NaN would make part_sigma_shell fail its > 0 test and return a silent zero.
   assert_testmodeonly(betasq > 0. && betasq < 1.);
-
-  const int ioncharge = colliondata_ion.ionstage - 1;
-  const int nbound = colliondata_ion.Z - ioncharge;  // number of bound electrons
-
-  if (nbound <= 0) {
-    return 0.;
-  }
 
   // Equation 3.38 of Axelrod (1980), after Lotz (1967, Z. Phys., 206, 205-211, doi:10.1007/BF01325928). Axelrod writes
   // one of the two logarithms as log10(), which is probably a typo, so this code uses ln() for both. Electrons below
@@ -1022,14 +1007,6 @@ auto calculate_frac_heating(const int nonemptymgi, const std::array<double, SFPT
 
 // fraction of deposited energy that goes into ionisation
 auto get_nt_frac_ionisation(const int nonemptymgi) -> float {
-  if (NT_SCHEME == NonThermalScheme::NT_OFF) {
-    return 0.;
-  }
-  if (NT_SCHEME == NonThermalScheme::NT_AXELRODAPPROX) {
-    // the packets deposit all of their energy as heat in this scheme (see get_nt_frac_heating())
-    return 0.;
-  }
-
   assert_always(nt_solution[nonemptymgi].frac_ionisation >= 0.);
 
   return nt_solution[nonemptymgi].frac_ionisation;
@@ -1579,7 +1556,6 @@ void analyse_sf_solution(const int nonemptymgi, const int timestep, const std::a
   // some ions, and it is empty if nt_excitations_stored is zero.
   double frac_excitation_outside_list = frac_excitation_total;
   if (nt_excitations_stored > 0) {
-    // sort by descending frac_deposition
     std::ranges::SORT_OR_STABLE_SORT(tmp_excitation_list, std::ranges::greater{},
                                      &NonThermalExcitation::frac_deposition);
 
@@ -1752,8 +1728,6 @@ struct ExcitationBand {
 // (a std::map keyed by band width keeps the iteration order deterministic for reproducible builds)
 void sfmatrix_accumulate_excitation(std::map<int, ExcitationBand>& excitationbands, const int nonemptymgi,
                                     const int element, const int ion) {
-  // excitation terms
-
   const int nlevels_all = get_nlevels(element, ion);
   const int nlevels = (nlevels_all > NTEXCITATION_MAXNLEVELS_LOWER) ? NTEXCITATION_MAXNLEVELS_LOWER : nlevels_all;
 
@@ -2140,8 +2114,6 @@ auto sfmatrix_solve(const std::span<const double> sfmatrixuppertri) -> std::arra
 
   solve_upper_triangular(sfmatrixuppertri, rhsvec, yvec_arr);
 
-  // refine the solution
-
   THREADLOCALONHOST std::array<double, SFPTS> yvec_best{};
   THREADLOCALONHOST std::array<double, SFPTS> residual_vec{};
   THREADLOCALONHOST std::array<double, SFPTS> correction_vec{};
@@ -2193,15 +2165,14 @@ auto sfmatrix_solve(const std::span<const double> sfmatrixuppertri) -> std::arra
   }
 
   assert_always(error_best >= 0.);
-  std::ranges::copy(yvec_best, yvec_arr.begin());
 
   if (error_best > acceptable_residual) {
     printlnlog("  SF solver iterative refinement: best solution vector has a max residual of {:g}", error_best);
   }
 
-  assert_always(std::ranges::all_of(yvec_arr, [](double y) { return y >= 0.; }));
+  assert_always(std::ranges::all_of(yvec_best, [](double y) { return y >= 0.; }));
 
-  return yvec_arr;
+  return yvec_best;
 }
 
 }  // anonymous namespace
@@ -2359,17 +2330,12 @@ DEVICE_FUNC auto get_ntlepton_deposition_rate_density(const int nonemptymgi) -> 
 }
 
 auto get_nt_frac_heating(const int nonemptymgi) -> float {
-  if (NT_SCHEME == NonThermalScheme::NT_OFF) {
-    return 1.;
+  if constexpr (NT_SCHEME == NonThermalScheme::NT_SPENCERFANO) {
+    return nt_solution[nonemptymgi].frac_heating;
   }
-  if (NT_SCHEME == NonThermalScheme::NT_AXELRODAPPROX) {
-    // do_ntlepton_deposit() converts every lepton packet to a k-packet in this scheme, so the thermal balance must
-    // also count all of the lepton deposition as heat. The ion balance adds the ionisation rate of Axelrod (1980)
-    // separately.
-    return 1.;
-  }
-  const float frac_heating = nt_solution[nonemptymgi].frac_heating;
-  return frac_heating;
+  // With NT_OFF or NT_AXELRODAPPROX, do_ntlepton_deposit() converts each lepton packet to a k-packet.
+  // With NT_AXELRODAPPROX, the ion balance adds the ionisation rate separately.
+  return 1.F;
 }
 
 DEVICE_FUNC auto nt_ionisation_upperion_probability(const int nonemptymgi, const int element, const int lowerion,
@@ -2649,7 +2615,6 @@ auto solve_spencerfano(const int nonemptymgi, const int timestep, const int iter
     for (int ion = 0; ion < nions; ion++) {
       const double nnion = get_nnion(nonemptymgi, element, ion);
 
-      // skip negligible ions
       if (nnion < MIN_ION_OVER_NNTOT * get_nnion_tot(nonemptymgi)) {
         continue;
       }
