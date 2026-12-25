@@ -386,6 +386,11 @@ jobs:
                   done
                   trap - EXIT
 
+            - name: Compare the values of the Quickstart page with the test run
+              # docs/quickstart.md and docs/planning.md quote values of this test, e.g. the range of the arrival times
+              if: always() && matrix.testname == 'kilonova_1d' && inputs.testmode != 'ON' && env.TEXT_ONLY_CHANGE != 'true'
+              run: python3 scripts/check_docs.py --quickstart-testrun tests/${{ matrix.testname }}_testrun
+
             - name: Prepare for next steps
               if: always() && env.TEXT_ONLY_CHANGE != 'true'
               working-directory: tests/${{ matrix.testname }}_testrun
