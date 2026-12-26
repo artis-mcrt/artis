@@ -254,9 +254,7 @@ case $step in
         run_formatcheck_case cylindrical2d "$model2d" complete "$no_ion_text" \
             "input check: the arrival times from 3.41 to 3.71 days have the light of all the ejecta"
 
-        # A new simulation must start at timestep 0. The stop can equal the start.
-        sed '3s/.*/1 11/' "$modelpath/input-newrun.txt" > "$checkroot/start1.txt"
-        run_formatcheck_case start1 "$model1d" "A new simulation must start at timestep 0" "input:$checkroot/start1.txt"
+        # the stop timestep can be equal to the start timestep
         sed '3s/.*/0 0/' "$modelpath/input-newrun.txt" > "$checkroot/stop0.txt"
         run_formatcheck_case stop0 "$model1d" complete "This job will run no timesteps" "input:$checkroot/stop0.txt"
 

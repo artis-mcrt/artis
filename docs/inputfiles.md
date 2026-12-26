@@ -55,8 +55,6 @@ for a complete example with a comment on every line.
 
 The {term}`timesteps <timestep>`:
 
-- A new simulation must start at timestep 0. A positive `timestep_start` needs `simulation_continued_from_saved` 1
-  and the restart files for that timestep.
 - `timestep_start` must be 0 or more and less than `ntimesteps`. `timestep_finish` must be between `timestep_start` and
   `ntimesteps`, inclusive. A job with equal start and stop timesteps runs no timesteps.
 - Give the number of timesteps as the stop value for the whole model. Long simulations run in several jobs, and the
@@ -427,9 +425,8 @@ Then one row for each level:
 - The statistical weight of each level that the run keeps must be above 0.
 - `sn3d` reads the number of transitions, and it does not use it. The level name is optional, because `sn3d` does
   not read the text after the four values.
-- Give the levels of an ion in order of energy. Below the top ion, `sn3d` uses the first levels for photoionisation.
-  The run stops if a level below the ionisation potential follows a level at or above that potential.
-  For other decreases in energy, `sn3d` gives a warning and continues.
+- Give the levels of an ion in the sequence of their energy. A level with an energy below the energy of the level
+  before gives a warning in the log, and the run continues.
 - An ion that the run keeps must have one level or more.
 
 The level indices start at 0 or at 1, and they must increase by one for each level of an ion. `sn3d` finds the

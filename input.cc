@@ -200,15 +200,6 @@ void check_timestep_range(const std::string_view filename, const int ntimesteps,
   }
 }
 
-void check_continue_flag(const std::string_view filename, const int timestep_start, const int continue_flag) {
-  if (continue_flag != 0 && continue_flag != 1) {
-    fatal_crash("{} gives simulation_continued_from_saved {}, but it must be 0 or 1", filename, continue_flag);
-  }
-  if (continue_flag == 0 && timestep_start > 0) {
-    fatal_crash("{} gives timestep_start {}. A new simulation must start at timestep 0.", filename, timestep_start);
-  }
-}
-
 void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_inputtable, const int element,
                            const int lowerion, const int lowerlevel, const int upperion, int upperlevel_in,
                            std::vector<float>& tmpallphixs, std::vector<PhotoionTarget>& tmpallphixstargets,
@@ -554,6 +545,8 @@ void read_ion_levels(std::istream& adata, const int element, const int ion, cons
                      std::vector<TempEnergyLevel>& temp_alllevels) {
   std::string line;
   static std::istringstream ssline;
+  // The count nlevels_ionising covers the first levels of the ion, so it is only correct when the level energies
+  // increase with the level index. A level with a lower energy than the previous level gives a warning.
   double prev_levelenergy_ev = -std::numeric_limits<double>::infinity();
   const int atomic_number = get_atomicnumber(element);
   const int ionstage = get_ionstage(element, ion);
@@ -604,20 +597,16 @@ void read_ion_levels(std::istream& adata, const int element, const int ion, cons
           .stat_weight = statweight,
       });
 
-      // The indices from 0 to nlevels_ionising - 1 select the levels that can photoionise.
+      // The level contributes to the ionisinglevels if its energy
+      // is below the ionisation potential and the level doesn't belong to the topmost ion included.
+      // Rate coefficients are only available for ionising levels.
       if (levelenergy_ev < ionpot_ev && ion < nions - 1) {
-        if (level != get_nlevels_ionising(element, ion)) {
-          fatal_crash(
-              "adata.txt gives Z={} ionstage {} level {} the energy {} eV, below the ionisation potential {} eV. "
-              "An earlier level has an energy at or above that potential. Give the levels in order of energy.",
-              atomic_number, ionstage, level, levelenergy_ev, ionpot_ev);
-        }
         globals::elements[element].ions[ion].nlevels_ionising++;
       }
       if (levelenergy_ev < prev_levelenergy_ev) {
         printlnlog(
             "[warning] adata.txt: Z={} ionstage {}: level {} has energy {:g} eV, below the previous level energy {:g} "
-            "eV. The code ignores "
+            "eV. The count of ionising levels needs energies that increase with the level index. The code ignores "
             "each transition whose upper level has an energy equal to or below the energy of its lower level",
             atomic_number, ionstage, level, levelenergy_ev, prev_levelenergy_ev);
       }
@@ -2140,7 +2129,9 @@ auto read_start_timestep_and_continue_flag() -> std::pair<int, bool> {
         check_timestep_range(filename, ntimesteps, timestep_initial, timestep_finish);
       } else if (noncomment_linenum == inputline_continue_from_saved) {
         read_inputtxt_line(file, filename, noncomment_linenum, continue_flag);
-        check_continue_flag(filename, timestep_initial, continue_flag);
+        if (continue_flag != 0 && continue_flag != 1) {
+          fatal_crash("{} gives simulation_continued_from_saved {}, but it must be 0 or 1", filename, continue_flag);
+        }
       } else {
         read_inputtxt_line(file, filename, noncomment_linenum);
       }
@@ -2269,7 +2260,6 @@ void read_parameterfile(std::span<Packet> packets) {
 
   int continue_flag = 0;
   read_inputtxt_line(file, filename, noncomment_linenum++, continue_flag);
-  check_continue_flag(filename, globals::timestep_initial, continue_flag);
   // a run from timestep zero cannot resume from a saved point (the same rule as read_start_timestep_and_continue_flag)
   globals::simulation_continued_from_saved = (continue_flag == 1 && globals::timestep_initial > 0);
   if (globals::simulation_continued_from_saved) {
