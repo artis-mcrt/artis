@@ -968,7 +968,7 @@ auto calculate_nlevels_groundterm(const int element, const int ion) -> int {
 
 // Return the index of the ground-level continuum whose edge is closest to nu_edge of an excited level, or -1 if
 // nu_edge is redder than the reddest ground-level continuum. groundcont_nu_edge is in ascending order (red to blue).
-auto search_groundphixslist(const double nu_edge, const int element_in, const int ion_in, const int level_in) -> int {
+auto search_groundphixslist(const double nu_edge) -> int {
   // an atomic dataset where no ground level has a photoionisation table leaves this list empty,
   // which the rest of the code allows for, so do not index into it before checking
   if (globals::nbfcontinua_ground <= 0) {
@@ -982,13 +982,7 @@ auto search_groundphixslist(const double nu_edge, const int element_in, const in
   }
 
   if (i == globals::nbfcontinua_ground) {
-    // an excited level with an edge at or above the bluest ground-level edge is a sign of a second level at the
-    // ground energy
-    fatal_crash(
-        "search_groundphixslist: element {}, ion {}, level {} has edge frequency {:g} at or above the bluest "
-        "ground-level continuum (element {}, ion {}, nu_edge {:g})",
-        element_in, ion_in, level_in, nu_edge, groundcont_element[i - 1], groundcont_ion[i - 1],
-        globals::groundcont_nu_edge[i - 1]);
+    return i - 1;
   }
 
   const double left_diff = nu_edge - globals::groundcont_nu_edge[i - 1];
@@ -1085,7 +1079,7 @@ void setup_phixs_list() {
             const double nu_edge_target0 = get_phixs_threshold(element, ion, level, 0) / H;
             // the ground level uses the ion's own slot, because two ions can have an identical ground threshold
             alllevels_closestgroundlevelcont[uniquelevelindex] =
-                (level == 0) ? groundcontindex : search_groundphixslist(nu_edge_target0, element, ion, level);
+                (level == 0) ? groundcontindex : search_groundphixslist(nu_edge_target0);
           }
 
           for (int phixstargetindex = 0; phixstargetindex < nphixstargets; phixstargetindex++) {
@@ -1625,6 +1619,11 @@ auto read_compositiondata() -> std::vector<int> {
     if (atomicnumber <= 0 || !(mass_amu > 0)) {
       fatal_crash("compositiondata.txt element {} has Z {} and mass {:g}, but both must be positive", element,
                   atomicnumber, mass_amu);
+    }
+    for (int previous_element = 0; previous_element < element; previous_element++) {
+      if (globals::elements[previous_element].anumber == atomicnumber) {
+        fatal_crash("compositiondata.txt has two rows with Z {}, but each element must have one row", atomicnumber);
+      }
     }
     if (nions_readin[element] < 0 ||
         (nions_readin[element] > 0 && nions_readin[element] != (uppermost_ionstage - lowermost_ionstage + 1))) {
@@ -2351,6 +2350,10 @@ void read_parameterfile(std::span<Packet> packets) {
 
   // Sets the number of initial LTE timesteps for NLTE runs
   globals::num_lte_timesteps = parameters.num_lte_timesteps;
+  if (globals::num_lte_timesteps <= 0) {
+    fatal_crash("{} gives num_lte_timesteps {}, but the first timestep must be an LTE timestep", filename,
+                globals::num_lte_timesteps);
+  }
   if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
     // the bins are fitted only after the LTE timesteps, and radfield() reads them from this timestep
     if (globals::num_lte_timesteps > *MULTIBIN_RADFIELD_FIRST_TIMESTEP) {
@@ -2523,20 +2526,17 @@ void read_atomicdata() {
   setup_nlte_levels();
 
   if constexpr (NT_SCHEME != NonThermalScheme::NT_OFF) {
-    // An element without NLTE levels uses the photoionisation balance. With non-thermal ionisation, the balance
-    // does not truncate the ion list, so each ion below the top ion needs a photoionisation table on some level.
+    // Non-thermal ionisation reaches each ion below the top ion. The ion then needs a photoionisation table on some
+    // level, because the recombination to the ion uses the table.
     for (int element = 0; element < get_nelements(); element++) {
-      if (elem_has_nlte_levels(element)) {
-        continue;
-      }
       for (int ion = 0; ion < get_nions(element) - 1; ion++) {
         const bool ion_has_phixs =
             std::ranges::any_of(std::views::iota(0, get_nlevels(element, ion)),
                                 [element, ion](const int level) { return get_nphixstargets(element, ion, level) > 0; });
         if (!ion_has_phixs) {
           fatal_crash(
-              "Z={} ionstage {} has no photoionisation table on any level, but it is below the top ion of an "
-              "element without NLTE levels and non-thermal ionisation is on",
+              "Z={} ionstage {} has no photoionisation table on any level, but it is below the top ion of its element "
+              "and non-thermal ionisation is on",
               get_atomicnumber(element), get_ionstage(element, ion));
         }
       }

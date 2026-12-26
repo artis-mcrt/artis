@@ -202,7 +202,7 @@ Look for the lines `timestep 3 is complete` in `output_0-0.txt`. To run the rema
 - **The composition.** Add each element with a significant mass to `abundances.txt`, and use an atomic database that
   holds these elements (see [Atomic and model data](data.md)).
 - **The nuclides.** Add a column `X_<nuclide>` to `model.txt` for each other radioactive nuclide, e.g. `X_Ni57` and
-  `X_Co57`.
+  `X_Co57`. A nuclide without decay data in `sn3d` does not decay. The log names each such nuclide.
 - **The packets and the shells.** Increase `NUM_PACKETS`, and use enough shells to resolve the density and the
   composition.
 - **The geometry.** A multidimensional model can specify its velocity edges and its composition in one file.

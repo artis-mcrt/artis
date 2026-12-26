@@ -31,11 +31,12 @@ An older {term}`model folder` can hold packet files but no spectra. `scripts/run
 `exspec` if the folder has neither `emission.out` nor `emission.out.zst`.
 
 The requested end of the timestep range limits the latest escape time of the packets. The packet files can also
-hold escapes from earlier jobs. The spectra and the observer light curve use the arrival time, which includes the
-light travel time. A far-side packet can escape before the requested end and arrive after it. For example, an
-escape at 9.5 days can contribute to an arrival bin at 10.5 days.
+hold escapes from earlier jobs. The spectra and the observer light curve use the arrival time. This is the escape time
+minus the light travel time from the centre of the model to the escape point along the packet direction. A packet
+therefore usually arrives before its escape time. Near an edge of a Cartesian or cylindrical grid, a packet can escape
+with a direction towards the centre, and it then arrives after its escape time.
 
-A near-side packet that escapes after the requested end can arrive before it. The packet files cover escape
+A packet that escapes after the requested end can arrive before it. The packet files cover escape
 times through the requested end only. An arrival bin can therefore have nonzero flux and still lack contributions
 from later escapes. Extend the simulation to include those contributions.
 
