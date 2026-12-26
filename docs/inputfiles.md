@@ -676,7 +676,7 @@ three files, they also say how the values come from the source.
 | --- | --- |
 | `betaminusdecays.txt` | A, Z, the Q value [MeV], the mean gamma-ray energy [MeV], the mean electron energy [MeV], the mean neutrino energy [MeV], and the mean life [s]. `sn3d` does not use the neutrino energy. |
 | `alphadecays.txt` | A, Z, the branching ratio of the alpha decay, the branching ratio of the beta-minus decay, the half-life [s], the Q value of the alpha decay [MeV], the Q value of the beta-minus decay [MeV], the mean alpha energy [MeV], the mean gamma-ray energy [MeV], and the mean beta energy [MeV] |
-| `fissiondecays.txt` | A, Z, the Q value [MeV], the gamma-ray energy [MeV], the kinetic energies of the two fragments [MeV], the masses of the two fragments, the atomic numbers of the two fragments, and the mean life [s]. `sn3d` uses A, Z, the Q value, the two kinetic energies, and the mean life. |
+| `fissiondecays.txt` | A, Z, the Q value [MeV], the gamma-ray energy [MeV], the kinetic energies of the two fragments [MeV], the masses of the two fragments, the atomic numbers of the two fragments, and the mean life [s]. `sn3d` uses A, Z, the two kinetic energies, and the mean life. |
 
 - The energies are means for one decay of the parent nuclide, summed over its decay branches.
 - `alphadecays.txt` must have a maximum of one row for each nuclide. For a nuclide that both files hold, `sn3d` keeps
@@ -694,7 +694,7 @@ nuclide:
 
 The third line occurs once for each product, and the yields are in percent for each fission. `sn3d` uses the last yield
 of each row. It stops if the yields of a parent that `fissiondecays.txt` holds do not sum to between 190 and 210
-percent. That range is approximately two nuclei for each fission. The Q value of this file replaces the Q value of
+percent. That range is approximately two nuclei for each fission. `sn3d` takes the Q value from this file, and not from
 `fissiondecays.txt`.
 
 ### The data files of the non-thermal solver

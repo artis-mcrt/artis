@@ -121,7 +121,7 @@ struct ZIsotope {
 };
 // for each atomic number, the (mass number, nuclide index) pairs of that element's nuclides sorted by mass number
 std::vector<std::vector<ZIsotope>> isotopes_of_z;
-bool has_spontaneous_fission = false;
+std::vector<bool> alldecaytypes_is_used;
 using NuclideSet = std::set<std::tuple<int, int>>;  // (atomic number, mass number)
 
 [[nodiscard]] constexpr auto decay_daughters_z_a_prob(const int z_parent, const int a_parent, const DecayType decaytype)
@@ -973,6 +973,7 @@ void read_spontfission_decaydata() {
       fatal_crash("fissiondecays.txt: the nuclide Z={} A={} already has decay data", z_in, a_in);
     }
     nuclides.push_back({.z = z_in, .a = a_in, .meanlife = tau_sec});
+    // read_fissionproduct_data() sets the Q value
     nuclides.back().branchprobs[DECAYTYPE_SPONTFISSION] = 1.;
     // only the kinetic energy carried by the two fragments is deposited locally. The Q column of
     // this file happens to hold almost the same value, but E1 and E2 are the quantity itself.
@@ -1213,8 +1214,12 @@ void init_nuclides(const std::span<const int> custom_zlist, const std::span<cons
     }
   }
 
-  has_spontaneous_fission =
-      std::ranges::any_of(nuclides, [](const auto& nuc) { return nuc.branchprobs[DECAYTYPE_SPONTFISSION] > 0.; });
+  reserve_resize(alldecaytypes_is_used, DecayType::DECAYTYPE_COUNT);
+  for (DecayType decaytype : all_decaytypes) {
+    alldecaytypes_is_used[decaytype] = std::ranges::any_of(
+        std::views::iota(0UZ, nuclides.size()),
+        [decaytype](const auto nucindex) { return get_nuc_decaybranchprob(nucindex, decaytype) > 0.; });
+  }
 
   // Read in data for gamma ray lines and make a list of them in energy order.
   gammapkt::init_gamma_data();
@@ -1224,7 +1229,11 @@ void init_nuclides(const std::span<const int> custom_zlist, const std::span<cons
   }
 }
 
-[[nodiscard]] auto spontaneous_fission_is_used() -> bool { return has_spontaneous_fission; }
+[[nodiscard]] auto decaytype_is_used(const DecayType decaytype) -> bool {
+  assert_testmodeonly(decaytype >= 0);
+  assert_testmodeonly(decaytype < DecayType::DECAYTYPE_COUNT);
+  return alldecaytypes_is_used[decaytype];
+}
 
 // get the decay energy per unit ejecta mass [erg/g] that a model cell releases over the time range of the given
 // per-decaypath energy coefficients (each an energy per unit mass of that decaypath's chain-top nuclide)

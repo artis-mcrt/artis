@@ -326,7 +326,7 @@ void write_deposition_file() {
   }
 
   if (my_rank == 0) {
-    const bool any_fission = decay::spontaneous_fission_is_used();
+    const bool any_fission = decay::decaytype_is_used(decay::DECAYTYPE_SPONTFISSION);
 
     // each deposition.out column after the timestep number: the header name paired with the function computing
     // the value for one timestep row, so that the header and the printed values cannot fall out of alignment

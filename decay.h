@@ -129,7 +129,7 @@ constexpr auto calculate_decaychain(const double firstinitabund, const std::span
 }
 
 void init_nuclides(std::span<const int> custom_zlist, std::span<const int> custom_alist);
-[[nodiscard]] auto spontaneous_fission_is_used() -> bool;
+[[nodiscard]] auto decaytype_is_used(DecayType decaytype) -> bool;
 [[nodiscard]] auto get_nucstring_z(const std::string& strnuc) -> int;
 [[nodiscard]] auto get_nucstring_a(const std::string& strnuc) -> int;
 [[gnu::pure]] [[nodiscard]] auto get_num_nuclides() -> ptrdiff_t;
