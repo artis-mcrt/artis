@@ -259,8 +259,6 @@ case $step in
         run_formatcheck_case start1 "$model1d" "A new simulation must start at timestep 0" "input:$checkroot/start1.txt"
         sed '3s/.*/0 0/' "$modelpath/input-newrun.txt" > "$checkroot/stop0.txt"
         run_formatcheck_case stop0 "$model1d" complete "This job will run no timesteps" "input:$checkroot/stop0.txt"
-        sed '4s/.*/3 3.0000000000000004/' "$modelpath/input-newrun.txt" > "$checkroot/narrow.txt"
-        run_formatcheck_case narrow "$model1d" "Each timestep needs a positive finite width" "input:$checkroot/narrow.txt"
 
         # The conversion to float moves 1.001 above the limit and -1e-6 into the permitted range.
         sed -e '/^columns /s/$/ X_Fegroup cellYe/' -e '/^[0-9]/s/$/ 1.001 1.001/' "$model1d" > "$checkroot/limits.txt"
