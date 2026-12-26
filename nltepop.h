@@ -36,7 +36,11 @@ void nltepop_clear_solution_time(int nonemptymgi);
 [[nodiscard]] auto get_time_dependent_dt(int nonemptymgi, int nts) -> std::optional<double>;
 [[nodiscard]] auto get_nne_prev(int nonemptymgi) -> double;
 
-void solve_nlte_pops_element(int element, int nonemptymgi, int timestep, int nlte_iter);
+// Returns the largest fractional change of a level population that holds at least NLTE_SIGNIFICANT_LEVEL_FRACTION of
+// the element population. Returns 1 if the element changes between an NLTE solution and LTE populations, and 0 if it
+// has LTE populations before and after the call.
+auto solve_nlte_pops_element(int element, int nonemptymgi, int timestep, int nlte_iter) -> double;
+constexpr double NLTE_SIGNIFICANT_LEVEL_FRACTION = 0.01;
 // nltepop_reset_cell() clears the NLTE solution of every element of the cell. The level
 // populations get the -1 marker, and the ranges and the solution time are reset.
 void nltepop_reset_cell(int nonemptymgi);
