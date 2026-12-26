@@ -93,3 +93,14 @@ class TestMergeOutput(unittest.TestCase):
         self.run_script("mergeangleres.py", success=False)
         self.assertEqual(combined.read_bytes(), b"".join(bins))
         self.assertFalse((self.model / "light_curve_res.out").exists())
+
+    def test_write_error_keeps_other_sets(self) -> None:
+        """An error of the file system in one set must not stop the merge of the other sets."""
+        bins = [f"{index}\n".encode() for index in range(get_mabins())]
+        for fileprefix in ["light_curve", "spec"]:
+            for index, data in enumerate(bins):
+                (self.model / f"{fileprefix}_res_{index:02d}.out").write_bytes(data)
+        # the script cannot replace a folder with the merged file
+        (self.model / "light_curve_res.out").mkdir()
+        self.run_script("mergeangleres.py", success=False)
+        self.assertEqual((self.model / "spec_res.out").read_bytes(), b"".join(bins))

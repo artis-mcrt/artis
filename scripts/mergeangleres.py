@@ -83,7 +83,7 @@ def main() -> None:
             # a spherical model or a build without polarisation can omit a whole set of files
             if input_files := get_input_files(fileprefix, mabins):
                 merge_files(fileprefix, input_files)
-        except ValueError as err:
+        except (OSError, ValueError) as err:
             print(f"The script did not merge the {fileprefix} files. {err}", file=sys.stderr)
             failures.append(fileprefix)
     if failures:
