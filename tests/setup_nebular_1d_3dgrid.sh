@@ -18,6 +18,12 @@ tar -xf ../atomicdata_feconi.tar.xz --directory .
 
 setup_nebular_options
 
+setoption GRID_TYPE_OVERRIDE 'GridType::CARTESIAN3D'
+
+setoption MULTIBIN_RADFIELD_FIRST_TIMESTEP '7'
+
+setoption DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP '7'
+
 setoption WRITE_ION_HEATING_COOLING_RATES 'true'
 
 cd -

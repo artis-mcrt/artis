@@ -88,8 +88,9 @@ Each test uses one preset and a reduced atomic dataset from a release of this re
 default test for a change of the code.
 
 This table gives the model of each test and the methods that the test adds to its preset. The setup script
-`tests/setup_<name>.sh` holds each option that the test changes. Each test also sets a small `NUM_PACKETS`, and most
-tests set `KEEP_ESCAPED_GAMMAS`, `RATECOEFF_TABLESIZE`, and the temperature limits. The table omits these options.
+`tests/setup_<name>.sh` holds each option that the test changes, or it calls a function of `tests/setupfuncs.sh` that
+sets the option. Each test also sets a small `NUM_PACKETS`, and most tests set `KEEP_ESCAPED_GAMMAS`,
+`RATECOEFF_TABLESIZE`, and the temperature limits. The table omits these options.
 
 | Test | Model and grid | What the test adds to the preset |
 | --- | --- | --- |
@@ -184,7 +185,8 @@ The workflow gets a token with write access, so it runs only from `main`, and th
 The workflow selects the nearest commit in the history of the branch with a complete CI artifact.
 Each test needs both checksum files and their `.complete` markers.
 
-- CI writes the marker for `results_md5_job0.txt` after `inputcheck` and `job0` succeed and the script writes the full file.
+- CI writes the marker for `results_md5_job0.txt` after `inputcheck` and `job0` succeed and the script writes the full
+  file.
 - The marker for `results_md5_final.txt` also requires `resume` and `exspec` to succeed and the script to write the full
   final file. For `nebular_1d_3dgrid`, CI removes this marker if the comparison with a simulation in one job fails.
 
@@ -222,8 +224,8 @@ The setup script does these steps:
 - `prepare_model_folder` extracts the archive in the model folder and then copies the input files.
 - `setup_classic_model` also makes the `artis` symlink, copies the classic preset and sets the packet count.
 - `set_kilonova_rate_table` sets the size and the temperature limits of the rate table.
-- `set_kilonova_packets_and_rates` sets the packet count before it calls `set_kilonova_rate_table`.
-- `setup_nebular_options` makes the `artis` symlink, copies the nebular preset and sets the common options.
+- `setup_nebular_options` makes the `artis` symlink, copies the nebular preset and sets the packet count and the rate
+  table.
 - `copypreset` copies a preset and makes the symlink `artisoptions_base.h`.
 - `setoption` changes the value of an option in `artisoptions.h`.
 - `setnlevelsmax` sets the maximum number of levels of each ion in `compositiondata.txt`.

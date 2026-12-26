@@ -12,7 +12,9 @@ ln -s ../../ artis
 
 copypreset artisoptions_kilonova_lte.h
 
-set_kilonova_packets_and_rates
+setoption NUM_PACKETS '3.2e5'
+
+set_kilonova_rate_table
 
 setoption KEEP_ESCAPED_GAMMAS 'true'
 
