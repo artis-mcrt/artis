@@ -262,8 +262,6 @@ jobs:
             - name: LLVM Clang Compile classic mode
               run: |
                   ln -sfv artisoptions_classic.h artisoptions.h
-                  # the two clang compilers can have the same version, and the build folder then has the same name
-                  make clean
                   make -j$(nproc) sn3d exspec
 
             # The OpenMP, the STDPAR, and the preset builds use OPTIMIZE=OFF. The plain builds check the link

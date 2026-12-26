@@ -14,7 +14,7 @@ Do not set `CXXFLAGS` or `LDFLAGS` on the command line. A value on the command l
 Makefile, e.g. `-O3` and `-lzstd`.
 
 To add preprocessor flags, e.g. `-I` or `-D`, set `CPPFLAGS` in the environment or on the command line. The Makefile
-gives these flags to the libzstd check and to each compile command, before the flags of `CXXFLAGS`. The name of the
+gives these flags to the probe for libzstd and to each compile command, before the flags of `CXXFLAGS`. The name of the
 build folder then holds `_cppflags` and a checksum of the value, so a change of `CPPFLAGS` needs no `make clean`.
 
 The compiler packages of conda can export `CPPFLAGS` with `-D_FORTIFY_SOURCE=2`. A build with `OPTIMIZE=OFF` can then
