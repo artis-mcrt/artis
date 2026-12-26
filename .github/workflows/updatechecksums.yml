@@ -58,7 +58,6 @@ jobs:
               run: echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
             - name: Find latest CI checksums artifact for this branch
-              id: findartifact
               env:
                   GH_TOKEN: ${{ github.token }}
                   BRANCH: ${{ inputs.branch }}
