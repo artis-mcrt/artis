@@ -98,7 +98,7 @@ For a run from 170 to 250 days, the check gives these lines.
 ```text
 input check: the arrival times from 177.04 to 239.65 days have the light of all the ejecta, for a run that stops before timestep 50 at 250.00 days.
 input check: the spectrum at 220 days is the spectrum of timestep 33, from 219.28 to 220.97 days. It has the light of all the ejecta.
-input check: the spectrum at 240 days is the spectrum of timestep 44, from 238.69 to 240.54 days. It does not have the light of all the ejecta. For this spectrum, the run must stop at 250.93 days or later.
+input check: the spectrum at 240 days is the spectrum of timestep 44, from 238.69 to 240.54 days. It does not have the light of all the ejecta. For this spectrum, the run must stop at 250.94 days or later.
 ```
 
 Read the line for each spectrum. The check can finish with `input check: complete` even if a spectrum lacks light

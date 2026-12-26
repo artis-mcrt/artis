@@ -63,11 +63,8 @@ double min_den{-1.};  // minimum model density
 
 int first_input_cellid{-1};  // auto-determine first cell index in model.txt (usually 1 or 0)
 
-void set_initelectronfrac(const int modelgridindex, const float electronfrac) {
-  if (std::isnan(electronfrac) || electronfrac < 0. || electronfrac > 1.001) {
-    fatal_crash("input Ye {:g} for cell {} is outside the physical range [0, 1]", electronfrac, modelgridindex);
-  }
-  modelgrid_input[modelgridindex].initelectronfrac = electronfrac;
+[[nodiscard]] constexpr auto is_valid_electron_fraction(const double electronfrac) -> bool {
+  return electronfrac >= 0. && electronfrac <= 1.001;
 }
 
 void read_possible_yefile() {
@@ -91,17 +88,16 @@ void read_possible_yefile() {
     }
 
     const int last_mgi = get_npts_model() - 1;
-    int cells_set = 0;
     bool has_first_or_last_cell = false;
     for (int n = 0; n < nlines_in; n++) {
       int cellnumberin = -1;
-      float initelecfrac = 0.;
-      if (!(filein >> cellnumberin >> initelecfrac)) {
+      std::string electron_fraction_text;
+      if (!(filein >> cellnumberin >> electron_fraction_text)) {
         fatal_crash("Ye.txt ends or has an unreadable value after {} of its {} cell lines", n, nlines_in);
       }
       // Ye.txt uses the same cell ids as model.txt. read_ejecta_model() detects the id of the first
       // cell (0 or 1) and stores it in first_input_cellid before this function runs.
-      const int mgi = cellnumberin - first_input_cellid;
+      const auto mgi = static_cast<ptrdiff_t>(cellnumberin) - first_input_cellid;
       if (mgi < 0 || mgi > last_mgi) {
         // An out-of-range id is a sign of a cell id mismatch with model.txt. A silently shifted
         // electron fraction would give wrong grey opacities in every cell.
@@ -109,10 +105,16 @@ void read_possible_yefile() {
                     mgi, last_mgi, first_input_cellid);
       }
       has_first_or_last_cell = has_first_or_last_cell || mgi == 0 || mgi == last_mgi;
-      set_initelectronfrac(mgi, initelecfrac);
-      cells_set++;
+      double initelecfrac = 0.;
+      auto fraction_token = std::string_view{electron_fraction_text};
+      if (!parse_next_token(fraction_token, initelecfrac) || !is_valid_electron_fraction(initelecfrac)) {
+        fatal_crash("Ye.txt gives Ye {} for cell {}, but Ye must be between 0 and 1.001.", electron_fraction_text,
+                    cellnumberin);
+      }
+      // Read the float directly. Two conversions can move a value across an opacity limit.
+      assert_always(std::istringstream{electron_fraction_text} >> modelgrid_input[mgi].initelectronfrac);
     }
-    if (cells_set > 0 && !has_first_or_last_cell) {
+    if (nlines_in > 0 && !has_first_or_last_cell) {
       // A file with either boundary id would hit the out-of-range stop above under the other id
       // convention. A sparse file with neither boundary id gives no such confirmation, e.g. a
       // 1-based file for a 0-based model would read with a one-cell shift.
@@ -121,8 +123,8 @@ void read_possible_yefile() {
           "that its ids follow model.txt",
           last_mgi);
     }
-    printlnlog("Ye.txt: set the initial electron fraction for {} of {} model cells (ids follow model.txt, first id {})",
-               cells_set, get_npts_model(), first_input_cellid);
+    printlnlog("Ye.txt has {} rows for {} model cells. The first cell in model.txt has the number {}.", nlines_in,
+               get_npts_model(), first_input_cellid);
   }
   MPI_Barrier_allranks();
 }
@@ -161,26 +163,6 @@ void report_negative_input_massfracs() {
       printlnlog("Z={} A={})", first_negative_massfrac_z, first_negative_massfrac_a);
     }
   }
-}
-
-void set_ffegrp(const int modelgridindex, float x) {
-  if (!(x >= 0.)) {
-    if (!(x > -1e-6)) {
-      fatal_crash("Fe-group mass fraction {:g} is negative in cell {}", x, modelgridindex);
-    }
-    count_negative_input_massfrac(modelgridindex, -1, -1, x);
-    x = 0.;
-  }
-
-  if (x > 1.001) {
-    fatal_crash("model.txt gives the Fe-group mass fraction {:g} in cell {}, but a mass fraction must be 1 or less", x,
-                modelgridindex);
-  }
-  modelgrid_input[modelgridindex].ffegrp = x;
-}
-
-void set_initenergyq(const int modelgridindex, const float initenergyq) {
-  modelgrid_input[modelgridindex].initenergyq = initenergyq;
 }
 
 [[nodiscard]] constexpr auto is_otherstable_column(const std::string_view colname) -> bool {
@@ -255,6 +237,9 @@ void parse_model_headerline(const std::string& line, std::vector<int>& zlist, st
       zlist.push_back(z);
       alist.push_back(a);
     } else {
+      if (token == "cellYe") {
+        token = "Ye";
+      }
       if (std::ranges::find(colnames, token) != colnames.end()) {
         fatal_crash("the model.txt header line has the column {} two times", token);
       }
@@ -302,13 +287,13 @@ struct ModelFileReader {
   }
 };
 
-// The limits of a value of a model.txt column, which the reader of a cell with density also applies when it stores the
-// value. A mass fraction can be below zero by the rounding of the file. A NaN is outside each limit.
+// Check the input before the conversion to float. The conversion can move a value across a limit.
 [[nodiscard]] auto is_valid_model_column_value(const std::string& colname, const bool is_tracked_nuclide,
                                                const double value) -> bool {
   constexpr double massfrac_min = -1e-6;
   if (is_tracked_nuclide) {
-    return value > massfrac_min && value <= 1.;
+    // the grid holds a float, thus a double above 1 by a rounding error is valid
+    return value > massfrac_min && static_cast<float>(value) <= 1.F;
   }
   if (colname == "X_Fegroup") {
     return value > massfrac_min && value <= 1.001;
@@ -316,8 +301,8 @@ struct ModelFileReader {
   if (is_otherstable_column(colname)) {
     return value > massfrac_min;
   }
-  if (colname == "cellYe" || colname == "Ye") {
-    return value >= 0. && value <= 1.001;
+  if (colname == "Ye") {
+    return is_valid_electron_fraction(value);
   }
   if (colname == "q") {
     return value >= 0.;
@@ -349,13 +334,11 @@ void read_model_radioabundances(ModelFileReader& fmodel, std::string_view& remai
     if (!parse_next_token(remainder, valuein)) {
       fatal_crash("model.txt cell {} has no readable value for the column {}", mgi, colnames[i]);
     }
+    if (!is_valid_model_column_value(colnames[i], nucindexlist[i] >= 0, valuein)) {
+      fatal_crash("model.txt cell {} has the value {} in the column {}, which is outside the limits of that column.",
+                  mgi, valuein, colnames[i]);
+    }
     if (!keepcell) {
-      if (!is_valid_model_column_value(colnames[i], nucindexlist[i] >= 0, valuein)) {
-        fatal_crash(
-            "model.txt cell {} has the value {:g} in the column {}, which is outside the limits of that column. The "
-            "line of a cell with a density of zero must also hold valid values",
-            mgi, valuein, colnames[i]);
-      }
       continue;
     }
 
@@ -363,27 +346,21 @@ void read_model_radioabundances(ModelFileReader& fmodel, std::string_view& remai
       set_modelinitnucmassfrac(mgi, nucindexlist[i], static_cast<float>(valuein));
     } else if (is_otherstable_column(colnames[i])) {
       // the columns have the sequence of model_otherstable_atomic_numbers
-      if (valuein < 0.) {
-        if (valuein <= -1e-6) {
-          fatal_crash("model.txt cell {} has the negative value {:g} in the column {}", mgi, valuein, colnames[i]);
-        }
-        valuein = 0.;
-      }
       model_otherstable_massfracs[(static_cast<ptrdiff_t>(mgi) * num_otherstable_columns) + otherstable_column] =
-          static_cast<float>(valuein);
+          static_cast<float>(std::max(valuein, 0.));
       otherstable_column++;
     } else if (colnames[i] == "X_Fegroup") {
-      set_ffegrp(mgi, static_cast<float>(valuein));
-    } else if (colnames[i] == "cellYe" || colnames[i] == "Ye") {
-      set_initelectronfrac(mgi, static_cast<float>(valuein));
+      if (valuein < 0.) {
+        count_negative_input_massfrac(mgi, -1, -1, valuein);
+        valuein = 0.;
+      }
+      modelgrid_input[mgi].ffegrp = static_cast<float>(valuein);
+    } else if (colnames[i] == "Ye") {
+      modelgrid_input[mgi].initelectronfrac = static_cast<float>(valuein);
     } else if (colnames[i] == "q") {
       // The q column holds the trapped radiation energy per mass at t_model. It already includes the adiabatic
       // losses before t_model. The energy of a comoving mass element falls as 1/t, so the value is scaled to tmin.
-      if (!(valuein >= 0.)) {
-        fatal_crash("model.txt cell {} has the value {:g} in the column q, but the value must be zero or positive", mgi,
-                    valuein);
-      }
-      set_initenergyq(mgi, static_cast<float>(valuein * t_model / globals::tmin));
+      modelgrid_input[mgi].initenergyq = static_cast<float>(valuein * t_model / globals::tmin);
     } else if (colnames[i] == "tracercount") {
       ;
     } else {
@@ -983,7 +960,8 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
     // Check the element mass fractions of one cell with density, and store those of the elements with atomic data.
     // elem_massfracs_in holds the mass fraction of each element from Z=1 upwards.
     const auto store_cell_elem_massfracs = [&](const int mgi,
-                                               const std::array<float, max_atomic_number>& elem_massfracs_in) {
+                                               const std::array<float, max_atomic_number>& elem_massfracs_in,
+                                               const auto& isotope_massfracs_by_z) {
       // a sum above one is not physical. The limit permits the rounding of the values in the file.
       const double elem_massfrac_sum = std::accumulate(elem_massfracs_in.begin(), elem_massfracs_in.end(), 0.);
       if (elem_massfrac_sum > 1. + 1e-3) {
@@ -992,40 +970,30 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
       }
 
       bool has_mass_in_composition_elements = false;
-      const auto tracked_isotope_massfrac_sum_by_atomic_number = get_tracked_isotope_massfrac_sum_by_atomic_number(mgi);
-
       for (int element = 0; element < nelements; element++) {
-        // set the mass fraction of each element that the atomic data includes
         const int atomic_number = get_atomicnumber(element);
         const float elemmassfrac = elem_massfracs_in[atomic_number - 1];
         assert_always(elemmassfrac >= 0.);
-
-        // read_ejecta_model() has already set the nuclide mass fractions. Check here, while
-        // the mass fractions are still exactly as the input files gave them, that abundances.txt gives the
-        // element at least as much mass as model.txt gives its tracked isotopes. Any later mapping rescale
-        // changes the nuclide mass fractions but not the elemental ones, so this cannot be tested afterwards.
-        // a small negative remainder is allowed for roundoff error
-        const double tracked_isotope_massfrac_sum = tracked_isotope_massfrac_sum_by_atomic_number[atomic_number];
-        if ((elemmassfrac - tracked_isotope_massfrac_sum) < -1e-2) {
-          fatal_crash(
-              "{} cell {} gives the mass fraction {:g} for Z={}, but the nuclide columns of model.txt give this "
-              "element the larger mass fraction {:g}",
-              massfrac_source, mgi, elemmassfrac, atomic_number, tracked_isotope_massfrac_sum);
-        }
-
         elem_massfracs_of_mgi[(static_cast<size_t>(mgi) * nelements) + element] = elemmassfrac;
         has_mass_in_composition_elements =
             has_mass_in_composition_elements ||
-            (get_nions(element) > 0 && (elemmassfrac > 0.F || tracked_isotope_massfrac_sum > 0.));
+            (get_nions(element) > 0 && (elemmassfrac > 0.F || isotope_massfracs_by_z[atomic_number] > 0.));
       }
 
       CellMassfracsWithoutAtomicData cell_without_atomic_data{.mgi = mgi};
       const double cell_mass_msun = get_rho_tmin(mgi) * get_inputcellvolume(mgi) / MSUN;
       for (int elem_z_index = 0; elem_z_index < max_atomic_number; elem_z_index++) {
+        // Check every element before the grid map can rescale its nuclide mass fractions.
+        const double isotope_massfrac_sum = isotope_massfracs_by_z[elem_z_index + 1];
+        if ((elem_massfracs_in[elem_z_index] - isotope_massfrac_sum) < -1e-2) {
+          fatal_crash(
+              "{} cell {} gives the mass fraction {:g} for Z={}, but the nuclide columns of model.txt give this "
+              "element the larger mass fraction {:g}",
+              massfrac_source, mgi, elem_massfracs_in[elem_z_index], elem_z_index + 1, isotope_massfrac_sum);
+        }
         if (!has_atomic_data_of_elem_z_index[elem_z_index]) {
           // the nuclide columns of model.txt can give an element more mass than abundances.txt
-          const double massfrac = std::max<double>(elem_massfracs_in[elem_z_index],
-                                                   tracked_isotope_massfrac_sum_by_atomic_number[elem_z_index + 1]);
+          const double massfrac = std::max<double>(elem_massfracs_in[elem_z_index], isotope_massfrac_sum);
           cell_without_atomic_data.massfracs_of_elem_z_index[elem_z_index] = massfrac;
           cell_without_atomic_data.massfrac_sum += massfrac;
           masses_without_atomic_data_msun[elem_z_index] += massfrac * cell_mass_msun;
@@ -1050,10 +1018,10 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
         // every element with mass in this cell has no atomic data, so list them for the user
         std::string elements_without_atomic_data;
         for (int elem_z_index = 0; elem_z_index < std::ssize(elem_massfracs_in); elem_z_index++) {
-          if (elem_massfracs_in[elem_z_index] > 0.F) {
+          const double massfrac = cell_without_atomic_data.massfracs_of_elem_z_index[elem_z_index];
+          if (massfrac > 0.) {
             atomic_numbers_without_atomic_data.insert(elem_z_index + 1);
-            elements_without_atomic_data +=
-                std::format(" Z={} ({:.2e})", elem_z_index + 1, elem_massfracs_in[elem_z_index]);
+            elements_without_atomic_data += std::format(" Z={} ({:.2e})", elem_z_index + 1, massfrac);
           }
         }
         if (ncells_emptied <= max_warnings) {
@@ -1088,7 +1056,7 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
         for (int elem_z_index = 0; elem_z_index < max_atomic_number; elem_z_index++) {
           elem_massfracs_in[elem_z_index] = static_cast<float>(elem_massfracs_double[elem_z_index]);
         }
-        store_cell_elem_massfracs(mgi, elem_massfracs_in);
+        store_cell_elem_massfracs(mgi, elem_massfracs_in, tracked_isotope_massfrac_sum_by_atomic_number);
       }
       model_otherstable_massfracs.clear();
       model_otherstable_massfracs.shrink_to_fit();
@@ -1137,7 +1105,7 @@ auto read_elem_abundances() -> std::tuple<std::vector<float>, int> {
         }
 
         if (get_rho_tmin(mgi) > 0.) {
-          store_cell_elem_massfracs(mgi, elem_massfracs_in);
+          store_cell_elem_massfracs(mgi, elem_massfracs_in, get_tracked_isotope_massfrac_sum_by_atomic_number(mgi));
         }
       }
     }
@@ -1203,7 +1171,6 @@ void read_ejecta_model() {
   std::string line;
   std::optional<GridType> detected_model_type{};
 
-  // two integers on the first line of the model file
   int npts_0 = 0;  // total model points for 1D/3D, and number of points in r for 2D
   int npts_1 = 0;  // number of points in z for 2D
   // The first line of a file of format version 2 is "format_version 2". Such a file has a header of keys in place
@@ -1239,16 +1206,21 @@ void read_ejecta_model() {
     if (firstword == "coordinates") {
       fatal_crash("model.txt: the key coordinates needs the line 'format_version 2' as the first line of the file");
     }
-    auto ssline = std::istringstream{line};
-    ssline >> npts_0;
-    if (npts_0 <= 0) {
+    auto cell_counts = std::string_view{line}.substr(0, line.find('#'));
+    if (!parse_next_token(cell_counts, npts_0) || npts_0 <= 0) {
       fatal_crash("model.txt: could not read a positive cell count from the first line '{}'", line);
     }
-    if (ssline >> npts_1) {
+    if (!trim_token_whitespace(cell_counts).empty()) {
+      if (!parse_next_token(cell_counts, npts_1) || npts_1 <= 0 || !trim_token_whitespace(cell_counts).empty()) {
+        fatal_crash("model.txt gives '{}', but a cylindrical grid needs two positive cell counts.", line);
+      }
       // second number on the line for 2D means the line was n_r n_z
       detected_model_type = GridType::CYLINDRICAL2D;
       printlnlog("Detected 2D model");
       npts_model = static_cast<ptrdiff_t>(npts_0) * npts_1;
+      if (npts_model > std::numeric_limits<int>::max()) {
+        fatal_crash("model.txt gives {} cells. The cell count exceeds the range of an int.", npts_model);
+      }
     } else {
       npts_model = npts_0;
     }
@@ -1273,22 +1245,31 @@ void read_ejecta_model() {
     if (!fmodel.getline(line)) {
       fatal_crash("model.txt ends after the snapshot time, before the vmax line or the first cell");
     }
-    if (!line.starts_with('#')) {
-      double num_after_vmax{NAN};
-      auto sslinevmax = std::istringstream{line};
-      if ((sslinevmax >> globals::vmax) && !(sslinevmax >> num_after_vmax)) {
-        // single value on the line is a vmax, so 2D or 3D
-        // if it's not already know to be 2D (based on n_r n_z line), then it's 3D
-        if (detected_model_type != GridType::CYLINDRICAL2D) {
-          detected_model_type = GridType::CARTESIAN3D;
-          printlnlog("Detected 3D model");
-        }
+    auto vmax_line = std::string_view{line}.substr(0, line.find('#'));
+    const bool line_has_only_comment = trim_token_whitespace(vmax_line).empty();
+    const bool starts_with_number = parse_next_token(vmax_line, globals::vmax);
+    double vel_r_max_kmps{NAN};
+    if (starts_with_number && trim_token_whitespace(vmax_line).empty()) {
+      const bool vmax_in_range = globals::vmax > 0. && globals::vmax < std::min(CLIGHT, CLIGHT_PROP);
+      if (!vmax_in_range) {
+        fatal_crash("model.txt gives vmax {} cm/s. The value must be above 0 and below {} cm/s.", globals::vmax,
+                    std::min(CLIGHT, CLIGHT_PROP));
       }
-    }
-    if (!detected_model_type.has_value()) {
+      if (!detected_model_type.has_value()) {
+        detected_model_type = GridType::CARTESIAN3D;
+        printlnlog("Detected 3D model");
+      }
+    } else if (!detected_model_type.has_value() &&
+               (line_has_only_comment || (starts_with_number && parse_next_token(vmax_line, vel_r_max_kmps)))) {
+      // the first cell line of a 1D model starts with the cell id and the outer velocity
       detected_model_type = GridType::SPHERICAL1D;
       printlnlog("Detected 1D model");
       fmodel.lines_read_ahead.push_back(line);
+    } else {
+      fatal_crash(
+          "model.txt must give only vmax in cm/s on the line after the snapshot time, or the first cell of a 1D "
+          "model. The line is '{}'.",
+          line);
     }
   }
 

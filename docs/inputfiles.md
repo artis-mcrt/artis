@@ -55,8 +55,8 @@ for a complete example with a comment on every line.
 
 The {term}`timesteps <timestep>`:
 
-- `timestep_start` must be 0 or more, and it must be less than `ntimesteps`. `timestep_finish` must not be less than
-  `timestep_start`, and it must not be more than `ntimesteps`.
+- `timestep_start` must be 0 or more and less than `ntimesteps`. `timestep_finish` must be between `timestep_start` and
+  `ntimesteps`, inclusive. A job with equal start and stop timesteps runs no timesteps.
 - Give the number of timesteps as the stop value for the whole model. Long simulations run in several jobs, and the
   wall-time mechanism (`sn3d -w`) advances the start timestep at each restart and keeps the stop value.
 - A smaller stop value makes the simulation stop earlier, e.g. to examine the partial results. The simulation continues
@@ -164,7 +164,7 @@ The columns of each cell:
 | `rho` | 2D, 3D | The density [g/cm^3] at `t_model`. A value of zero gives an empty cell. A negative value stops the run, and also a value that is too large for a 32-bit float. |
 | `X_Fegroup` | all | The mass fraction of the iron-group elements. The value must not be above 1.001, which permits a rounding error. `sn3d` treats a negative value as it treats a negative `X_<nuclide>` value. |
 | `X_<nuclide>` | all | The mass fraction of one nuclide at `t_model`, e.g. `X_Ni56`. The name has the element symbol and the mass number, and its case has no effect. `X_n1` is the mass fraction of the free neutrons. `sn3d` does not decay the free neutrons, thus it does not use this column, and the log names the column as ignored. Each other mass number after `n` gives nitrogen, e.g. `X_N14`. A nuclide without decay data in `sn3d` does not decay, and the log names each such nuclide. A mass number below the atomic number stops the run. Two columns that give the same nuclide also stop the run, e.g. `X_Ni56` and `X_ni56`. The value must be in the range from 0 to 1. `sn3d` sets a negative value above -1e-6 to 0, and a value at or below that limit stops the run. |
-| `Ye` or `cellYe` | all | The electron fraction, which is the number of electrons per baryon. In neutral matter, it is equal to the number of protons per baryon. The grey opacity method `TANAKA2020_ELECTRONFRAC` needs a positive value in each cell with matter. |
+| `Ye` or `cellYe` | all | The electron fraction, which is the number of electrons per baryon. Use only one of these two column names. In neutral matter, it is equal to the number of protons per baryon. The grey opacity method `TANAKA2020_ELECTRONFRAC` needs a positive value in each cell with matter. |
 | `q` | all | The trapped radiation energy per mass [erg/g] at `t_model`. The value must not be negative. |
 
 More rules for the cells:
@@ -363,9 +363,10 @@ The file has one row for each cell of `model.txt`, also for an empty cell, in th
 <cell id> <X of Z=1> <X of Z=2> <X of Z=3> ...
 ```
 
-The values start at hydrogen and continue through the atomic numbers. A row can end after the last element that the
-model needs. A value must not be negative. `sn3d` sets a negative value above -1e-6 to 0, and a value at or below
-that limit stops the run.
+The values start at hydrogen and continue through the atomic numbers. A row can end early, and each later element then
+has the mass fraction 0. The row must include each element that has mass in the nuclide columns of `model.txt`, also an
+element that is not in `compositiondata.txt`. A value must not be negative. `sn3d` sets a negative value above -1e-6
+to 0, and a value at or below that limit stops the run.
 
 `sn3d` uses the values without normalisation, so they must be true mass fractions. The sum of the values of a cell
 can be less than 1. The sum includes each value of the cell, also the value of an element that is not in
@@ -503,7 +504,9 @@ Then each table of `phixsdata_v2.txt` has this layout:
 - A negative upper level index, e.g. -1, gives a list of target levels. The probabilities of the target levels must
   sum to 1 within 0.01, and each target level must occur only once. Each probability must be above 0.
 - Each target level must be a level that the run keeps for the upper ion. A target above the level limit of
-  `compositiondata.txt` stops the run. An upper ion with one level from `SINGLE_LEVEL_TOP_ION` is the exception.
+  `compositiondata.txt` stops the run.
+- With `SINGLE_LEVEL_TOP_ION`, the highest ion stage of each element has only its ground level. The run then uses that
+  level as the only target, and `sn3d` does not check the rows of target levels of these tables.
 - With non-thermal ionisation (`NT_SCHEME`), each ion below the highest ion stage of its element must have a table
   for one level or more.
 - `sn3d` reads the threshold energy and does not use it. The threshold comes from the level energies of `adata.txt`.
