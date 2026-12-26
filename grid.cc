@@ -1028,6 +1028,15 @@ void do_MPI_Bcast_nlte_solution_ranges(const ptrdiff_t nstart_nonempty, const pt
                  root_node_id, globals::mpi_comm_internode);
 }
 
+[[nodiscard]] auto get_kappagrey_from_Ye(const float Ye) -> double {
+  // Each upper limit includes equality. Use the precision of the electron fraction in the model.
+  constexpr auto kappa_table = std::to_array<std::pair<float, double>>(
+      {{0.10F, 19.5}, {0.15F, 32.2}, {0.20F, 22.3}, {0.25F, 5.6}, {0.30F, 5.36}, {0.35F, 3.3}});
+  const auto* const entry =
+      std::ranges::find_if(kappa_table, [Ye](const auto& ye_kappa) { return Ye <= ye_kappa.first; });
+  return (entry != kappa_table.end()) ? entry->second : 0.96;
+}
+
 [[nodiscard]] auto calculate_cell_kappagrey(const int nonemptymgi) -> float {
   const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
   double kappa = 0.;
@@ -1050,12 +1059,7 @@ void do_MPI_Bcast_nlte_solution_ranges(const ptrdiff_t nstart_nonempty, const pt
             mgi);
       }
 
-      // pairs of (upper Ye limit, kappa [cm^2/g])
-      constexpr auto kappa_table = std::to_array<std::pair<double, double>>(
-          {{0.1, 19.5}, {0.15, 32.2}, {0.20, 22.3}, {0.25, 5.6}, {0.30, 5.36}, {0.35, 3.3}});
-      const auto* const entry =
-          std::ranges::find_if(kappa_table, [Ye](const auto& ye_kappa) { return Ye <= ye_kappa.first; });
-      kappa = (entry != kappa_table.end()) ? entry->second : 0.96;
+      kappa = get_kappagrey_from_Ye(Ye);
       break;
     }
 

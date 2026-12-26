@@ -35,7 +35,10 @@ auto choose_gamma_ray(int nucindex, rngstate_type& rngstate) -> double;
 
 // Sample an energy loss factor f from the Klein-Nishina distribution, by bisecting for the f at which the
 // partial cross section reaches the fraction zrand of the total.
-[[nodiscard]] inline auto choose_f(const double xx, const double zrand) -> double {
+[[nodiscard]] constexpr auto choose_f(const double xx, const double zrand) -> double {
+  if (zrand == 0.) {
+    return 1.;  // The partial cross section is zero. The relative error has no value here.
+  }
   double f_max = 1 + (2 * xx);
   double f_min = 1;
 
@@ -63,6 +66,8 @@ auto choose_gamma_ray(int nucindex, rngstate_type& rngstate) -> double;
   assert_testmodeonly(ftry <= ((2 * xx) + 1.));
   return ftry;
 }
+
+static_assert(choose_f(1., 0.) == 1.);
 
 // Compute the mean energy converted to non-thermal electrons times the Klein-Nishina cross section.
 constexpr auto meanf_sigma(const double x) -> double {

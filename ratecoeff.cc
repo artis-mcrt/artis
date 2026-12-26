@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <istream>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
@@ -611,9 +612,8 @@ DEVICE_FUNC auto get_continuum_nu_from_cumulative_probability(const double nu_th
   const double nu_table_step = nu_threshold * globals::NPHIXSNUINCREMENT;
   const double table_step_over_thermal_width = nu_table_step / thermal_width;
   const double boltzmann_factor_table_step = std::exp(-table_step_over_thermal_width);
-  // nearest integer, because nvc++ has no std::lround for a device
-  const int table_interval_count =
-      static_cast<int>(std::floor(((last_phixs_nuovernuedge - 1.) / globals::NPHIXSNUINCREMENT) + 0.5));
+  const int table_interval_count = phixs_interval_count;
+  assert_always(table_interval_count >= 0 && table_interval_count < std::ssize(photoion_xs));
 
   // Give g_n = M_n(t) / t^(n + 1) for n = 0 to 4, where M_n(t) is the integral of t'^n * exp(-t') from 0 to
   // t = thermal_offset. The division by t^(n + 1) keeps the values finite for a small t: g_n goes to 1 / (n + 1).

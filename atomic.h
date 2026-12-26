@@ -25,8 +25,22 @@ inline int includedions = 0;
 // number of levels of all elements combined
 inline int includedlevels = 0;
 
-// last photoion cross section point as a factor of nu_edge = last_phixs_nuovernuedge
+// The upper limit of the photoionisation integrals in units of nu_edge.
 inline double last_phixs_nuovernuedge;
+inline int phixs_interval_count;
+
+inline void set_phixs_integration_range(const bool use_v2_grid) {
+  if (use_v2_grid) {
+    // A small step can cause large errors if we derive the count from the rounded frequency ratio.
+    phixs_interval_count = globals::NPHIXSPOINTS - 1;
+    last_phixs_nuovernuedge = 1. + (globals::NPHIXSNUINCREMENT * phixs_interval_count);
+  } else {
+    // Without phixsdata_v2.txt, the integrals stop at 10 * nu_edge before the last table point.
+    last_phixs_nuovernuedge = 10.;
+    phixs_interval_count = static_cast<int>(std::round((last_phixs_nuovernuedge - 1.) / globals::NPHIXSNUINCREMENT));
+  }
+  assert_always(phixs_interval_count >= 0 && phixs_interval_count < globals::NPHIXSPOINTS);
+}
 
 [[gnu::pure]] inline auto get_includedlevels() -> int { return includedlevels; }
 
