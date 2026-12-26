@@ -28,8 +28,7 @@ def main() -> None:
         slurmoutfile for modelpath in args.modelpaths for slurmoutfile in modelpath.glob("slurm-*.out")
     )
     jobs: list[dict[str, Path | str | float | int | datetime | time.struct_time]] = [
-        {"slurmoutfile": slurmoutfile, "jobid": str(slurmoutfile.name).removeprefix("slurm-").removesuffix(".out")}
-        for slurmoutfile in slurmoutfiles
+        {"slurmoutfile": slurmoutfile} for slurmoutfile in slurmoutfiles
     ]
 
     for jobdict in jobs:
@@ -120,7 +119,8 @@ def main() -> None:
             job_ncores = int(str(jobdict["ntasks"])) * int(str(jobdict.get("cpus-per-task", "1")))
         else:
             # a Slurm log of an old job script logs ntasks only after a clean finish
-            job_ncores = ncores
+            # only an sn3d job can use the core count of the other sn3d jobs
+            job_ncores = ncores if sn3d_started else None
         run_finished = bool(jobdict.get("run_finished", False))
         struct_time_run_start = jobdict.get("time_run_start")
         time_error = jobdict.get("time_error")
@@ -157,10 +157,8 @@ def main() -> None:
         job_core_hours: float | None = None
         estimate = False
         if "CPU core hrs" in jobdict:
-            try:
+            with contextlib.suppress(ValueError):
                 job_core_hours = float(str(jobdict["CPU core hrs"]))
-            except ValueError:
-                job_core_hours = None
         if (
             job_core_hours is None
             and jobtype != "unknown"

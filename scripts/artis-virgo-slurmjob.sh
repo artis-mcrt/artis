@@ -42,11 +42,9 @@ export LDFLAGS="-Wl,-rpath-link,$mpi_rpath -Wl,-rpath,$PIXI_HOME/envs/gxx/lib"
 
 cd "${SLURM_SUBMIT_DIR:?}" || exit 1
 
-cd artis
 # Build exspec together with sn3d, so that exspec reads the packet files with the same source version.
 # The exspec job scripts can run exspec without a build.
-make sn3d exspec || exit 1
-cd ..
+make -C artis --no-print-directory sn3d exspec || exit 1
 
 echo "CPU type: $("$OMPI_CXX" -march=native -Q --help=target | grep -- '-march=  ' | cut -f3)"
 

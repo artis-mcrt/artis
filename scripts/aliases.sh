@@ -1,4 +1,3 @@
-# compile in parallel
 export MAKEFLAGS="--jobs=$(nproc)"
 
 alias squeueu="squeue --user=$USER --format=\"%.9i %.10P %.8T %.12M %22N %5D %4C %j\""
