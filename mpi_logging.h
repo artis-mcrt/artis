@@ -257,8 +257,7 @@ constexpr auto get_range_chunk(const ptrdiff_t size, const ptrdiff_t nchunks, co
   assert_always(nchunk < nchunks);
   const auto minchunksize = size / nchunks;  // integer division, minimum number of items per chunk
   const auto n_remainder = size % nchunks;
-  const auto nstart =
-      ((minchunksize + 1) * std::min(n_remainder, nchunk)) + (minchunksize * std::max(0Z, nchunk - n_remainder));
+  const auto nstart = (minchunksize * nchunk) + std::min(n_remainder, nchunk);
   const auto nsize = (nchunk < n_remainder) ? minchunksize + 1 : minchunksize;
   assert_testmodeonly(nstart >= 0);
   assert_testmodeonly(nsize >= 0);

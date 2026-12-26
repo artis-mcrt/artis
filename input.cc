@@ -441,12 +441,9 @@ void read_phixs_file(const int phixs_file_version, const int phixs_groundstate_i
     printlnlog(
         "using NPHIXSPOINTS = {} and NPHIXSNUINCREMENT = {:g} from phixsdata_v2.txt to interpolate phixsdata.txt data",
         globals::NPHIXSPOINTS, globals::NPHIXSNUINCREMENT);
-    last_phixs_nuovernuedge = (1.0 + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1)));
   } else if (phixs_file_version == 1) {
     globals::NPHIXSPOINTS = 100;
     globals::NPHIXSNUINCREMENT = .1;
-    // not exactly where the last point is, but classic integrals go from nu_edge to 10*nu_edge
-    last_phixs_nuovernuedge = 10;
     printlnlog("using NPHIXSPOINTS = {} and NPHIXSNUINCREMENT = {:g} set in input.cc", globals::NPHIXSPOINTS,
                globals::NPHIXSNUINCREMENT);
   } else {
@@ -461,7 +458,6 @@ void read_phixs_file(const int phixs_file_version, const int phixs_groundstate_i
           "NPHIXSNUINCREMENT, but the values are {} and {:g}",
           globals::NPHIXSPOINTS, globals::NPHIXSNUINCREMENT);
     }
-    last_phixs_nuovernuedge = (1.0 + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1)));
   }
 
   int Z = -1;
@@ -1414,7 +1410,7 @@ void read_phixs_data() {
   // (the node-shared level lists are synchronised by the barrier)
   MPI_Bcast_safe(globals::NPHIXSPOINTS, 0, globals::mpi_comm_node);
   MPI_Bcast_safe(globals::NPHIXSNUINCREMENT, 0, globals::mpi_comm_node);
-  MPI_Bcast_safe(last_phixs_nuovernuedge, 0, globals::mpi_comm_node);
+  set_phixs_integration_range(phixs_file_version_exists[2]);
   MPI_Bcast_safe(globals::nbfcontinua, 0, globals::mpi_comm_node);
   MPI_Bcast_safe(globals::nbfcontinua_ground, 0, globals::mpi_comm_node);
   MPI_Barrier_node();
@@ -2204,10 +2200,9 @@ void read_parameterfile(std::span<Packet> packets) {
   if (!packets.empty()) {
 #ifdef GPU_ON
     // Give every packet its own independently-seeded generator. Each rank starts at the index of its
-    // first packet in the NUM_PACKETS of all ranks, so that the seed ranges do not overlap. get_max_threads() is one
-    // for a GPU build, so spacing the ranks by 13 as the host generator below does would leave
-    // neighbouring ranks sharing all but 13 of their seeds, and two packets given the same seed
-    // follow identical histories because the grid state that they see is rank-invariant.
+    // first packet in the NUM_PACKETS of all ranks, so that the seed ranges do not overlap. With the
+    // rank_seed_step of the host generator below, neighbouring ranks would share most of their seeds. Two packets
+    // with the same seed follow identical histories because the grid state that they see is rank-invariant.
     const auto [firstpktindex_thisrank, npkts_thisrank] =
         get_range_chunk(NUM_PACKETS, globals::nprocs, globals::my_rank);
     assert_always(std::ssize(packets) <= npkts_thisrank);
@@ -2221,7 +2216,7 @@ void read_parameterfile(std::span<Packet> packets) {
     // This runs on the main thread only; OpenMP/stdpar worker threads get their own randomly-seeded
     // thread_local generators on first use (see get_rngstate()), so multi-threaded runs are not
     // reproducible (they also accumulate to shared memory in a non-deterministic order)
-    const auto rank_seed_step = std::int64_t{13} * get_max_threads();
+    constexpr std::int64_t rank_seed_step = 13;
     const auto seed_with_distinct_rank_rngstates =
         get_seed_with_distinct_rank_rngstates(pre_zseed, rank_seed_step, globals::nprocs);
     if (!seed_with_distinct_rank_rngstates.has_value()) {
