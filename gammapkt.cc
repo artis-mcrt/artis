@@ -153,8 +153,7 @@ void read_gamma_tables() {
 
     const auto striso = std::format("{}{}", strelname, a);
 
-    // search the folders of datafolders in order. The third name is the old name of the Ni56 and Co56 tables, which
-    // the input check cannot rename.
+    // search the folders of datafolders in order. The third name is the old name of the Ni56 and Co56 tables.
     const std::array filenames = {
         std::format("gamma_{}.txt", striso),
         std::format("{}_lines.txt", striso),
@@ -244,28 +243,6 @@ void broadcast_gamma_tables() {
 
 void read_decaydata() {
   gamma_spectra.resize(decay::get_num_nuclides(), {});
-
-  if (globals::my_rank == 0) {
-    // Keep the same priority as read_gamma_tables() when the model folder has more than one table.
-    for (const auto* symbol : {"ni", "co"}) {
-      const auto oldname = std::format("{}_lines.txt", symbol);
-      const auto newname = std::format("gamma_{}56.txt", symbol);
-      if (std::filesystem::exists(oldname) && !std::filesystem::exists(newname) &&
-          !std::filesystem::exists(newname + ".zst") &&
-          !std::filesystem::exists(std::format("{}56_lines.txt", symbol)) &&
-          !std::filesystem::exists(std::format("{}56_lines.txt.zst", symbol))) {
-        std::error_code rename_error;
-        std::filesystem::rename(oldname, newname, rename_error);
-        if (rename_error) {
-          printlnlog("[error] failed to move {} to {}: {}", oldname, newname, rename_error.message());
-        } else {
-          printlnlog("Moved {} to {}", oldname, newname);
-        }
-      }
-    }
-  }
-  // the node leaders scan the folder only after the rename
-  MPI_Barrier_allranks();
 
   if (globals::rank_in_node == 0) {
     read_gamma_tables();

@@ -32,7 +32,8 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
 - `rsyncnooutput.sh`: copy a {term}`model folder` with rsync, without the output files.
 - `new-model-folder.sh`: make a model folder with the ARTIS source in its subfolder `artis` and an `input.txt` from
   `input-template.txt`. The script clones the branch `release`, or with `--symlink` it makes a symlink to the source
-  that holds the script.
+  that holds the script. It does not copy the template if the folder already has an input file that `sn3d` finds, e.g.
+  `input.txt.zst` or `input-newrun.txt`.
 - `input-template.txt`: an `input.txt` with a comment on each line. It holds the values of the `classicmode_3d` test,
   with a timestep range that covers the whole model.
 - `aliases.sh`: shell aliases for Slurm and the `MAKEFLAGS` setting. Source the file from your `.bashrc`. The file
