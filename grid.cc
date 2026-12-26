@@ -858,6 +858,12 @@ DEVICE_FUNC auto get_rho_tmin(const int modelgridindex) -> float { return modelg
 // set the mass fraction of an element (all isotopes combined)
 void set_elem_massfrac(const ptrdiff_t nonemptymgi, const int element, const float newmassfrac) {
   elem_massfracs_allcells[(nonemptymgi * get_nelements()) + element] = newmassfrac;
+  // Decay can reduce the mass fraction to zero. The non-thermal solver reads the ion populations before the next
+  // solution of the level populations.
+  if (newmassfrac == 0.F && get_nions(element) > 0) {
+    std::ranges::fill(
+        ion_groundlevelpops_allcells.subspan(get_cellionindex(nonemptymgi, element, 0), get_nions(element)), 0.F);
+  }
 }
 
 // number density [cm^-3] of an element (all isotopes combined)

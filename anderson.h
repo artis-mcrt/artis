@@ -46,8 +46,7 @@ class AndersonAccelerator {
   // Give the iterate x and its map output g = G(x). Return the next iterate. With no history, or with a
   // depth of zero, the result is g (plain successive substitution).
   [[nodiscard]] constexpr auto next(const State& x, const State& g) -> State {
-    // MAXN is the bound of every state array. The constructor and reset() already hold dimension_ at
-    // or below it, and the bound here lets the compiler see that the loops stay inside.
+    // The constructor and reset() keep the requested dimension. Each state array has only MAXN entries.
     const std::size_t ndim = std::min(dimension_, MAXN);
 
     State residual{};
