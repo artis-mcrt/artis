@@ -321,7 +321,7 @@ void calculate_cooling_rates(const int nonemptymgi, HeatingCoolingRates* heating
     cellioncontribs[uniqueionindex] = cumulative_cooling;
   }
 
-  // only used in the T_e solver and write_to_estimators file
+  // only used in the T_e solver and write_to_estimators_file()
   if (heatingcoolingrates != nullptr) {
     heatingcoolingrates->cooling_collisional = C_exc_all + C_ionisation_all;
     heatingcoolingrates->cooling_fb = C_fb_all;
