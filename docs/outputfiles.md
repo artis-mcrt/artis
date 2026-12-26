@@ -280,9 +280,10 @@ above zero in the cell:
 The number densities are those of the rest frame. With
 [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) true, they are comoving
 densities, also in the nlte files. The number of particles in a cell is then the comoving density times $\gamma$ times
-the volume in the rest frame. [The frame of the density and of the time](methods.md#the-frame-of-the-density-and-of-the-time)
-defines the Lorentz factor $\gamma$ of a cell. The rates in erg/s/cm^3 need no Lorentz factor. A rate coefficient in
-1/s is then a rate for each second of proper time.
+the volume in the rest frame.
+[The frame of the density and of the time](methods.md#the-frame-of-the-density-and-of-the-time) defines the Lorentz
+factor $\gamma$ of a cell. The rates in erg/s/cm^3 need no Lorentz factor. A rate coefficient in 1/s is then a rate for
+each second of proper time.
 
 The first timestep of a resumed job has no thermal balance in the grid update, so its blocks have no `heating:` line
 and no `cooling:` line. The job folder of the earlier job holds these rates for that timestep.
