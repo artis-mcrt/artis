@@ -1098,12 +1098,17 @@ using RowMajorMatrixXd = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, E
   for (Eigen::Index i = 0; i < lumatrix.rows(); i++) {
     const double matrixelement = lumatrix(i, i);
     if (matrixelement == 0. || !std::isfinite(matrixelement)) {
-      printlog("  [error] cell {} ts {}: NLTE matrix is singular for element Z={} (pivot {:g} in column {} for",
-               nltelog.modelgridindex, nltelog.timestep, get_atomicnumber(element), matrixelement, i);
+      if (!is_singular) {
+        printlog("  [error] cell {} ts {}: NLTE matrix is singular for element Z={} (", nltelog.modelgridindex,
+                 nltelog.timestep, get_atomicnumber(element));
+      }
+      printlog("{}pivot {:g} in column {} for", is_singular ? ", " : "", matrixelement, i);
       printlog_nlte_vector_index(i, element, first_ion_used, nions_used);
-      printlnlog(")");
       is_singular = true;
     }
+  }
+  if (is_singular) {
+    printlnlog(")");
   }
   return is_singular;
 }
