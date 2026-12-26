@@ -29,6 +29,7 @@
 #include "artisoptions.h"
 #include "constants.h"
 #include "decay.h"
+#include "energyinput.h"
 #include "globals.h"
 #include "grid.h"
 #include "input.h"
@@ -86,9 +87,13 @@ void place_pellet(const double e_cmf_per_packet, const std::span<const double> e
   assert_always(grid::get_cellindex_from_pos(pkt.pos, pkt.prop_time) == cellindex);
 #endif
 
-  const auto nonemptymgi = grid::get_propcell_nonemptymgi(cellindex);
-
-  decay::setup_radioactive_pellet(e_cmf_per_packet, nonemptymgi, pkt, energy_per_massoftopnuc_decaypath_max_over_cells);
+  if constexpr (THERMAL_ENERGY_INPUT_FROM_FILES) {
+    energyinput::setup_thermal_input_pellet(e_cmf_per_packet, pkt);
+  } else {
+    const auto nonemptymgi = grid::get_propcell_nonemptymgi(cellindex);
+    decay::setup_radioactive_pellet(e_cmf_per_packet, nonemptymgi, pkt,
+                                    energy_per_massoftopnuc_decaypath_max_over_cells);
+  }
 
   // initial e_rf is probably never needed (e_rf is set at pellet decay time), but we
   // might as well give it a correct value since this code is fast and runs only once
@@ -141,18 +146,28 @@ void packet_init(std::span<Packet> packets) {
 
   printlnlog("INITIAL_PACKETS_ON is {}", INITIAL_PACKETS_ON ? "true" : "false");
 
-  // the total decay energy from t_model to t_inf, for the log only. The pellets share etot_simtime below.
-  const double etot_tmodel_tinf = decay::get_global_etot_tmodel_tinf();
+  if constexpr (!THERMAL_ENERGY_INPUT_FROM_FILES) {
+    // the total decay energy from t_model to t_inf, for the log only. The pellets share etot_simtime below.
+    const double etot_tmodel_tinf = decay::get_global_etot_tmodel_tinf();
 
-  printlnlog("etot {:g} [erg] (t_model to t_inf)", etot_tmodel_tinf);
+    printlnlog("etot {:g} [erg] (t_model to t_inf)", etot_tmodel_tinf);
 
-  printlnlog("e_cmf per packet (t_model to t_inf) {:g} [erg]", etot_tmodel_tinf / std::ssize(packets));
+    printlnlog("e_cmf per packet (t_model to t_inf) {:g} [erg]", etot_tmodel_tinf / std::ssize(packets));
+  }
 
-  // decay energy per unit ejecta mass of each model cell (computed once per model cell, since many propagation
-  // cells can map to the same model cell)
-  auto cell_endecay_per_mass = std::vector<double>(grid::get_nonempty_npts_model(), 0.);
+  // the pellet energy per unit ejecta mass of each model cell (computed once per model cell, since many propagation
+  // cells can map to the same model cell): the decay energy, or the input energy that the pellets release
+  auto cell_pellet_energy_per_mass = std::vector<double>(grid::get_nonempty_npts_model(), 0.);
+  // the decay data of the pellets, which THERMAL_ENERGY_INPUT_FROM_FILES does not use
   std::vector<double> energy_per_massoftopnuc_decaypath_max_over_cells;
-  if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
+  if constexpr (THERMAL_ENERGY_INPUT_FROM_FILES) {
+    const double fraction_released_by_pellets = energyinput::get_fraction_released_by_pellets();
+    for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
+      const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
+      cell_pellet_energy_per_mass[nonemptymgi] = grid::get_thermal_input_energy(mgi) * fraction_released_by_pellets /
+                                                 (grid::get_rho_tmin(mgi) * grid::get_modelcell_assocvolume_tmin(mgi));
+    }
+  } else if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME) {
     // each cell has its own proper time and thus its own Bateman sums, so each rank calculates only its own cells
     energy_per_massoftopnuc_decaypath_max_over_cells.resize(decay::get_num_decaypaths(), 0.);
     const int nstart_nonempty = grid::get_nstart_nonempty(globals::my_rank);
@@ -160,18 +175,18 @@ void packet_init(std::span<Packet> packets) {
     for (int nonemptymgi = nstart_nonempty; nonemptymgi < (nstart_nonempty + ndo_nonempty); nonemptymgi++) {
       const auto energy_per_massoftopnuc_decaypath =
           decay::calc_energy_per_massoftopnuc_decaypath(grid::get_lorentz_factor(nonemptymgi));
-      cell_endecay_per_mass[nonemptymgi] =
+      cell_pellet_energy_per_mass[nonemptymgi] =
           decay::get_modelcell_endecay_per_mass(nonemptymgi, energy_per_massoftopnuc_decaypath);
       std::ranges::transform(energy_per_massoftopnuc_decaypath_max_over_cells, energy_per_massoftopnuc_decaypath,
                              energy_per_massoftopnuc_decaypath_max_over_cells.begin(), std::ranges::max);
     }
-    MPI_Allreduce_safe(std::span{cell_endecay_per_mass}, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce_safe(std::span{cell_pellet_energy_per_mass}, MPI_SUM, MPI_COMM_WORLD);
     MPI_Allreduce_safe(std::span{energy_per_massoftopnuc_decaypath_max_over_cells}, MPI_MAX, MPI_COMM_WORLD);
   } else {
     // the energies of the decay paths are the same in all cells
     energy_per_massoftopnuc_decaypath_max_over_cells = decay::calc_energy_per_massoftopnuc_decaypath(1.);
     for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
-      cell_endecay_per_mass[nonemptymgi] =
+      cell_pellet_energy_per_mass[nonemptymgi] =
           decay::get_modelcell_endecay_per_mass(nonemptymgi, energy_per_massoftopnuc_decaypath_max_over_cells);
     }
   }
@@ -188,13 +203,15 @@ void packet_init(std::span<Packet> packets) {
       const auto initial_en_per_mass = INITIAL_PACKETS_ON ? grid::get_initenergyq(mgi) : 0.;
 
       etot_simtime += grid::get_propcell_volume_tmin(propcellindex) * grid::get_rho_tmin(mgi) *
-                      (cell_endecay_per_mass[nonemptymgi] + initial_en_per_mass);
+                      (cell_pellet_energy_per_mass[nonemptymgi] + initial_en_per_mass);
     }
     en_cumulative[propcellindex] = etot_simtime;
   }
   assert_always(etot_simtime > 0);
 
-  constexpr auto strtimelow{INITIAL_PACKETS_ON ? "tmodel" : "tmin"};
+  // the pellets of THERMAL_ENERGY_INPUT_FROM_FILES with INITIAL_PACKETS_ON release from the first row of energyrate.txt
+  constexpr auto strtimelow_with_initial_packets{THERMAL_ENERGY_INPUT_FROM_FILES ? "0" : "tmodel"};
+  constexpr auto strtimelow{INITIAL_PACKETS_ON ? strtimelow_with_initial_packets : "tmin"};
   printlnlog("etot ({} to tmax) {:g} [erg]", strtimelow, etot_simtime);
 
   // So energy per pellet is:
