@@ -582,6 +582,7 @@ void assign_initial_temperatures() {
        nonemptymgi += globals::node_nprocs) {
     const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
     const double lorentz_factor = get_lorentz_factor(nonemptymgi);
+    // cppcheck-suppress oppositeExpression
     if constexpr (USE_COMOVING_DENSITY_AND_PROPER_TIME && !THERMAL_ENERGY_INPUT_FROM_FILES) {
       endecay_per_massoftopnuc = decay::calc_energy_per_massoftopnuc_decaypath_withexpansion(ts0_tmid, lorentz_factor);
     }
