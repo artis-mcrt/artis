@@ -319,6 +319,15 @@ auto read_text_packets(const std::string& filename) -> std::vector<Packet> {
     if (remainder.find_first_not_of(token_whitespace) != std::string_view::npos) {
       fatal_crash("read_text_packets: the packet row has more columns than the header: '{}'", line);
     }
+    // absorptiontype is also 0 before the first absorption, so 0 is valid for a line list without lines
+    if (pkt.emissiontype >= globals::nlines || pkt.trueemissiontype >= globals::nlines ||
+        (pkt.absorptiontype > 0 && pkt.absorptiontype >= globals::nlines)) {
+      fatal_crash(
+          "{} has a line index outside the list of {} lines for packet {}. The indices for emission, true "
+          "emission and absorption are {}, {} and {}. Build exspec with the same artisoptions.h as the sn3d that "
+          "wrote the packet files. Use the same atomic data files and compositiondata.txt",
+          filename, globals::nlines, pkt.number, pkt.emissiontype, pkt.trueemissiontype, pkt.absorptiontype);
+    }
   }
 
   packets.shrink_to_fit();
