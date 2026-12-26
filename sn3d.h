@@ -19,6 +19,7 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
+#include <ostream>
 #include <print>
 #include <string>
 #include <system_error>
@@ -70,11 +71,13 @@ struct ModelFolderOwner {
     std::array<char, MPI_MAX_PROCESSOR_NAME> host{};
     int host_length = 0;
     MPI_Get_processor_name(host.data(), &host_length);
-    const auto* const slurm_job_id = std::getenv("SLURM_JOB_ID");
-    this_job = {.pid = getpid(),
-                .model_folder = std::filesystem::current_path().generic_string(),
-                .host = host.data(),
-                .slurm_job_id = (slurm_job_id != nullptr) ? slurm_job_id : "none"};
+    const auto* const slurm_job_id = std::getenv("SLURM_JOB_ID");  // NOLINT(concurrency-mt-unsafe)
+    this_job = {
+        .pid = getpid(),
+        .model_folder = std::filesystem::current_path().generic_string(),
+        .host = host.data(),
+        .slurm_job_id = (slurm_job_id != nullptr) ? slurm_job_id : "none",
+    };
 
     if (is_owner_known_to_have_ended(read_model_folder_owner(), this_job)) {
       // Only the job that makes this folder can remove an old lock. Without it, a second job could test the old lock
