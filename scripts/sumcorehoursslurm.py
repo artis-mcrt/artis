@@ -28,8 +28,7 @@ def main() -> None:
         slurmoutfile for modelpath in args.modelpaths for slurmoutfile in modelpath.glob("slurm-*.out")
     )
     jobs: list[dict[str, Path | str | float | int | datetime | time.struct_time]] = [
-        {"slurmoutfile": slurmoutfile, "jobid": str(slurmoutfile.name).removeprefix("slurm-").removesuffix(".out")}
-        for slurmoutfile in slurmoutfiles
+        {"slurmoutfile": slurmoutfile} for slurmoutfile in slurmoutfiles
     ]
 
     for jobdict in jobs:
@@ -70,14 +69,7 @@ def main() -> None:
                         # a bracketed line from another tool has no timestamp
                         with contextlib.suppress(ValueError):
                             jobdict["time_error"] = datetime.fromisoformat(timestr)
-                if line.startswith((
-                    "ntasks:",
-                    "cpus-per-task:",
-                    "nodes:",
-                    "timezone:",
-                    "wallclock hrs:",
-                    "CPU core hrs:",
-                )):
+                if line.startswith(("ntasks:", "cpus-per-task:", "nodes:", "timezone:", "CPU core hrs:")):
                     for var_val in line.split(" -> "):
                         var, _, val = var_val.strip().partition(": ")
                         if val:
@@ -161,13 +153,7 @@ def main() -> None:
                 job_core_hours = float(str(jobdict["CPU core hrs"]))
             except ValueError:
                 job_core_hours = None
-        if (
-            job_core_hours is None
-            and jobtype != "unknown"
-            and not run_finished
-            and job_ncores is not None
-            and elapsed_hours is not None
-        ):
+        if job_core_hours is None and not run_finished and job_ncores is not None and elapsed_hours is not None:
             # Slurm can add a grace period after the time limit, so the elapsed time has no upper clamp
             job_core_hours = elapsed_hours * job_ncores
             estimate = True

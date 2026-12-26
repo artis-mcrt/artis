@@ -9,7 +9,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
-#include <cstdlib>
 #include <limits>
 #include <ostream>
 #include <print>
@@ -113,7 +112,7 @@ void set_ionpops_from_log_state(const int nonemptymgi, const std::vector<Signifi
     }
     // a failure leaves the element as it was, and the read-back of the caller then holds the
     // populations that the cell really has
-    static_cast<void>(nltepop_scale_ion_pops(nonemptymgi, element, ion_factors));
+    nltepop_scale_ion_pops(nonemptymgi, element, ion_factors);
     i = i_end;
   }
 }
@@ -319,7 +318,6 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
   // the set of the state above.
   THREADLOCALONHOST std::vector<SignificantIon> significant_ions;
   THREADLOCALONHOST std::vector<SignificantIon> significant_ions_prev;
-  significant_ions.clear();
   significant_ions_prev.clear();
   // the state that went into the element solves of the previous pass
   TeNneIonPopAccelerator::State log_state_applied{};
@@ -846,7 +844,6 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
 
   const auto tmid = globals::timesteps[nts].mid;
 
-  // Update clumping factors
   if constexpr (USE_MICROCLUMPING) {
     const double rad_vel = grid::get_modelcell_mean_radial_pos_tmin(mgi) / globals::tmin;
     const float clumpfactor = MICROCLUMPING_FACTOR(tmid, rad_vel);
@@ -877,7 +874,6 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
     // we have to calculate the electron density
     // and all the level populations
     // Normalise estimators and make sure that they are finite. Then update T_R and W using the estimators.
-    // (This could in principle also be done for empty cells)
 
     const auto sys_time_start_temperature_corrections = std::chrono::steady_clock::now();
 
@@ -970,14 +966,12 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
   // than where T_e is stored, because the T_e solver also stores the intermediate guesses that it
   // rejects, and those would be reported too.
   const auto T_e_cell = grid::Te_allcells[nonemptymgi];
-  if (T_e_cell > 0.) {
-    const double nu_peak_planck = 5.879e10 * T_e_cell;  // Wien's displacement law
-    if (nu_peak_planck > NU_MAX_R || nu_peak_planck < NU_MIN_R) {
-      printlnlog(
-          "[warning] cell {} timestep {}: B_planck(T_e={:g} [K]) peak at {:g} [Hz] is outside the radiation field "
-          "frequency range [{:g}, {:g}] [Hz]",
-          mgi, nts, T_e_cell, nu_peak_planck, NU_MIN_R, NU_MAX_R);
-    }
+  const double nu_peak_planck = 5.879e10 * T_e_cell;  // Wien's displacement law
+  if (nu_peak_planck > NU_MAX_R || nu_peak_planck < NU_MIN_R) {
+    printlnlog(
+        "[warning] cell {} timestep {}: B_planck(T_e={:g} [K]) peak at {:g} [Hz] is outside the radiation field "
+        "frequency range [{:g}, {:g}] [Hz]",
+        mgi, nts, T_e_cell, nu_peak_planck, NU_MIN_R, NU_MAX_R);
   }
 
   const auto nne = grid::get_nne(nonemptymgi);

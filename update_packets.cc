@@ -9,7 +9,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
-#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <ranges>
@@ -556,8 +555,7 @@ void update_packets(const int nts, std::span<Packet> packets) {
 
 #ifdef GPU_ON
   // to avoid failed allocation of chi_rpkt_cont_vec on GPU
-  // each packet of a group holds a continuum opacity on the GPU, so a group of 1e5 packets needs about 15 GB
-  // for the classic model
+  // each packet of a group holds a continuum opacity on the GPU
   constexpr auto MAX_PACKETGROUP_SIZE = 100'000Z;
 #else
   constexpr auto MAX_PACKETGROUP_SIZE = static_cast<ptrdiff_t>(std::numeric_limits<int>::max());
@@ -596,7 +594,6 @@ void update_packets(const int nts, std::span<Packet> packets) {
 
     static std::vector<std::tuple<int, std::span<Packet>>> packet_groups;
     packet_groups.clear();
-    auto pass_packets_updated{0Z};
     const auto updatecellcounter_beforepass = stats::get_counter(stats::Counter::UPDATECELL);
     auto packetgroupstart{0Z};
     // because of the sort, we don't need to check the entire packet list
@@ -633,14 +630,13 @@ void update_packets(const int nts, std::span<Packet> packets) {
     // change the cell cache during the packet updates
     for (auto [cellcache_groupid, grouppackets] : packet_groups) {
       update_packet_cellcache_group(cellcache_groupid, grouppackets, nts, ts_end);
-      pass_packets_updated += std::ssize(grouppackets);
     }
 
     const auto cellcacheresets = stats::get_counter(stats::Counter::UPDATECELL) - updatecellcounter_beforepass;
     const auto pass_duration_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - sys_time_start_pass).count();
     printlnlog("  update_packets timestep {} pass {:3d}: packetsupdated {:7d} cellcacheresets {:7d} (took {:.1f}s)",
-               nts, passnumber, pass_packets_updated, cellcacheresets, pass_duration_s);
+               nts, passnumber, pktindex, cellcacheresets, pass_duration_s);
 
     passnumber++;
   }

@@ -21,9 +21,6 @@ Give a rename as two paths, the old path and the new path (git diff --no-renames
 
 import sys
 
-if sys.version_info < (3, 11):  # ruff: ignore[outdated-version-block]
-    sys.exit(f"text_only_change.py needs python3 3.11 or later. This python3 is {sys.version.split()[0]}.")
-
 # these files of the repository root go into no build and into no end-to-end test
 TEXT_FILES_IN_REPO_ROOT = frozenset({
     "AGENTS.md",

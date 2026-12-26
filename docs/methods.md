@@ -242,11 +242,8 @@ T_e and of the electron density are at or below a tolerance. With
 the populations of the significant ions. With the acceleration, it also needs an estimate of the remaining error at or
 below the tolerance.
 
-The usual limit is [NLTE_TE_NNE_MAXITER](options.md#nlte_te_nne_maxiter) + 1 passes. With the Spencer-Fano solver and
-[COLLISIONAL_HEATING_FROM_LEVELPOPS](options.md#collisional_heating_from_levelpops), a new fallback to {term}`LTE`
-in the last pass permits another pass, and so does an element that leaves the fallback. The solver then makes the
-list of non-thermal excitations again, because the list holds no transition of an element in the fallback. The number
-of extra passes cannot exceed the number of elements. If the solution fails to converge by the final pass, the cell
+The usual limit is [NLTE_TE_NNE_MAXITER](options.md#nlte_te_nne_maxiter) + 1 passes. The option describes the extra
+passes after a change of the {term}`LTE` fallback. If the solution fails to converge by the final pass, the cell
 keeps that solution and the rank logs `failed to converge`.
 
 From the timestep of [NLTE_TIME_DEPENDENT_FIRST_TIMESTEP](options.md#nlte_time_dependent_first_timestep), the
@@ -584,16 +581,7 @@ The deposited energy of the alpha particles and of the fission fragments is heat
 k-packet, and its energy does not go into the Spencer-Fano solution. The deposited energy of the electrons and of
 the positrons goes to the non-thermal electrons (see [the non-thermal electrons](#the-non-thermal-electrons)).
 
-- Options: [PARTICLE_THERMALISATION_SCHEME](options.md#particle_thermalisation_scheme) selects the method:
-    - `INSTANTFULLDEPOSITION` deposits the energy at once.
-    - `TIMEDEPENDENT` keeps the particles in the gas of their cell, and they lose their energy over time by collisions.
-    - `TIMEDEPENDENT_WITH_ADIABATIC_LOSS` adds the adiabatic loss of the kinetic energy to the collisional loss. Only
-      the collisional share of the lost energy heats the gas.
-    - `TIMEDEPENDENT_WITH_ADIABATIC_LOSS_ULTRARELATIVISTICLIMIT` uses the rate E/t for the adiabatic loss. The
-      `kilonova_lte` preset selects this value.
-    - `TIMEDEPENDENTWITHGAMMAPRODUCTS` is the same as `TIMEDEPENDENT`, and it also gives this gradual energy loss to
-      the electrons and the positrons that the interactions of the gamma rays make.
-    - `BARNES` and `WOLLAEGER` use an analytic thermalisation efficiency.
+- Options: [PARTICLE_THERMALISATION_SCHEME](options.md#particle_thermalisation_scheme) selects the method.
 - References:
     - the decays and the time-dependent thermalisation: Shingles et al. (2023), ApJL, 954, L41,
       doi:10.3847/2041-8213/acf29a;

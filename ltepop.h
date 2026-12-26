@@ -117,7 +117,6 @@ inline void set_groundlevelpop(const ptrdiff_t nonemptymgi, const int element, c
   return grid::ion_partfuncts_allcells[get_cellionindex(nonemptymgi, element, ion)];
 }
 
-// Store an ion's partition function for a cell.
 inline void set_ion_partfunct(const int nonemptymgi, const int element, const int ion, const float partfunct) {
   grid::ion_partfuncts_allcells[get_cellionindex(nonemptymgi, element, ion)] = partfunct;
 }

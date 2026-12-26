@@ -203,9 +203,6 @@ auto make_lz_channel(const int ioncharge, const double deltae_erg, const double 
 // two-state mixing moves probability between the entrance channel and that capture channel. The
 // transfer probability is the probability that the trajectory leaves the entrance channel.
 auto sigma_lz_sorted_channels(const std::span<const LZChannel> channels, const double v_cms) -> double {
-  if (channels.empty() || v_cms <= 0.) {
-    return 0.;
-  }
   const double v_au = v_cms / V_ATOMIC_CMS;
 
   std::vector<double> p_pass(channels.size());
@@ -357,7 +354,6 @@ auto sum_reaction_list(const std::vector<CTReaction>& list, const int nonemptymg
 auto add_reaction(const int element_acc, const int ion_acc, const int element_don, const int ion_don,
                   const CTReaction& params, const bool autoreverse) -> bool {
   CTReaction fwd = params;
-  fwd.is_reverse = false;
 
   fwd.partner_element = element_don;
   fwd.partner_ion = ion_don;

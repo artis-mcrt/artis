@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdlib>
 #include <utility>
 
 #include "artisoptions.h"
@@ -39,7 +38,6 @@ void pkt_action_counters_reset() {
   nonthermal::reset_stats();
 }
 
-// Return the current value of a global event counter.
 auto get_counter(const Counter i) -> ptrdiff_t { return eventstats[std::to_underlying(i)].count; }
 
 // Log all packet-interaction statistics (macroatom/kpkt/non-thermal transitions, scatterings, cell crossings, ...)

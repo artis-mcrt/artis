@@ -12,7 +12,6 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
-#include <format>
 #include <numeric>
 #include <optional>
 #include <print>
@@ -105,22 +104,14 @@ struct RateMatrices {
 
     assert_always(std::cmp_less_equal(used_dim_squared, summed_rates.capacity()));
     summed_rates.resize(used_dim_squared);
-    assert_always(std::cmp_less_equal(used_dim_squared, rad_bb.capacity()));
     rad_bb.assign(used_dim_squared, 0.);
-    assert_always(std::cmp_less_equal(used_dim_squared, coll_bb.capacity()));
     coll_bb.assign(used_dim_squared, 0.);
-    assert_always(std::cmp_less_equal(used_dim_squared, ntcoll_bb.capacity()));
     ntcoll_bb.assign(used_dim_squared, 0.);
-    assert_always(std::cmp_less_equal(used_dim_squared, rad_bf.capacity()));
     rad_bf.assign(used_dim_squared, 0.);
-    assert_always(std::cmp_less_equal(used_dim_squared, coll_bf.capacity()));
     coll_bf.assign(used_dim_squared, 0.);
-    assert_always(std::cmp_less_equal(used_dim_squared, ntcoll_bf.capacity()));
     ntcoll_bf.assign(used_dim_squared, 0.);
-    assert_always(std::cmp_less_equal(used_dim_squared, autoion.capacity()));
     autoion.assign(used_dim_squared, 0.);
     if constexpr (ENABLE_CHARGE_TRANSFER_REACTIONS) {
-      assert_always(std::cmp_less_equal(used_dim_squared, chargetransfer.capacity()));
       chargetransfer.assign(used_dim_squared, 0.);
     }
   }
@@ -313,7 +304,6 @@ void print_element_rates_summary(const int element, const int nonemptymgi, const
                                  std::span<const double> popvec, const RateMatrices& rate_matrices,
                                  const int first_ion_used, const int nions_used) {
   for (int ion = first_ion_used; ion < first_ion_used + nions_used - 1; ion++) {
-    const int nlevels = get_nlevels(element, ion);
     const int nlevels_nlte = get_nlevels_excited_nlte(element, ion);
 
     const int atomic_number = get_atomicnumber(element);
@@ -321,7 +311,7 @@ void print_element_rates_summary(const int element, const int nonemptymgi, const
 
     const int max_printed_levels = ion_has_superlevel(element, ion) ? nlevels_nlte + 2 : nlevels_nlte + 1;
 
-    for (int level = 0; (level < max_printed_levels) && (level < nlevels) && (level <= nlevels_nlte + 1); level++) {
+    for (int level = 0; level < max_printed_levels; level++) {
       if (level == 0) {
         printlnlog(
             "  modelgridindex {} timestep {} NLTE iteration {} Te {:g} nne {:g}: NLTE summary for Z={} ionstage {}:",
@@ -494,10 +484,6 @@ void get_element_superlevelpartfuncs(const int nonemptymgi, const int element,
   assert_testmodeonly(nions_used >= 0);
   assert_testmodeonly(nions_used <= get_nions(element));
   assert_testmodeonly(first_ion_used >= 0);
-  if (nions_used == 0) {
-    assert_testmodeonly(first_ion_used <= get_nions(element));
-    return 0;
-  }
   assert_testmodeonly(first_ion_used < get_nions(element));
   assert_testmodeonly((first_ion_used + nions_used - 1) < get_nions(element));
   int nlte_dimension = 0;
@@ -1669,8 +1655,7 @@ void nltepop_apply_solution(const int element, const int nonemptymgi, const int 
   }
   calculate_cellpartfuncts(nonemptymgi, element);
 
-  const double elem_pop_matrix = std::accumulate(popvec.begin(), popvec.end(), 0.0,
-                                                 [](const double sum, const double pop) { return sum + fabs(pop); });
+  const double elem_pop_matrix = std::accumulate(popvec.begin(), popvec.end(), 0.);
   const double elem_pop_error_percent = fabs((nnelement / elem_pop_matrix) - 1) * 100;
   if (elem_pop_error_percent > 1.0) {
     printlnlog(
@@ -1716,7 +1701,7 @@ void nltepop_reset_cell(const int nonemptymgi) {
   }
   if constexpr (NLTE_TIME_DEPENDENT_FIRST_TIMESTEP.has_value()) {
     // the cell holds no NLTE solution, so the next timestep starts from the steady-state equations
-    nltepop_clear_solution_time(nonemptymgi);
+    solution_time_allcells[nonemptymgi] = -1.;
   }
 }
 
@@ -1724,11 +1709,6 @@ void nltepop_reset_cell(const int nonemptymgi) {
 // writes a negative marker into the NLTE level populations before the first solve and after a
 // fallback to LTE.
 auto elem_has_nlte_solution(const int nonemptymgi, const int element) -> bool {
-  if (!elem_has_nlte_levels(element)) {
-    // an element without NLTE levels holds no solution. The loop below also gives false, because each
-    // of its ions has no excited NLTE level and no superlevel.
-    return false;
-  }
   for (int ion = 0; ion < get_nions(element); ion++) {
     // an ion with a superlevel also has an excited NLTE level (see setup_nlte_levels())
     if (get_nlevels_excited_nlte(element, ion) > 0) {
@@ -2034,18 +2014,17 @@ void nltepop_write_timestep_text() { nlte_file.write_timestep_text(); }
 // holds the element population. An ion with a stored ground level population below MINPOP keeps its
 // population, because a scaled value would stay at the floor of get_groundlevelpop(). A result that
 // falls below that floor also stays there, so the caller reads the populations back rather than
-// assuming its factors. Return false and change nothing when the result would not be usable.
-auto nltepop_scale_ion_pops(const int nonemptymgi, const int element, const std::span<const double> ion_factors)
-    -> bool {
+// assuming its factors. The function changes nothing when the result would not be usable.
+void nltepop_scale_ion_pops(const int nonemptymgi, const int element, const std::span<const double> ion_factors) {
   const int nions = get_nions(element);
   assert_always(std::ssize(ion_factors) == nions);
   const double nnelement = grid::get_elem_numberdens(nonemptymgi, element);
   if (!(nnelement > 0.)) {
-    return false;
+    return;
   }
   if (!elem_has_nlte_solution(nonemptymgi, element)) {
     // the level populations hold a negative marker of nltepop_reset_element(), which no factor may touch
-    return false;
+    return;
   }
 
   THREADLOCALONHOST std::vector<double> nnion_old;
@@ -2057,7 +2036,7 @@ auto nltepop_scale_ion_pops(const int nonemptymgi, const int element, const std:
   for (int ion = 0; ion < nions; ion++) {
     const double factor = ion_factors[ion];
     if (!(factor > 0.) || !std::isfinite(factor)) {
-      return false;
+      return;
     }
     nnion_old[ion] = get_nnion(nonemptymgi, element, ion);
     scalable[ion] =
@@ -2071,7 +2050,7 @@ auto nltepop_scale_ion_pops(const int nonemptymgi, const int element, const std:
 
   const double common_factor = (nnelement - nnion_fixed_sum) / nnion_scaled_sum;
   if (!(common_factor > 0.) || !std::isfinite(common_factor)) {
-    return false;
+    return;
   }
 
   for (int ion = 0; ion < nions; ion++) {
@@ -2094,8 +2073,6 @@ auto nltepop_scale_ion_pops(const int nonemptymgi, const int element, const std:
     }
   }
   calculate_cellpartfuncts(nonemptymgi, element);
-
-  return true;
 }
 
 void nltepop_allocate_time_dependent_arrays() {
@@ -2137,8 +2114,6 @@ void nltepop_update_solution_time(const int nonemptymgi, const int nts) {
   }
   solution_time_allcells[nonemptymgi] = all_solved ? globals::timesteps[nts].mid : -1.;
 }
-
-void nltepop_clear_solution_time(const int nonemptymgi) { solution_time_allcells[nonemptymgi] = -1.; }
 
 // The time interval of the backward Euler step in the proper time of the cell, or no value when the timestep or the
 // cell uses the steady-state equations

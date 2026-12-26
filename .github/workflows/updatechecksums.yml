@@ -141,7 +141,6 @@ jobs:
                       if [ "$valid" -eq 1 ]; then
                           selected_sha="$sha"
                           selected_run_id="$run_id"
-                          selected_artifact_id="$artifact_id"
                           selected_ahead="$ahead"
                           break
                       fi
@@ -152,7 +151,6 @@ jobs:
                       echo "::error::The workflow found no artifact that passes the checks. Run the CI workflow on this branch and let the test jobs complete."
                       exit 1
                   fi
-                  gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${selected_artifact_id}" | jq .
                   if [ "$selected_ahead" -gt 0 ]; then
                       echo "::warning::The checksums come from commit ${selected_sha}. That commit is ${selected_ahead} commits before the branch head ${HEAD_SHA}. This is only correct if the later commits do not change the results."
                   fi
