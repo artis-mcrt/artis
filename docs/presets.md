@@ -1,10 +1,10 @@
 # Option presets
 
 `artisoptions.h` holds the compile-time options of a run (see [Compile-time options](options.md)). It is a symlink to
-one of the `artisoptions_*.h` {term}`presets <preset>`, and each preset is a complete set of values for one type of simulation. This
-page describes the presets of the four types below. The repository also has the preset `kilonova_nlte`. This page and
-[Compile-time options](options.md) omit it, because it is work in progress and its values will change. Select a preset
-with a symlink:
+one of the `artisoptions_*.h` {term}`presets <preset>`, and each preset is a complete set of values for one type of
+simulation. This page describes the presets of the four types below. The repository also has the preset `kilonova_nlte`.
+This page and [Compile-time options](options.md) omit it, because it is work in progress and its values will change.
+Select a preset with a symlink:
 
 ```sh
 ln -s artisoptions_nltenebular.h artisoptions.h
@@ -80,30 +80,30 @@ This table holds each option whose value differs between the presets, and `scrip
 
 ## classic
 
-The historic mode of ARTIS for Type Ia supernovae, as
-[Kromer & Sim (2009), MNRAS, 398, 1809-1826, doi:10.1111/j.1365-2966.2009.15256.x](https://ui.adsabs.harvard.edu/abs/2009MNRAS.398.1809K/abstract)
-describes it. The preset uses the tabulated photoionisation coefficients (`USE_LUT_PHOTOION`), {term}`LTE` excitation with the
-radiation temperature (`LTEPOP_EXCITATION_USE_TJ`), one level for the top ion, and no non-thermal solver. Polarisation
-is on, and the packets get a dipole scattering distribution. With `GRID_TYPE_OVERRIDE` set to `GridType::CARTESIAN3D`, the 3D grid
+The historic mode of ARTIS for Type Ia supernovae, as [Kromer & Sim (2009), MNRAS, 398, 1809-1826,
+doi:10.1111/j.1365-2966.2009.15256.x](https://ui.adsabs.harvard.edu/abs/2009MNRAS.398.1809K/abstract) describes it. The
+preset uses the tabulated photoionisation coefficients (`USE_LUT_PHOTOION`), {term}`LTE` excitation with the radiation
+temperature (`LTEPOP_EXCITATION_USE_TJ`), one level for the top ion, and no non-thermal solver. Polarisation is on, and
+the packets get a dipole scattering distribution. With `GRID_TYPE_OVERRIDE` set to `GridType::CARTESIAN3D`, the 3D grid
 of a 1D or a 2D model has 100 cells per coordinate.
 
 ## kilonova_lte
 
-Kilonovae with {term}`LTE` excitation, as
-[Shingles et al. (2023), ApJL, 954, L41, doi:10.3847/2041-8213/acf29a](https://ui.adsabs.harvard.edu/abs/2023ApJ...954L..41S/abstract)
-describes the decay and the {term}`thermalisation`. The ionisation has the Saha balance, except for strontium, yttrium, and
-zirconium. These three elements have a balance of the ionisation and the recombination rates outside an LTE or grey
-update (see [Methods and references](methods.md#the-populations-without-nlte-levels)).
+Kilonovae with {term}`LTE` excitation, as [Shingles et al. (2023), ApJL, 954, L41,
+doi:10.3847/2041-8213/acf29a](https://ui.adsabs.harvard.edu/abs/2023ApJ...954L..41S/abstract) describes the decay and
+the {term}`thermalisation`. The ionisation has the Saha balance, except for strontium, yttrium, and zirconium. These
+three elements have a balance of the ionisation and the recombination rates outside an LTE or grey update (see
+[Methods and references](methods.md#the-populations-without-nlte-levels)).
 
-The preset has the time-dependent thermalisation of the decay particles,
-a {term}`grey opacity` from a fit to the electron fraction, the relativistic Doppler shift, and a low `MINTEMP` for the
-late ejecta. The frequency range of the {term}`r-packets <r-packet>` reaches further into the ultraviolet than the supernova presets.
+The preset has the time-dependent thermalisation of the decay particles, a {term}`grey opacity` from a fit to the
+electron fraction, the relativistic Doppler shift, and a low `MINTEMP` for the late ejecta. The frequency range of the
+{term}`r-packets <r-packet>` reaches further into the ultraviolet than the supernova presets.
 
 ## nltenebular
 
-The nebular phase of a supernova, as
-[Shingles et al. (2020), MNRAS, 492, 2029-2043, doi:10.1093/mnras/stz3412](https://ui.adsabs.harvard.edu/abs/2020MNRAS.492.2029S/abstract)
-describes the method. The preset has these methods:
+The nebular phase of a supernova, as [Shingles et al. (2020), MNRAS, 492, 2029-2043,
+doi:10.1093/mnras/stz3412](https://ui.adsabs.harvard.edu/abs/2020MNRAS.492.2029S/abstract) describes the method. The
+preset has these methods:
 
 - the {term}`NLTE` populations, with 197 excited levels of Fe II and 80 of each other ion;
 - the Spencer-Fano solver;
@@ -117,4 +117,5 @@ describes the method. The preset has these methods:
 ## nltephotospheric
 
 The photospheric phase of a supernova with the NLTE populations, the Spencer-Fano solver, and the multibin radiation
-field model. The preset keeps 100 excited levels for each ion of an element below calcium, and 200 for calcium and the heavier elements.
+field model. The preset keeps 100 excited levels for each ion of an element below calcium, and 200 for calcium and the
+heavier elements.

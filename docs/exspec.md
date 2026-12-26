@@ -31,11 +31,12 @@ An older {term}`model folder` can hold packet files but no spectra. `scripts/run
 `exspec` if the folder has neither `emission.out` nor `emission.out.zst`.
 
 The requested end of the timestep range limits the latest escape time of the packets. The packet files can also
-hold escapes from earlier jobs. The spectra and the observer light curve use the arrival time, which includes the
-light travel time. A far-side packet can escape before the requested end and arrive after it. For example, an
-escape at 9.5 days can contribute to an arrival bin at 10.5 days.
+hold escapes from earlier jobs. The spectra and the observer light curve use the arrival time. This is the escape time
+minus the light travel time from the centre of the model to the escape point along the packet direction. A packet
+therefore usually arrives before its escape time. Near an edge of a Cartesian or cylindrical grid, a packet can escape
+with a direction towards the centre, and it then arrives after its escape time.
 
-A near-side packet that escapes after the requested end can arrive before it. The packet files cover escape
+A packet that escapes after the requested end can arrive before it. The packet files cover escape
 times through the requested end only. An arrival bin can therefore have nonzero flux and still lack contributions
 from later escapes. Extend the simulation to include those contributions.
 
@@ -55,9 +56,10 @@ The `nprocs_exspec` line of `input.txt` gives the number of `sn3d` ranks that wr
 
 :::{warning}
 If `input.txt` and `input.txt.zst` are both absent, `exspec` copies a plain `input-newrun.txt` to `input.txt` when it
-finds one.
-Before you resume `sn3d`, [check the mode and timestep](troubleshooting.md#the-run-starts-again-from-the-first-timestep)
-against your restart files. A new simulation [removes the previous output and restart files](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).
+finds one. Before you resume `sn3d`,
+[check the mode and timestep](troubleshooting.md#the-run-starts-again-from-the-first-timestep) against your restart
+files. A new simulation
+[removes the previous output and restart files](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one).
 :::
 
 Rank 0 writes the log to `exspec.txt`. It writes one line to the standard output at the start and one at the end.
@@ -87,8 +89,9 @@ The script needs Python 3.11 or later.
 python3 artis/scripts/mergeangleres.py
 ```
 
-Run the command again if `sn3d` or `exspec` writes new files for the direction bins.
-The [output file reference](outputfiles.md#the-direction-resolved-files) gives the bin numbers, file layout, and flux normalisation.
+Run the command again if `sn3d` or `exspec` writes new files for the direction bins. The
+[output file reference](outputfiles.md#the-direction-resolved-files) gives the bin numbers, file layout, and flux
+normalisation.
 
-For a spectrum along a direction from `vpkt.txt`, use the [virtual packet files](outputfiles.md#the-virtual-packet-files).
-`sn3d` calculates those spectra during the simulation.
+For a spectrum along a direction from `vpkt.txt`, use the
+[virtual packet files](outputfiles.md#the-virtual-packet-files). `sn3d` calculates those spectra during the simulation.
