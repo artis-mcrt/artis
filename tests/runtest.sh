@@ -267,6 +267,13 @@ case $step in
         run_formatcheck_case twoye "$checkroot/twoye.txt" "has the column Ye two times"
         sed 's/X_Ni56/X_N56i9/' "$model1d" > "$checkroot/nuclide.txt"
         run_formatcheck_case nuclide "$checkroot/nuclide.txt" "'N56i9' must end with a positive mass number"
+        # a cell of pure Ni56 with the rounding error of a normalisation in double precision
+        awk '/^4 / { for (i = 4; i <= NF; i++) $i = 0; $3 = "1.0000000000000002" } { print }' "$model1d" \
+            > "$checkroot/roundingerror.txt"
+        run_formatcheck_case roundingerror "$checkroot/roundingerror.txt" complete
+        # a file of format version 1 with a unit after vmax
+        printf '8\n0.001\n1e9 cm/s\n' > "$checkroot/vmaxunit.txt"
+        run_formatcheck_case vmaxunit "$checkroot/vmaxunit.txt" "The line is '1e9 cm/s'"
 
         # damaged copies of the 2D model, for which sn3d must stop
         celllinecount=$(grep -c '^[0-9]' "$model2d")

@@ -292,7 +292,8 @@ struct ModelFileReader {
                                                const double value) -> bool {
   constexpr double massfrac_min = -1e-6;
   if (is_tracked_nuclide) {
-    return value > massfrac_min && value <= 1.;
+    // the grid holds a float, thus a double above 1 by a rounding error is valid
+    return value > massfrac_min && static_cast<float>(value) <= 1.F;
   }
   if (colname == "X_Fegroup") {
     return value > massfrac_min && value <= 1.001;
@@ -1245,7 +1246,10 @@ void read_ejecta_model() {
       fatal_crash("model.txt ends after the snapshot time, before the vmax line or the first cell");
     }
     auto vmax_line = std::string_view{line}.substr(0, line.find('#'));
-    if (parse_next_token(vmax_line, globals::vmax) && trim_token_whitespace(vmax_line).empty()) {
+    const bool line_has_only_comment = trim_token_whitespace(vmax_line).empty();
+    const bool starts_with_number = parse_next_token(vmax_line, globals::vmax);
+    double vel_r_max_kmps{NAN};
+    if (starts_with_number && trim_token_whitespace(vmax_line).empty()) {
       const bool vmax_in_range = globals::vmax > 0. && globals::vmax < std::min(CLIGHT, CLIGHT_PROP);
       if (!vmax_in_range) {
         fatal_crash("model.txt gives vmax {} cm/s. The value must be above 0 and below {} cm/s.", globals::vmax,
@@ -1255,12 +1259,17 @@ void read_ejecta_model() {
         detected_model_type = GridType::CARTESIAN3D;
         printlnlog("Detected 3D model");
       }
-    } else if (detected_model_type == GridType::CYLINDRICAL2D) {
-      fatal_crash("model.txt must give vmax in cm/s after the snapshot time. The line is '{}'.", line);
-    } else {
+    } else if (!detected_model_type.has_value() &&
+               (line_has_only_comment || (starts_with_number && parse_next_token(vmax_line, vel_r_max_kmps)))) {
+      // the first cell line of a 1D model starts with the cell id and the outer velocity
       detected_model_type = GridType::SPHERICAL1D;
       printlnlog("Detected 1D model");
       fmodel.lines_read_ahead.push_back(line);
+    } else {
+      fatal_crash(
+          "model.txt must give only vmax in cm/s on the line after the snapshot time, or the first cell of a 1D "
+          "model. The line is '{}'.",
+          line);
     }
   }
 

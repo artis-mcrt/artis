@@ -363,9 +363,10 @@ The file has one row for each cell of `model.txt`, also for an empty cell, in th
 <cell id> <X of Z=1> <X of Z=2> <X of Z=3> ...
 ```
 
-The values start at hydrogen and continue through the atomic numbers. A row can end after the last element that the
-model needs. A value must not be negative. `sn3d` sets a negative value above -1e-6 to 0, and a value at or below
-that limit stops the run.
+The values start at hydrogen and continue through the atomic numbers. A row can end early, and each later element then
+has the mass fraction 0. The row must include each element that has mass in the nuclide columns of `model.txt`, also an
+element that is not in `compositiondata.txt`. A value must not be negative. `sn3d` sets a negative value above -1e-6
+to 0, and a value at or below that limit stops the run.
 
 `sn3d` uses the values without normalisation, so they must be true mass fractions. The sum of the values of a cell
 can be less than 1. The sum includes each value of the cell, also the value of an element that is not in
