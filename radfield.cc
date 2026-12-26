@@ -538,8 +538,6 @@ void init() {
     for (ptrdiff_t nonemptymgi = 0; nonemptymgi < nonempty_npts_model; nonemptymgi++) {
       prev_Jb_lu_normed[nonemptymgi].assign(detailed_linecount, Jb_lu_estimator{.value = 0., .contribcount = -1});
       Jb_lu_raw[nonemptymgi].resize(detailed_linecount);
-      assert_always(detailed_linecount == std::ssize(prev_Jb_lu_normed[nonemptymgi]));
-      assert_always(detailed_linecount == std::ssize(Jb_lu_raw[nonemptymgi]));
     }
     printlnlog("There are {} lines with detailed Jblue_lu estimators.", detailed_linecount);
   }

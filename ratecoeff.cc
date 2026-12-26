@@ -658,16 +658,17 @@ DEVICE_FUNC auto get_continuum_nu_from_cumulative_probability(const double nu_th
     const double sigma_bf_low = photoion_xs[table_interval];
     const double nu_low_over_thermal_width =
         (nu_threshold / thermal_width) + (table_interval * table_step_over_thermal_width);
-    const auto integrate_nu_cubed = [&](const int first_moment) {
-      double integral = table_step_moments[first_moment];
-      integral = (integral * nu_low_over_thermal_width) + (3. * table_step_moments[first_moment + 1]);
-      integral = (integral * nu_low_over_thermal_width) + (3. * table_step_moments[first_moment + 2]);
-      return (integral * nu_low_over_thermal_width) + table_step_moments[first_moment + 3];
+    // the integral of t^thermal_offset_power * (a + t)^3 * exp(-t)
+    const auto integrate_nu_cubed_times_thermal_offset_power = [&](const int thermal_offset_power) {
+      double integral = table_step_moments[thermal_offset_power];
+      integral = (integral * nu_low_over_thermal_width) + (3. * table_step_moments[thermal_offset_power + 1]);
+      integral = (integral * nu_low_over_thermal_width) + (3. * table_step_moments[thermal_offset_power + 2]);
+      return (integral * nu_low_over_thermal_width) + table_step_moments[thermal_offset_power + 3];
     };
-    double integral = sigma_bf_low * integrate_nu_cubed(0);
+    double integral = sigma_bf_low * integrate_nu_cubed_times_thermal_offset_power(0);
     if constexpr (!PHIXS_CLASSIC_NO_INTERPOLATION) {
       const double sigma_bf_slope = (photoion_xs[table_interval + 1] - sigma_bf_low) / table_step_over_thermal_width;
-      integral += sigma_bf_slope * integrate_nu_cubed(1);
+      integral += sigma_bf_slope * integrate_nu_cubed_times_thermal_offset_power(1);
     }
     return integral;
   };
