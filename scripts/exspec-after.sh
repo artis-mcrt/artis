@@ -29,24 +29,24 @@ if grep -qs "No need for restart" output_0-0.txt && grep -qs "sn3d finished" out
 
   # 3D kilonova model.txt and abundances.txt can be huge, so compress txt files
   # do maxdepth 1 first in case Slurm stops the job while zstd compresses the model folder
-  echo "$(date): zstd compresses the .txt files of the model folder"
+  echo "$(LC_ALL=C date): zstd compresses the .txt files of the model folder"
   find . -maxdepth 1 -name '*.txt' ! -name "output_0-0.txt" -size +200k -print0 | sort -z | xargs -r0 -n1 -P"$ncpus" zstd -T1 -13 -v --rm -f
-  echo "$(date): zstd compresses the .out files of the model folder"
+  echo "$(LC_ALL=C date): zstd compresses the .out files of the model folder"
   find . -maxdepth 1 -name '*.out' ! -name "slurm-*.out" -size +200k -print0 | sort -z | xargs -r0 -n1 -P"$ncpus" zstd -T1 -13 -v --rm -f
 
-  echo "$(date): zstd compresses the packet files"
+  echo "$(LC_ALL=C date): zstd compresses the packet files"
   find packets/ -name 'packets*.out' -size +200k -print0 | sort -z | xargs -r0 -n1 -P"$ncpus" zstd -T1 -13 -v --rm -f
 
   # the artis folder holds the code and the data files of the code, so do not change them
-  echo "$(date): zstd compresses the .txt files of the subfolders"
+  echo "$(LC_ALL=C date): zstd compresses the .txt files of the subfolders"
   find . -path ./artis -prune -o -name '*.txt' ! -name "output_0-0.txt" -size +200k -print0 | sort -z | xargs -r0 -n1 -P"$ncpus" zstd -T1 -13 -v --rm -f
-  echo "$(date): zstd compresses the .out files of the subfolders"
+  echo "$(LC_ALL=C date): zstd compresses the .out files of the subfolders"
   find . -path ./artis -prune -o -name '*.out' ! -name "slurm-*.out" -size +200k -print0 | sort -z | xargs -r0 -n1 -P"$ncpus" zstd -T1 -13 -v --rm -f
 
-  echo "$(date): tar_rm_logs.sh archives the log files"
+  echo "$(LC_ALL=C date): tar_rm_logs.sh archives the log files"
   ./artis/scripts/tar_rm_logs.sh
 
-  echo "$(date): artistools makes the parquet caches of the output files"
+  echo "$(LC_ALL=C date): artistools makes the parquet caches of the output files"
   export PATH="$(pwd)/../uv/bin:$PATH"
   export PATH="$HOME/.local/bin/:$PATH"
   if ! command -v uv >/dev/null 2>&1

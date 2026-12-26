@@ -137,7 +137,8 @@ field files of the tests that write them. It also plots the light curves, and th
 the format of these files fails CI there.
 
 CI installs the artistools requirement of `tests/artistools_requirement.txt`. A pull request can set it to a branch of
-artistools, but the merge queue accepts only a release.
+artistools. The CI of `main` and of the merge queue accepts only a release, so change the file to a release before the
+merge.
 
 After the `kilonova_1d` test, CI runs `scripts/check_docs.py --quickstart-testrun tests/kilonova_1d_testrun`. This
 check compares the values that the [Quickstart](quickstart.md) and [Plan a simulation](planning.md) quote for that test
@@ -190,6 +191,8 @@ A new test needs these parts:
 - a folder `tests/<name>_inputfiles/` with the input files of the model, e.g. `input-newrun.txt` and
   `input-resume.txt`, or with only the files that are different from the folder of another test;
 - the entry `<name>` in the `testname` matrix of `.github/workflows/ci.yml`;
+- the checks of the test in the required status checks of the ruleset of `main`, which are a setting of the repository
+  on GitHub;
 - the atomic data archive in the release that `tests/atomic_data_release.txt` names;
 - a row in the table of the models and the methods on this page;
 - a row in the table of the presets on this page, if no row there names the test.
