@@ -25,5 +25,14 @@ if [ "$lock_jobid" != "$SLURM_JOB_ID" ]; then
   fi
 fi
 
-echo "The lock artis.pid is from a stopped run of the Slurm job $lock_jobid, so the script removes it."
-rm -f artis.pid
+# Only the job that makes this folder can remove an old lock (see claim_model_folder() in sn3d.h). A different job
+# can replace the lock during the test above, so read the job ID again.
+if ! mkdir artis.pid.removal; then
+  echo "[warning] Another job removes an old lock now, so this script removes nothing. If no other job runs, remove the folder artis.pid.removal."
+  exit 0
+fi
+if [ "$(sed -n 4p artis.pid 2>/dev/null)" = "$lock_jobid" ]; then
+  echo "The lock artis.pid is from a stopped run of the Slurm job $lock_jobid, so the script removes it."
+  rm -f artis.pid
+fi
+rmdir artis.pid.removal

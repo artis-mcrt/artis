@@ -249,6 +249,20 @@ case $step in
         check_lock_script 1200 '1200\n1234\n' stayed   # the job runs
         check_lock_script 1200 '' stayed                # squeue gives no list
         check_lock_script none '1234\n' stayed         # a run outside Slurm
+        # A second job gets the lock during the call of squeue
+        printf '#!/bin/sh\nprintf "1\\n/folder\\nother-host\\n1300\\n" > artis.pid\necho 1234\n' > "$checkroot/slurm/squeue"
+        check_lock_script 1200 '' stayed
+
+        # Another job removes the old lock at this time, so sn3d must stop and must not remove a lock
+        mkdir "$checkroot/crashed/artis.pid.removal"
+        cp "$checkroot/crashed/artis.pid" "$checkroot/old_lock"
+        if (cd "$checkroot/crashed" && "${mpirun_command[@]}" -np 2 "$modelpath/sn3d") > "$checkroot/lock.log" 2>&1 ||
+            ! grep -qF "The folder artis.pid.removal says that another job" "$checkroot/lock.log" ||
+            ! cmp "$checkroot/old_lock" "$checkroot/crashed/artis.pid"; then
+            cat "$checkroot/lock.log" >&2
+            echo "[error] sn3d must not remove an old lock at the same time as another job." >&2
+            exit 1
+        fi
 
         # A resumed job can write files in this folder but cannot list them.
         jobfolder="$checkroot/resume/job_from_ts0010"

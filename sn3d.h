@@ -77,8 +77,18 @@ struct ModelFolderOwner {
                 .slurm_job_id = (slurm_job_id != nullptr) ? slurm_job_id : "none"};
 
     if (is_owner_known_to_have_ended(read_model_folder_owner(), this_job)) {
-      std::println(stderr, "[warning] artis.pid is the lock of a process that ended. This job replaces the lock.");
-      std::filesystem::remove("artis.pid");
+      // Only the job that makes this folder can remove an old lock. Without it, a second job could test the old lock
+      // and then remove the new lock of the first job.
+      if (!std::filesystem::create_directory("artis.pid.removal")) {
+        fatal_crash(
+            "The folder artis.pid.removal says that another job removes an old lock file artis.pid now. If no other "
+            "job runs, remove the folder and start again.");
+      }
+      if (is_owner_known_to_have_ended(read_model_folder_owner(), this_job)) {
+        std::println(stderr, "[warning] artis.pid is the lock of a process that ended. This job replaces the lock.");
+        std::filesystem::remove("artis.pid");
+      }
+      std::filesystem::remove("artis.pid.removal");
     }
 
     // noreplace makes the test for an existing file and the creation one operation, also on a network file system
