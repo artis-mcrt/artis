@@ -102,8 +102,8 @@ The model folder also holds the following files.
     - `gammalinelist.out`: each gamma line of each nuclide, with its energy in MeV and its number of photons for
       each decay;
     - `bflist.out`: each bound-free continuum, with its ion, its lower level, and its upper level.
-- `artis.pid`: the process number of rank 0, the path of the model folder and the name of the host of rank 0. This file
-  prevents a second job from using the model folder. See [The model folder lock](running.md#the-model-folder-lock).
+- `artis.pid`: the lock of the model folder. It holds the process number of rank 0, the path of the model folder, the
+  host of rank 0, and the Slurm job ID. See [The model folder lock](running.md#the-model-folder-lock).
 - `gridsave_ts*.tmp` and `packets_*_ts*.tmp`: restart files that hold the state at the start of a timestep, after its
   grid update. A later job continues from that timestep and propagates its packets. A run with `VPKT_ON` also
   writes `vspecpol_nnnn_ts*.tmp`. The velocity grid map adds `vpkt_grid_nnnn_ts*.tmp`, and `VPKT_WRITE_CONTRIBS`

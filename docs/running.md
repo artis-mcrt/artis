@@ -14,13 +14,19 @@ the compiler of the build. An unknown option or argument stops `sn3d` before it 
 
 ## The model folder lock
 
-Only one job can use the model folder at a time. This rule also applies to `sn3d -c` and `exspec`.
-Rank 0 creates `artis.pid` before the job changes any files. If the file exists, the new job stops.
-Rank 0 removes the file after all ranks finish. This also applies when `sn3d` stops before the wall time limit.
+Only one job can use the model folder at a time. Rank 0 of `sn3d` or `exspec` makes the file `artis.pid` before the job
+changes a file, and removes it at the end of the job. If the file exists, a new job stops. The input check `sn3d -c`
+needs no lock, so you can run it at any time.
 
-After a crash, `artis.pid` can stay in the model folder. It gives the process number of rank 0, the path of the
-model folder and the host name of rank 0. Other ranks can still run after rank 0 stops.
-Check that all ranks of the previous job stopped. Only then remove `artis.pid` from the model folder.
+After a crash, a `scancel`, or a stop at the time limit of Slurm, `artis.pid` stays in the model folder. The next job
+replaces the file in these cases:
+
+- The process of the file ran on the same host and has ended.
+- The file is from a Slurm job, and that job has ended. Each job script of `scripts/` tests this with
+  `remove-old-model-folder-lock.sh` before it starts `sn3d` or `exspec`.
+
+In all other cases, the message of the new job names the process, the host, and the Slurm job of the file. Make sure
+that this job does not run. Then remove `artis.pid`.
 
 ## The logs
 
@@ -114,9 +120,8 @@ Read the line for each spectrum. The check can finish with `input check: complet
 from part of the ejecta. The suggested start and stop times are approximate. A change to `tmin_days` or `tmax_days`
 moves the edges of the timesteps. Repeat the check after each change.
 
-The check writes its output in the folder `inputcheck` of the model folder. It also uses the
-[model folder lock](#the-model-folder-lock). The folder `inputcheck` holds the log of each rank, e.g.
-`inputcheck/output_0-0.txt`, with the `mem_usage` lines for the memory of the
+The check works in the folder `inputcheck` of the model folder, and it changes no other file of the model folder. The
+folder holds the log of each rank, e.g. `inputcheck/output_0-0.txt`, with the `mem_usage` lines for the memory of the
 arrays. It also holds the files that a simulation writes before its first timestep, e.g. `timesteps.out`. Each check
 removes the folder of the check before it, so run only one check at a time in a model folder. A new simulation and
 `scripts/clean.sh` remove the folder too.

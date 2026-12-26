@@ -179,11 +179,13 @@ A job script must do these steps:
 2. Load a compiler and an MPI library, or export `OMPI_CXX`.
 3. Go to the model folder. Slurm gives it in `SLURM_SUBMIT_DIR`.
 4. Run `make sn3d exspec` in `artis`, so that `exspec` has the same source version as `sn3d`.
-5. Get the hours that remain with `scripts/slurmjobhoursleft.py`, and give them to `sn3d -w`.
-6. Stop if the status of `mpirun` is not zero, because that is a crash. `sn3d` gives zero when it writes
+5. Run `artis/scripts/remove-old-model-folder-lock.sh` before `sn3d`, so that the lock of a stopped job does not stop
+   this job.
+6. Get the hours that remain with `scripts/slurmjobhoursleft.py`, and give them to `sn3d -w`.
+7. Stop if the status of `mpirun` is not zero, because that is a crash. `sn3d` gives zero when it writes
    `RESTART_NEEDED`.
-7. Search `output_0-0.txt` for `RESTART_NEEDED`. If the text is there, submit the same job script again.
-8. If that text is absent, search `output_0-0.txt` for `No need for restart`. `sn3d` writes it after the last timestep
+8. Search `output_0-0.txt` for `RESTART_NEEDED`. If the text is there, submit the same job script again.
+9. If that text is absent, search `output_0-0.txt` for `No need for restart`. `sn3d` writes it after the last timestep
    of the model. If the text is there, submit the post-processing job.
 
 Copy `scripts/exspec-zip-cosma8.sh` for the post-processing job. Change its modules, and change its `#SBATCH` lines of

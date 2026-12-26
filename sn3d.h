@@ -1,22 +1,27 @@
-// Small shared helpers for the simulation executables: the lock on the model folder and
+// Small shared helpers for the simulation executables: the lock of the model folder and
 // inline numeric utilities (vector sizing, tolerance comparisons, cumulative sampling, and bin-index lookups).
 
 #ifndef SN3D_H
 #define SN3D_H
 
+#include <sys/types.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cmath>
+#include <csignal>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
-#include <format>
 #include <fstream>
 #include <ios>
 #include <iterator>
 #include <print>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #pragma clang unsafe_buffer_usage begin
@@ -24,43 +29,96 @@
 #pragma clang unsafe_buffer_usage end
 
 #include "mpi_logging.h"
-#include "outputfilestream.h"
 
-// A process number identifies a process only on its own host. Other ranks can still run after rank 0 stops.
-// Only the owner removes the file. After a crash the user must check the job before removal.
-[[nodiscard]] inline auto claim_model_folder() -> std::string {
-  std::string owner;
-  if (globals::my_rank == 0) {
-    std::string host(MPI_MAX_PROCESSOR_NAME, '\0');
-    int length = 0;
-    assert_always(MPI_Get_processor_name(host.data(), &length) == MPI_SUCCESS);
-    host.resize(length);
-    owner = std::format("{}\n{}\n{}\n", getpid(), std::filesystem::current_path().generic_string(), host);
-    auto pidfile = open_uncompressed_output_file("artis.pid", std::ios::noreplace);
-    std::print(pidfile, "{}", owner);
-    pidfile.close();
-    assert_always(!pidfile.fail());
-  }
+// The process that owns the model folder. The lock file artis.pid holds these values, one on each line.
+struct ModelFolderOwner {
+  pid_t pid{0};
+  std::string model_folder;
+  std::string host;
+  std::string slurm_job_id;
 
-  // Each rank must wait for the claim before it changes any files.
-  MPI_Barrier_allranks();
+  [[nodiscard]] auto operator==(const ModelFolderOwner&) const -> bool = default;
+};
+
+// an absent or incomplete lock file gives empty values
+[[nodiscard]] inline auto read_model_folder_owner() -> ModelFolderOwner {
+  ModelFolderOwner owner;
+  std::ifstream lockfile("artis.pid");
+  lockfile >> owner.pid >> std::ws;
+  std::getline(lockfile, owner.model_folder);
+  std::getline(lockfile, owner.host);
+  std::getline(lockfile, owner.slurm_job_id);
   return owner;
 }
 
-inline void finalise_mpi_and_release_model_folder(const std::string& owner) {
-  MPI_Barrier_allranks();
-  MPI_Finalize();
+// A process number identifies a process only on its own host. The job scripts test the Slurm job of a lock from
+// another host (see scripts/remove-old-model-folder-lock.sh).
+[[nodiscard]] inline auto is_owner_known_to_have_ended(const ModelFolderOwner& owner, const ModelFolderOwner& this_job)
+    -> bool {
+  if (owner.pid <= 0 || owner.host != this_job.host) {
+    return false;
+  }
+  // a copy of a model folder can have the lock file of the original folder
+  return owner.model_folder != this_job.model_folder || owner.pid == this_job.pid ||
+         (kill(owner.pid, 0) != 0 && errno == ESRCH);
+}
+
+// Create the lock file, so that no other job changes the files of the model folder. An existing lock stops the run.
+[[nodiscard]] inline auto claim_model_folder() -> ModelFolderOwner {
+  ModelFolderOwner this_job;
   if (globals::my_rank == 0) {
-    // An input check changes the current folder. Only the plain file in the model folder can hold this lock.
-    const auto filename = globals::path_to_modelfolder + "artis.pid";
-    assert_always(std::filesystem::is_regular_file(std::filesystem::symlink_status(filename)));
-    auto pidfile = std::ifstream(filename);
-    std::string current_owner(owner.size(), '\0');
-    if (!pidfile.read(current_owner.data(), static_cast<std::streamsize>(current_owner.size())) ||
-        current_owner != owner || pidfile.peek() != std::char_traits<char>::eof()) {
-      fatal_crash("The file '{}' changed. This job cannot remove it.", filename);
+    std::array<char, MPI_MAX_PROCESSOR_NAME> host{};
+    int host_length = 0;
+    MPI_Get_processor_name(host.data(), &host_length);
+    const auto* const slurm_job_id = std::getenv("SLURM_JOB_ID");
+    this_job = {.pid = getpid(),
+                .model_folder = std::filesystem::current_path().generic_string(),
+                .host = host.data(),
+                .slurm_job_id = (slurm_job_id != nullptr) ? slurm_job_id : "none"};
+
+    if (is_owner_known_to_have_ended(read_model_folder_owner(), this_job)) {
+      std::println(stderr, "[warning] artis.pid is the lock of a process that ended. This job replaces the lock.");
+      std::filesystem::remove("artis.pid");
     }
-    assert_always(std::filesystem::remove(filename));
+
+    // noreplace makes the test for an existing file and the creation one operation, also on a network file system
+    std::ofstream lockfile("artis.pid", std::ios::noreplace);
+    if (!lockfile) {
+      if (!std::filesystem::exists("artis.pid")) {
+        fatal_crash("Could not create the lock file artis.pid in the model folder.");
+      }
+      const auto owner = read_model_folder_owner();
+      fatal_crash(
+          "The lock file artis.pid says that another job uses this model folder: process {} on the host '{}', Slurm "
+          "job '{}', folder '{}'. If that job does not run, remove artis.pid and start again.",
+          owner.pid, owner.host, owner.slurm_job_id, owner.model_folder);
+    }
+    std::println(lockfile, "{}\n{}\n{}\n{}", this_job.pid, this_job.model_folder, this_job.host, this_job.slurm_job_id);
+    lockfile.close();
+    assert_always(!lockfile.fail());
+  }
+
+  // no rank changes a file before rank 0 has the lock
+  MPI_Barrier_allranks();
+  return this_job;
+}
+
+// Remove the lock file after the last write of each rank
+inline void release_model_folder(const ModelFolderOwner& this_job) {
+  MPI_Barrier_allranks();
+  if (globals::my_rank == 0) {
+    // the output is complete, so a lost lock gives only a warning
+    if (read_model_folder_owner() != this_job) {
+      std::println(stderr,
+                   "[warning] artis.pid was removed or changed during this job. Check that no other job used the model "
+                   "folder at the same time.");
+      return;
+    }
+    std::error_code ec;
+    std::filesystem::remove("artis.pid", ec);
+    if (ec) {
+      std::println(stderr, "[warning] could not remove artis.pid: {}", ec.message());
+    }
   }
 }
 

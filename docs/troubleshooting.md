@@ -90,6 +90,9 @@ Correct the cause. Then submit the job again, e.g. with `artis/scripts/submit.sh
 the timestep that `input.txt` names. If that timestep is the start timestep of the crashed job, the next job uses the
 same job folder and removes the logs of the crashed job. Copy these logs first if you need them.
 
+The crashed job leaves the file `artis.pid`. The job scripts remove it if the crashed job has ended (see
+[The model folder lock](running.md#the-model-folder-lock)).
+
 For a memory kill, read the `mem_usage` lines of the log (see
 [Plan a simulation](planning.md#measure-the-cost-of-your-run)). A resumed run needs the same rank count and the same
 `NUM_PACKETS` as the run that wrote the restart files (see [Plan a simulation](planning.md#the-ranks)). Each rank
@@ -281,5 +284,6 @@ Each of these messages stops the run. The page in the last column gives more inf
 | `compositiondata.txt has ... elements, but the row of element ... is absent or unreadable` | `compositiondata.txt` has fewer element rows than its first line gives, or a row has a value of the wrong type. | [Input files](inputfiles.md#compositiondatatxt) |
 | `... has ... timesteps and ... ranks, but this simulation has ... timesteps and ... ranks` | A resumed run has a different timestep count or rank count than the run that wrote the restart files. | [A resumed run stops at a restart file](#a-resumed-run-stops-at-a-restart-file) |
 | `the restart files have ... ranks (nprocs_exspec in input.txt), but this simulation has ... ranks` | A resumed run has a different rank count than the run that wrote the restart files. The line `nprocs_exspec` of `input.txt` gives the rank count of that run. | [A resumed run stops at a restart file](#a-resumed-run-stops-at-a-restart-file) |
+| `The lock file artis.pid says that another job uses this model folder: process ... on the host '...'` | Another job uses the model folder, or a job on another host stopped with a crash. If that job does not run, remove `artis.pid`. | [Running sn3d](running.md#the-model-folder-lock) |
 | `NUM_PACKETS = ... is less than the ... ranks, but every rank needs a packet` | The run has more ranks than packets. | [Plan a simulation](planning.md#the-ranks) |
 | `invalid wall time hours '...' given with -w option` | The value of `-w` is not a positive number. | [Running sn3d](running.md#a-simulation-in-several-jobs) |

@@ -10,6 +10,8 @@ fi
 if [[ -f emission.out || -f emission.out.zst ]]; then
   echo 'emission.out[.zst] exists, so exspec does not run'
 else
+  # A lock of a job that Slurm stopped, e.g. at its time limit, must not stop this job.
+  ./artis/scripts/remove-old-model-folder-lock.sh
   # the job script sources this file, so exit stops the job script before exspec-after.sh changes the model folder
   if ! ./artis/exspec; then
     echo "exspec failed, so the job stops before exspec-after.sh"

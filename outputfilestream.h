@@ -231,19 +231,13 @@ inline void remove_other_output_form(const std::string_view filename) {
 
 // open an output file without compression of the stream, e.g. input.txt, a log, a restart file, or a combined
 // file whose writer compresses each frame itself
-[[nodiscard]] inline auto open_uncompressed_output_file(const std::string_view filename,
-                                                        const std::ios::openmode mode = std::ios::trunc)
-    -> OutputFileStream {
+[[nodiscard]] inline auto open_uncompressed_output_file(const std::string_view filename) -> OutputFileStream {
   if (filename.empty()) {
     fatal_crash("Cannot open file with empty filename.");
   }
 
   auto filebuf = std::make_unique<std::filebuf>();
-  if (filebuf->open(std::string(filename), std::ios::out | mode) == nullptr) {
-    if (mode == std::ios::noreplace) {
-      fatal_crash("Cannot create '{}'. If the file exists, check that all jobs stopped before you remove it.",
-                  filename);
-    }
+  if (filebuf->open(std::string(filename), std::ios::out | std::ios::trunc) == nullptr) {
     fatal_crash("Could not open the output file '{}'", filename);
   }
   return OutputFileStream(std::move(filebuf));

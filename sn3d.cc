@@ -975,7 +975,7 @@ void setup_jobfolder() {
   MPI_Barrier_allranks();
 }
 
-// An input check writes its output in inputcheck to keep the output of the simulation intact.
+// An input check works in the folder inputcheck of the model folder, so that it changes no other file there.
 void enter_inputcheck_folder() {
   const auto* const foldername = "inputcheck";
   std::error_code ec;
@@ -987,7 +987,8 @@ void enter_inputcheck_folder() {
     if (ec) {
       fatal_crash("could not make an empty folder '{}': {}", foldername, ec.message());
     }
-    std::println("input check: sn3d writes its output in the folder '{}'", foldername);
+    std::println("input check: sn3d writes into the folder '{}' and changes no other file of the model folder",
+                 foldername);
   }
   MPI_Barrier_allranks();
   std::filesystem::current_path(foldername, ec);
@@ -1369,9 +1370,12 @@ auto main(int argc, char* argv[]) -> int {
 
   const auto options = parse_command_line(argc, argv);
 
-  const auto model_folder_owner = claim_model_folder();
+  ModelFolderOwner this_job;
   if (options.check_inputs_only) {
+    // the check changes no file of a simulation, so it needs no lock
     enter_inputcheck_folder();
+  } else {
+    this_job = claim_model_folder();
   }
 
   setup_jobfolder();
@@ -1446,7 +1450,7 @@ auto main(int argc, char* argv[]) -> int {
       }
       std::println("input check: complete");
     }
-    finalise_mpi_and_release_model_folder(model_folder_owner);
+    MPI_Finalize();
     return 0;
   }
 
@@ -1475,7 +1479,9 @@ auto main(int argc, char* argv[]) -> int {
 
   log_job_end(terminate_early);
 
-  finalise_mpi_and_release_model_folder(model_folder_owner);
+  release_model_folder(this_job);
+
+  MPI_Finalize();
 
   return 0;
 }

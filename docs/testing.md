@@ -53,9 +53,9 @@ these steps:
    the repository folder then point at the build of the test.
 3. It checks the input with `sn3d -c` (see [Running sn3d](running.md)). Then it starts a new simulation and compares
    the checksums of the output files with `tests/kilonova_1d_inputfiles/results_md5_job0.txt`. For the test
-   `classicmode_3d_formatversion2`, the step `formatcheck` comes between the two. It checks that `sn3d`, `sn3d -c` and
-   `exspec` stop if a job on another host owns the model folder. It checks that `sn3d` stops if it cannot list the
-   files of a job folder. It runs `sn3d -c` on the small 1D
+   `classicmode_3d_formatversion2`, the step `formatcheck` comes between the two. It tests the
+   [lock of the model folder](running.md#the-model-folder-lock) and the script `remove-old-model-folder-lock.sh`. It
+   checks that `sn3d` stops if it cannot list the files of a job folder. It runs `sn3d -c` on the small 1D
    and 2D models of format version 2 in the folder `formatcheck_models` of the input files. It also runs `sn3d -c`
    on damaged copies of them. `sn3d` must read each model and must stop with the correct message for each damaged
    copy. A cylindrical model and a spherical model each use mirror symmetry in the plane z = 0. For each model, the

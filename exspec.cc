@@ -105,7 +105,7 @@ auto main(int argc, char* argv[]) -> int {
 
   stop_for_command_line_option(argc, argv);
 
-  const auto model_folder_owner = claim_model_folder();
+  const auto this_job = claim_model_folder();
 
   // the log lines of the other ranks go nowhere
   if (globals::my_rank == 0) {
@@ -204,7 +204,9 @@ auto main(int argc, char* argv[]) -> int {
     std::println("exspec: finished after {:.1f} seconds", exspec_duration);
   }
 
-  finalise_mpi_and_release_model_folder(model_folder_owner);
+  release_model_folder(this_job);
+
+  MPI_Finalize();
 
   return 0;
 }

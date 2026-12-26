@@ -193,26 +193,62 @@ case $step in
         checkroot=$(mktemp -d)
         trap 'rm -rf "$checkroot"' EXIT
 
-        # A job on another host owns this model folder. Each program must stop before it changes any files.
+        # A job on another host owns this model folder. sn3d and exspec must stop before they change any files.
         mkdir -p "$checkroot/locked/inputcheck"
         touch "$checkroot/locked/inputcheck/keep"
-        printf '1073741824\n%s\nother-host\n' "$checkroot/locked" > "$checkroot/owner"
-        cp "$checkroot/owner" "$checkroot/locked/artis.pid"
-        check_locked_model_folder() {
-            local program=$1
-            shift
-            if (cd "$checkroot/locked" && "${mpirun_command[@]}" -np 2 "$modelpath/$program" "$@") > "$checkroot/lock.log" 2>&1 ||
-                ! grep -qF "Cannot create 'artis.pid'" "$checkroot/lock.log" ||
-                ! cmp "$checkroot/owner" "$checkroot/locked/artis.pid" ||
+        printf '1073741824\n%s\nother-host\n1234\n' "$checkroot/locked" > "$checkroot/lock_of_other_host"
+        cp "$checkroot/lock_of_other_host" "$checkroot/locked/artis.pid"
+        for program in sn3d exspec; do
+            if (cd "$checkroot/locked" && "${mpirun_command[@]}" -np 2 "$modelpath/$program") > "$checkroot/lock.log" 2>&1 ||
+                ! grep -qF "process 1073741824 on the host 'other-host', Slurm job '1234'" "$checkroot/lock.log" ||
+                ! cmp "$checkroot/lock_of_other_host" "$checkroot/locked/artis.pid" ||
                 [ ! -f "$checkroot/locked/inputcheck/keep" ] || [ -e "$checkroot/locked/exspec.txt" ]; then
                 cat "$checkroot/lock.log" >&2
-                echo "[error] $program did not respect the lock on the model folder." >&2
+                echo "[error] $program did not respect the lock of the model folder." >&2
+                exit 1
+            fi
+        done
+
+        # sn3d stops here because input.txt is absent, and its lock stays. The next job on this host must replace it.
+        mkdir "$checkroot/crashed"
+        for job in first second; do
+            if (cd "$checkroot/crashed" && "${mpirun_command[@]}" -np 2 "$modelpath/sn3d") > "$checkroot/$job.log" 2>&1 ||
+                [ ! -f "$checkroot/crashed/artis.pid" ]; then
+                cat "$checkroot/$job.log" >&2
+                echo "[error] sn3d must stop without input.txt, and artis.pid must stay." >&2
+                exit 1
+            fi
+        done
+        lock_message="artis.pid is the lock of a process that ended"
+        if grep -qF "$lock_message" "$checkroot/first.log" || ! grep -qF "$lock_message" "$checkroot/second.log"; then
+            cat "$checkroot/first.log" "$checkroot/second.log" >&2
+            echo "[error] Only the second job must replace the lock of a stopped job." >&2
+            exit 1
+        fi
+
+        # Run the lock script of the job scripts as the Slurm job 1234. $1 is the job ID of the lock, $2 has the job
+        # IDs that squeue gives, and $3 says if the lock must be "removed" or must have "stayed".
+        mkdir "$checkroot/slurm"
+        printf '#!/bin/sh\nprintf "$SQUEUE_JOBIDS"\n' > "$checkroot/slurm/squeue"
+        chmod +x "$checkroot/slurm/squeue"
+        check_lock_script() {
+            local result=removed
+            printf '1\n/folder\nother-host\n%s\n' "$1" > "$checkroot/slurm/artis.pid"
+            (cd "$checkroot/slurm" && PATH="$checkroot/slurm:$PATH" SLURM_JOB_ID=1234 SQUEUE_JOBIDS="$2" \
+                "$repopath/scripts/remove-old-model-folder-lock.sh")
+            if [ -e "$checkroot/slurm/artis.pid" ]; then
+                result=stayed
+            fi
+            if [ "$result" != "$3" ]; then
+                echo "[error] The lock of the Slurm job '$1' $result with the squeue list '$2'." >&2
                 exit 1
             fi
         }
-        check_locked_model_folder sn3d -c
-        check_locked_model_folder sn3d
-        check_locked_model_folder exspec
+        check_lock_script 1200 '1234\n1300\n' removed  # the job ended
+        check_lock_script 1234 '1234\n' removed        # Slurm started this job again
+        check_lock_script 1200 '1200\n1234\n' stayed   # the job runs
+        check_lock_script 1200 '' stayed                # squeue gives no list
+        check_lock_script none '1234\n' stayed         # a run outside Slurm
 
         # A resumed job can write files in this folder but cannot list them.
         jobfolder="$checkroot/resume/job_from_ts0010"
@@ -250,6 +286,8 @@ case $step in
                 esac
             done
             cp "$modelfile" "$casefolder/model.txt"
+            # the input check needs no lock, so it must also run in the model folder of a running job
+            cp "$checkroot/lock_of_other_host" "$casefolder/artis.pid"
             local texts=()
             for text in "$@"; do
                 if [ "${text#file:}" != "$text" ]; then

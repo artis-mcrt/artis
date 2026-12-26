@@ -517,7 +517,6 @@ The code must compile with nvc++ and with hipcc, also with `STDPAR=ON GPU=ON`.
   `open_uncompressed_output_file()` is for the files that stay plain in every
   build:
   - `input.txt`;
-  - `artis.pid`;
   - the logs;
   - the restart files.
   `JobFolderOutputFile` also uses it for a combined file, e.g.

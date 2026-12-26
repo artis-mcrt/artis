@@ -10,6 +10,8 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
 - `exspec-zip-<cluster>.sh`: the post-processing job. It runs `run-exspec-if-needed.sh` and then `exspec-after.sh`. On
   Leonardo and Virgo, `exspec-zip-<cluster>-submit.sh` submits `exspec-zip-<cluster>-slurmjob.sh`.
 - `run-exspec-if-needed.sh` runs `exspec` only if both `emission.out` and `emission.out.zst` are absent.
+- `remove-old-model-folder-lock.sh`: the job scripts run it before `sn3d` or `exspec`. It removes `artis.pid` if the
+  Slurm job that made the file has ended (see [The model folder lock](running.md#the-model-folder-lock)).
 - `exspec-after.sh`: after the last {term}`timestep` of the model, the script does these steps:
     - It removes the {term}`restart files <restart file>`.
     - It merges the direction-resolved files with `mergeangleres.py`.
