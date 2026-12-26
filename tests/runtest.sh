@@ -227,15 +227,16 @@ case $step in
         fi
 
         # Run the lock script of the job scripts as the Slurm job 1234. $1 is the job ID of the lock, $2 has the job
-        # IDs that squeue gives, and $3 says if the lock must be "removed" or must have "stayed".
+        # IDs and the states that squeue gives, and $3 says if the lock must be "removed" or must have "stayed".
         mkdir "$checkroot/slurm"
-        # squeue gives a suspended job only if the option --states names this state
-        printf '#!/bin/sh\ncase "$*" in *SUSPENDED*) printf "$SQUEUE_JOBIDS" ;; *) echo 1234 ;; esac\n' > "$checkroot/slurm/squeue"
+        # without --states=all, squeue gives only some of the states
+        printf '#!/bin/sh\ncase "$*" in *--states=all*) printf "$SQUEUE_LINES" ;; *) echo "1234 RUNNING" ;; esac\n' \
+            > "$checkroot/slurm/squeue"
         chmod +x "$checkroot/slurm/squeue"
         check_lock_script() {
             local result=removed
             printf '1\n/folder\nother-host\n%s\n' "$1" > "$checkroot/slurm/artis.pid"
-            (cd "$checkroot/slurm" && PATH="$checkroot/slurm:$PATH" SLURM_JOB_ID=1234 SQUEUE_JOBIDS="$2" \
+            (cd "$checkroot/slurm" && PATH="$checkroot/slurm:$PATH" SLURM_JOB_ID=1234 SQUEUE_LINES="$2" \
                 "$repopath/scripts/remove-old-model-folder-lock.sh")
             if [ -e "$checkroot/slurm/artis.pid" ]; then
                 result=stayed
@@ -245,13 +246,19 @@ case $step in
                 exit 1
             fi
         }
-        check_lock_script 1200 '1234\n1300\n' removed  # the job ended
-        check_lock_script 1234 '1234\n' removed        # Slurm started this job again
-        check_lock_script 1200 '1200\n1234\n' stayed   # the job runs or is suspended
-        check_lock_script 1200 '' stayed                # squeue gives no list
-        check_lock_script none '1234\n' stayed         # a run outside Slurm
+        check_lock_script 1200 '1234 RUNNING\n1300 RUNNING\n' removed  # Slurm no longer has the job
+        for state in CANCELLED COMPLETED FAILED NODE_FAIL OUT_OF_MEMORY TIMEOUT; do
+            check_lock_script 1200 "1200 $state\n1234 RUNNING\n" removed
+        done
+        for state in RUNNING SUSPENDED STOPPED SIGNALING RESIZING COMPLETING PENDING; do
+            check_lock_script 1200 "1200 $state\n1234 RUNNING\n" stayed
+        done
+        check_lock_script 1234 '1234 RUNNING\n' removed  # Slurm started this job again
+        check_lock_script 1200 '' stayed                 # squeue gives no list
+        check_lock_script none '1234 RUNNING\n' stayed   # a run outside Slurm
         # A second job gets the lock during the call of squeue
-        printf '#!/bin/sh\nprintf "1\\n/folder\\nother-host\\n1300\\n" > artis.pid\necho 1234\n' > "$checkroot/slurm/squeue"
+        printf '#!/bin/sh\nprintf "1\\n/folder\\nother-host\\n1300\\n" > artis.pid\necho "1234 RUNNING"\n' \
+            > "$checkroot/slurm/squeue"
         check_lock_script 1200 '' stayed
 
         # Another job removes the old lock at this time, so sn3d must stop and must not remove a lock
