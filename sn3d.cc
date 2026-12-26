@@ -326,6 +326,8 @@ void write_deposition_file() {
   }
 
   if (my_rank == 0) {
+    const bool any_alpha_decay = decay::decaytype_is_used(decay::DECAYTYPE_ALPHA);
+    const bool any_betaminus_decay = decay::decaytype_is_used(decay::DECAYTYPE_BETAMINUS);
     const bool any_fission = decay::decaytype_is_used(decay::DECAYTYPE_SPONTFISSION);
 
     // each deposition.out column after the timestep number: the header name paired with the function computing
@@ -353,12 +355,36 @@ void write_deposition_file() {
         {.header = "gammadep_Lsun", .value = [](const auto& ts) { return ts.gamma_dep / ts.width / LSUN; }},
         {.header = "positrondep_Lsun", .value = [](const auto& ts) { return ts.positron_dep / ts.width / LSUN; }},
         {.header = "eps_positron_ana_Lsun", .value = [](const auto& ts) { return ts.eps_positron_ana_power / LSUN; }},
-        {.header = "elecdep_Lsun", .value = [](const auto& ts) { return ts.electron_dep / ts.width / LSUN; }},
-        {.header = "eps_elec_Lsun", .value = [](const auto& ts) { return ts.electron_emission / ts.width / LSUN; }},
-        {.header = "eps_elec_ana_Lsun", .value = [](const auto& ts) { return ts.eps_electron_ana_power / LSUN; }},
-        {.header = "alphadep_Lsun", .value = [](const auto& ts) { return ts.alpha_dep / ts.width / LSUN; }},
-        {.header = "eps_alpha_Lsun", .value = [](const auto& ts) { return ts.alpha_emission / ts.width / LSUN; }},
-        {.header = "eps_alpha_ana_Lsun", .value = [](const auto& ts) { return ts.eps_alpha_ana_power / LSUN; }},
+        {
+            .header = "elecdep_Lsun",
+            .value = [](const auto& ts) { return ts.electron_dep / ts.width / LSUN; },
+            .enabled = any_betaminus_decay,
+        },
+        {
+            .header = "eps_elec_Lsun",
+            .value = [](const auto& ts) { return ts.electron_emission / ts.width / LSUN; },
+            .enabled = any_betaminus_decay,
+        },
+        {
+            .header = "eps_elec_ana_Lsun",
+            .value = [](const auto& ts) { return ts.eps_electron_ana_power / LSUN; },
+            .enabled = any_betaminus_decay,
+        },
+        {
+            .header = "alphadep_Lsun",
+            .value = [](const auto& ts) { return ts.alpha_dep / ts.width / LSUN; },
+            .enabled = any_alpha_decay,
+        },
+        {
+            .header = "eps_alpha_Lsun",
+            .value = [](const auto& ts) { return ts.alpha_emission / ts.width / LSUN; },
+            .enabled = any_alpha_decay,
+        },
+        {
+            .header = "eps_alpha_ana_Lsun",
+            .value = [](const auto& ts) { return ts.eps_alpha_ana_power / LSUN; },
+            .enabled = any_alpha_decay,
+        },
         {
             .header = "eps_spfission_ana_Lsun",
             .value = [](const auto& ts) { return ts.eps_spfission_ana_power / LSUN; },
@@ -368,8 +394,13 @@ void write_deposition_file() {
         {
             .header = "Qdot_betaminus_ana_erg/s/g",
             .value = [&](const auto& ts) { return ts.qdot_betaminus / grid::ejecta_mass; },
+            .enabled = any_betaminus_decay,
         },
-        {.header = "Qdotalpha_ana_erg/s/g", .value = [&](const auto& ts) { return ts.qdot_alpha / grid::ejecta_mass; }},
+        {
+            .header = "Qdotalpha_ana_erg/s/g",
+            .value = [&](const auto& ts) { return ts.qdot_alpha / grid::ejecta_mass; },
+            .enabled = any_alpha_decay,
+        },
         {
             .header = "Qdotspfission_ana_erg/s/g",
             .value = [&](const auto& ts) { return ts.qdot_spfission / grid::ejecta_mass; },
@@ -392,10 +423,12 @@ void write_deposition_file() {
         {
             .header = "elecdep_discrete_Lsun",
             .value = [](const auto& ts) { return ts.electron_dep_discrete / ts.width / LSUN; },
+            .enabled = any_betaminus_decay,
         },
         {
             .header = "alphadep_discrete_Lsun",
             .value = [](const auto& ts) { return ts.alpha_dep_discrete / ts.width / LSUN; },
+            .enabled = any_alpha_decay,
         },
         {
             .header = "spfission_dep_discrete_Lsun",
@@ -415,6 +448,20 @@ void write_deposition_file() {
 
     for (int i = 0; i <= nts; i++) {
       const auto& ts = globals::timesteps[i];
+      if (!any_alpha_decay) {
+        assert_testmodeonly(ts.alpha_dep == 0.);
+        assert_testmodeonly(ts.alpha_dep_discrete == 0.);
+        assert_testmodeonly(ts.alpha_emission == 0.);
+        assert_testmodeonly(ts.eps_alpha_ana_power == 0.);
+        assert_testmodeonly(ts.qdot_alpha == 0.);
+      }
+      if (!any_betaminus_decay) {
+        assert_testmodeonly(ts.electron_dep == 0.);
+        assert_testmodeonly(ts.electron_dep_discrete == 0.);
+        assert_testmodeonly(ts.electron_emission == 0.);
+        assert_testmodeonly(ts.eps_electron_ana_power == 0.);
+        assert_testmodeonly(ts.qdot_betaminus == 0.);
+      }
       if (!any_fission) {
         assert_testmodeonly(ts.eps_spfission_ana_power == 0.);
         assert_testmodeonly(ts.qdot_spfission == 0.);
