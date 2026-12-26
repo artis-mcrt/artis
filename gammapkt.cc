@@ -52,7 +52,7 @@ std::vector<std::vector<GammaLine>> gamma_spectra;
 
 struct ElementPhotoionData {
   double energy;  // energy in MeV
-  double sigma_xcom;  // cross section in barns/atom
+  double sigma_xcom;  // cross section in cm2/atom
 };
 
 // the analytic thermalisation schemes do not transport the gamma rays, so they use neither option
@@ -798,18 +798,19 @@ void transport_gamma(Packet& pkt, const double t2) {
   }
 }
 
-// With probability f_gamma, absorb the packet locally (depositing its energy as a k-packet);
+// With probability f_gamma, deposit the energy of the packet locally;
 // otherwise let it escape. Shared tail of the gamma-ray thermalisation schemes.
 void absorb_or_escape_gamma(Packet& pkt, const double f_gamma) {
   assert_always(f_gamma >= 0.);
   assert_always(f_gamma <= 1.);
 
   if (rng_uniform(get_rngstate(pkt)) < f_gamma) {
-    // packet is absorbed and contributes to the heating as a k-packet.
+    // the energy goes to the non-thermal leptons, as after a gamma-ray interaction
     // These parameterised thermalisation schemes don't resolve which process absorbed the gamma ray, so the
     // absorption is recorded under the photoelectric type (the dominant absorber at the relevant energies).
     pkt.type = TYPE_NTLEPTON_DEPOSITED;
     pkt.absorptiontype = ABSTYPE_GAMMA_PHOTOELECTRIC;
+    stats::increment(stats::Counter::NT_STAT_FROM_GAMMA);
   } else {
     // let packet escape, i.e. make it inactive. change_cell_or_escape() records pkt.escape_type = pkt.type
     // before setting the type to TYPE_ESCAPE, so leave pkt.type as TYPE_GAMMA here so the escaped gamma is
@@ -818,8 +819,8 @@ void absorb_or_escape_gamma(Packet& pkt, const double f_gamma) {
   }
 }
 
-// Barnes treatment: packet is either getting absorbed immediately and locally
-// creating a k-packet or it escapes. The absorption probability matches the
+// Barnes treatment: the packet deposits its energy immediately and locally,
+// or it escapes. The absorption probability matches the
 // Barnes thermalization efficiency of Barnes J., Kasen D., Wu M.-R., Martinez-Pinedo G., 2016, ApJ, 829, 110,
 // doi:10.3847/0004-637X/829/2/110
 void barnes_thermalisation(Packet& pkt) {
@@ -919,7 +920,7 @@ void init_gamma_data() {
   // gamma energy never emits a gamma ray
   assert_always(!gamma_spectra[nucindex].empty());
 
-  const double E_gamma = decay::nucdecayenergygamma(nucindex);  // Average energy per gamma line of a decay
+  const double E_gamma = decay::nucdecayenergygamma(nucindex);  // mean gamma energy of one decay, summed over its lines
 
   const double zrand = rng_uniform(rngstate);
   double runtot = 0.;
