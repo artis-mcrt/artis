@@ -129,7 +129,6 @@ auto main(int argc, char* argv[]) -> int {
   printlnlog("  rank_in_node {} of [0..{}] in node {} of [0..{}]", globals::rank_in_node, globals::node_nprocs - 1,
              globals::node_id, globals::node_count - 1);
 
-  // Read in parameters from input.txt
   read_parameterfile({});
 
   // nprocs_exspec is the number of packet files, one for each sn3d rank
@@ -167,7 +166,6 @@ auto main(int argc, char* argv[]) -> int {
 
   printlnlog("{} packet files, read by {} exspec ranks", globals::nprocs_exspec, globals::nprocs);
 
-  // one vector for each packet file
   std::vector<std::vector<Packet>> packets_by_file;
   packets_by_file.reserve(nfiles);
   // the counts of each packet file, summed over the exspec ranks so that rank 0 can log every file

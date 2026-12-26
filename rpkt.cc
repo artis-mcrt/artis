@@ -791,8 +791,8 @@ auto calculate_chi_bf_gammacontr(const int nonemptymgi, const double nu, Phixsli
 
   const auto T_e = grid::Te_allcells[nonemptymgi];
   const auto clumpednne = grid::get_nne(nonemptymgi) * grid::get_clumpfactor(nonemptymgi);
-  // only the no-cellcache instantiation applies keep_this_cont per continuum; the cellcache path reads
-  // populations that were already filtered, so it never needs this
+  // Only the instantiation without the cell cache calls keep_this_cont(), which needs nnetot.
+  // The other instantiation reads the stored result from allcont_keepbits.
   const auto nnetot = USECELLHISTANDUPDATEPHIXSLIST ? 0.F : grid::get_nnetot(nonemptymgi);
   const auto& allcont_nu_edge = globals::allcont.nu_edge;
 

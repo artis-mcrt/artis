@@ -39,11 +39,8 @@ void pkt_action_counters_reset() {
   nonthermal::reset_stats();
 }
 
-// Return the current value of a global event counter.
 auto get_counter(const Counter i) -> ptrdiff_t { return eventstats[std::to_underlying(i)].count; }
 
-// Log all packet-interaction statistics (macroatom/kpkt/non-thermal transitions, scatterings, cell crossings, ...)
-// accumulated over timestep nts.
 void pkt_action_counters_printout(const int nts) {
   // the packets of this rank at the start of the simulation
   const auto [firstpktindex_thisrank, npkts_thisrank] = get_range_chunk(NUM_PACKETS, globals::nprocs, globals::my_rank);
@@ -70,7 +67,7 @@ void pkt_action_counters_printout(const int nts) {
              get_counter(Counter::MA_STAT_INTERNALDOWNLOWER));
 
   printlnlog("timestep {}: k_stat_to: ma_collexc {} ma_collion {} r_ff {} r_fb {} r_bb {}", nts,
-             get_counter(Counter::K_STAT_TO_MA_COLLEXC), get_counter(Counter::K_STAT_TO_MA_COLLION),
+             get_counter(Counter::MA_STAT_ACTIVATION_COLLEXC), get_counter(Counter::MA_STAT_ACTIVATION_COLLION),
              get_counter(Counter::K_STAT_TO_R_FF), get_counter(Counter::K_STAT_TO_R_FB),
              get_counter(Counter::K_STAT_TO_R_BB));
   printlnlog("timestep {}: k_stat_from: ff {} bf {} earlierdecay {}", nts, get_counter(Counter::K_STAT_FROM_FF),

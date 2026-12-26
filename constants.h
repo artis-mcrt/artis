@@ -247,15 +247,15 @@ constexpr bool align_to_avoid_false_sharing = false;
 #define ALIGNAS_AVOID_FALSE_SHARING
 #endif
 
+// With OpenMP or C++ standard parallelism, several threads or ranks can access the same value of the cell cache at the
+// same time. atomicload() and atomicstore() are atomic in these builds. The relaxed memory order is sufficient, because
+// each writer stores the same value.
 #ifdef _OPENMP
 #define atomicadd(var, val)                  \
   {                                          \
     _Pragma("omp atomic update") var += val; \
   }
 
-// relaxed atomic read/write for values that concurrent workers may lazily fill with identical
-// values (e.g. the continuum caches in the cell cache): the atomicity makes the unsynchronised
-// same-value stores well-defined without imposing any ordering
 template <typename T>
 [[nodiscard]] auto atomicload(T& var) -> T {
   T val{};
@@ -278,9 +278,6 @@ constexpr void atomicadd(T& var, U&& val) {
   std::atomic_ref<T>(var).fetch_add(std::forward<U>(val), std::memory_order_relaxed);
 }
 
-// relaxed atomic read/write for values that concurrent workers may lazily fill with identical
-// values (e.g. the continuum caches in the cell cache): the atomicity makes the unsynchronised
-// same-value stores well-defined without imposing any ordering
 template <typename T>
 [[nodiscard]] constexpr auto atomicload(T& var) -> T {
   return std::atomic_ref<T>(var).load(std::memory_order_relaxed);

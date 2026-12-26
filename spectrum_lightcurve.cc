@@ -117,21 +117,17 @@ auto columnindex_from_emissiontype(const int et) -> int {
   return (get_nelements() * get_max_nions()) + (element * get_max_nions()) + ion;
 }
 
-// the index of the first emission process of one frequency bin of one timestep
-[[nodiscard]] auto get_emission_spectrum_index(const ptrdiff_t nts, const ptrdiff_t nnu) -> ptrdiff_t {
-  const ptrdiff_t proccount = get_proccount();
-  return (nnu * globals::ntimesteps * proccount) + (nts * proccount);
+// Each element has columns for the maximum number of ions of any element.
+[[nodiscard]] auto get_absorption_column_count() -> ptrdiff_t {
+  return static_cast<ptrdiff_t>(get_nelements()) * get_max_nions();
 }
 
-[[nodiscard]] auto get_absorption_spectrum_index(const ptrdiff_t nts, const ptrdiff_t nnu_abs) -> ptrdiff_t {
-  const ptrdiff_t nelements = get_nelements();
-  const ptrdiff_t max_nions = get_max_nions();
-  return (nnu_abs * globals::ntimesteps * nelements * max_nions) + (nts * nelements * max_nions);
+[[nodiscard]] auto get_spectrum_row_start(const ptrdiff_t nts, const ptrdiff_t nnu, const ptrdiff_t columns)
+    -> ptrdiff_t {
+  return ((nnu * globals::ntimesteps) + nts) * columns;
 }
 
 [[nodiscard]] inline auto get_timestep(const double time) -> int {
-  assert_always(time >= globals::tmin);
-  assert_always(time < globals::tmax);
   // the last entry of the table starts at tmax, so the search also finds the last timestep
   const auto nts_next = std::ranges::upper_bound(globals::timesteps, time, {}, &globals::TimeStep::start);
   return static_cast<int>(nts_next - globals::timesteps.begin()) - 1;
@@ -233,47 +229,22 @@ class BufferedTextFile {
   std::string zero_row_text;
 };
 
-// Write emission-type spectra (emission or true emission) with a line for each frequency bin of
-// each timestep, holding one column per emission process (see get_proccount).
 // The emission and absorption files have no time column, so their readers take the number of time blocks from
 // timesteps.out. The writers therefore always write every timestep of the model. The timesteps after numtimesteps
 // get rows of zeros, because their arrays hold only the packets that escaped early with a late arrival time.
 // The rows of each array of the list follow the rows of the previous array within each frequency bin.
-void write_emission_spectrum_file(const std::string& emission_filename,
-                                  const std::span<const std::span<const double>> emission_alltimesteps_list,
-                                  const int numtimesteps) {
-  assert_always(numtimesteps <= globals::ntimesteps);
-  assert_always(!emission_filename.empty());
-  BufferedTextFile emission_file(emission_filename);
-  const auto proccount = static_cast<ptrdiff_t>(get_proccount());
-  const std::vector<double> zerorow(proccount, 0.);
+void write_process_spectrum_file(const std::string& filename,
+                                 const std::span<const std::span<const double>> spectra_list, const ptrdiff_t columns,
+                                 const int numtimesteps) {
+  BufferedTextFile file(filename);
+  const std::vector<double> zerorow(columns, 0.);
   for (auto nubin = 0Z; nubin < MNUBINS; nubin++) {
-    for (const auto emission_alltimesteps : emission_alltimesteps_list) {
+    for (const auto spectrum : spectra_list) {
       for (auto nts = 0Z; nts < numtimesteps; nts++) {
-        emission_file.append_row(emission_alltimesteps.subspan(get_emission_spectrum_index(nts, nubin), proccount));
+        file.append_row(spectrum.subspan(get_spectrum_row_start(nts, nubin, columns), columns));
       }
       for (auto nts = static_cast<ptrdiff_t>(numtimesteps); nts < globals::ntimesteps; nts++) {
-        emission_file.append_row(zerorow);
-      }
-    }
-  }
-}
-
-void write_absorption_spectrum_file(const std::string& absorption_filename,
-                                    const std::span<const Spectra* const> spectra_list, const int numtimesteps) {
-  assert_always(numtimesteps <= globals::ntimesteps);
-  assert_always(!absorption_filename.empty());
-  BufferedTextFile absorption_file(absorption_filename);
-  const int ioncount = get_nelements() * get_max_nions();  // may be higher than the true included ion count
-  const std::vector<double> zerorow(ioncount, 0.);
-  for (auto nubin = 0Z; nubin < MNUBINS; nubin++) {
-    for (const auto* spectra : spectra_list) {
-      for (auto nts = 0Z; nts < numtimesteps; nts++) {
-        absorption_file.append_row(
-            spectra->absorptionalltimesteps.span().subspan(get_absorption_spectrum_index(nts, nubin), ioncount));
-      }
-      for (auto nts = static_cast<ptrdiff_t>(numtimesteps); nts < globals::ntimesteps; nts++) {
-        absorption_file.append_row(zerorow);
+        file.append_row(zerorow);
       }
     }
   }
@@ -282,24 +253,24 @@ void write_absorption_spectrum_file(const std::string& absorption_filename,
 void write_spectra(const std::string& spec_filename, const std::string& emission_filename,
                    const std::string& trueemission_filename, const std::string& absorption_filename,
                    const Spectra& spectra, const int numtimesteps) {
-  assert_always(numtimesteps <= globals::ntimesteps);
-
   if (this_rank_writes_file(1)) {
     write_spectrum_file(spec_filename, std::array{&spectra}, numtimesteps);
   }
 
   if (spectra.do_emission_absorption) {
     if (this_rank_writes_file(2)) {
-      write_emission_spectrum_file(emission_filename, std::array{spectra.emissionalltimesteps.span()}, numtimesteps);
+      write_process_spectrum_file(emission_filename, std::array{spectra.emissionalltimesteps.span()}, get_proccount(),
+                                  numtimesteps);
     }
 
     if (this_rank_writes_file(3)) {
-      write_emission_spectrum_file(trueemission_filename, std::array{spectra.trueemissionalltimesteps.span()},
-                                   numtimesteps);
+      write_process_spectrum_file(trueemission_filename, std::array{spectra.trueemissionalltimesteps.span()},
+                                  get_proccount(), numtimesteps);
     }
 
     if (this_rank_writes_file(4)) {
-      write_absorption_spectrum_file(absorption_filename, std::array{&spectra}, numtimesteps);
+      write_process_spectrum_file(absorption_filename, std::array{spectra.absorptionalltimesteps.span()},
+                                  get_absorption_column_count(), numtimesteps);
     }
   }
 }
@@ -307,7 +278,6 @@ void write_spectra(const std::string& spec_filename, const std::string& emission
 void write_specpol(const std::string& specpol_filename, const std::string& emission_filename,
                    const std::string& absorption_filename, const Spectra& spectra_I, const Spectra& spectra_Q,
                    const Spectra& spectra_U, const int numtimesteps) {
-  assert_always(numtimesteps <= globals::ntimesteps);
   const auto stokes_spectra = std::array{&spectra_I, &spectra_Q, &spectra_U};
 
   if (this_rank_writes_file(5)) {
@@ -319,21 +289,26 @@ void write_specpol(const std::string& specpol_filename, const std::string& emiss
   }
 
   if (this_rank_writes_file(6)) {
-    write_emission_spectrum_file(emission_filename,
-                                 std::array{
-                                     spectra_I.emissionalltimesteps.span(),
-                                     spectra_Q.emissionalltimesteps.span(),
-                                     spectra_U.emissionalltimesteps.span(),
-                                 },
-                                 numtimesteps);
+    write_process_spectrum_file(emission_filename,
+                                std::array{
+                                    spectra_I.emissionalltimesteps.span(),
+                                    spectra_Q.emissionalltimesteps.span(),
+                                    spectra_U.emissionalltimesteps.span(),
+                                },
+                                get_proccount(), numtimesteps);
   }
 
   if (this_rank_writes_file(7)) {
-    write_absorption_spectrum_file(absorption_filename, stokes_spectra, numtimesteps);
+    write_process_spectrum_file(absorption_filename,
+                                std::array{
+                                    spectra_I.absorptionalltimesteps.span(),
+                                    spectra_Q.absorptionalltimesteps.span(),
+                                    spectra_U.absorptionalltimesteps.span(),
+                                },
+                                get_absorption_column_count(), numtimesteps);
   }
 }
 
-// resize and initialize the spectra object
 // do_true_emission adds the true emission arrays to the emission and absorption arrays. write_specpol() needs no
 // true emission for the Stokes Q and U spectra.
 void init_spectra(Spectra& spectra, const std::string_view label, const double nu_min, const double nu_max,
@@ -356,39 +331,22 @@ void init_spectra(Spectra& spectra, const std::string_view label, const double n
         static_cast<float>(get_loggrid_edge(nu_min, dlognu, static_cast<double>(nnu + 1)) - spectra.lower_freq[nnu]);
   }
 
-  if (spectra.fluxalltimesteps.empty()) {
-    spectra.fluxalltimesteps = MPI_shared_array<double>(globals::ntimesteps * MNUBINS);
-  }
-  assert_always(std::ssize(spectra.fluxalltimesteps) == globals::ntimesteps * MNUBINS);
-
+  const auto allocate_or_zero_spectra_array = [](MPI_shared_array<double>& values, const ptrdiff_t columns) {
+    const auto size = globals::ntimesteps * MNUBINS * columns;
+    if (values.empty()) {
+      // The allocation is collective over the node and sets the new array to zero.
+      values.allocate(size);
+    } else if (globals::rank_in_node == 0) {
+      std::ranges::fill(values, 0.);
+    }
+    assert_always(std::ssize(values) == size);
+  };
+  allocate_or_zero_spectra_array(spectra.fluxalltimesteps, 1);
   if (do_emission_absorption) {
-    if (spectra.absorptionalltimesteps.empty()) {
-      spectra.absorptionalltimesteps =
-          MPI_shared_array<double>(globals::ntimesteps * MNUBINS * get_nelements() * get_max_nions());
-    }
-    assert_always(std::ssize(spectra.absorptionalltimesteps) ==
-                  globals::ntimesteps * MNUBINS * get_nelements() * get_max_nions());
-
-    if (spectra.emissionalltimesteps.empty()) {
-      spectra.emissionalltimesteps = MPI_shared_array<double>(globals::ntimesteps * MNUBINS * get_proccount());
-    }
-    assert_always(std::ssize(spectra.emissionalltimesteps) == globals::ntimesteps * MNUBINS * get_proccount());
-
+    allocate_or_zero_spectra_array(spectra.absorptionalltimesteps, get_absorption_column_count());
+    allocate_or_zero_spectra_array(spectra.emissionalltimesteps, get_proccount());
     if (do_true_emission) {
-      if (spectra.trueemissionalltimesteps.empty()) {
-        spectra.trueemissionalltimesteps = MPI_shared_array<double>(globals::ntimesteps * MNUBINS * get_proccount());
-      }
-      assert_always(std::ssize(spectra.trueemissionalltimesteps) == globals::ntimesteps * MNUBINS * get_proccount());
-    }
-  }
-
-  // the arrays are node-shared memory, so one rank of each node sets them to zero
-  if (globals::rank_in_node == 0) {
-    std::ranges::fill(spectra.fluxalltimesteps, 0.0);
-    if (do_emission_absorption) {
-      std::ranges::fill(spectra.absorptionalltimesteps, 0.0);
-      std::ranges::fill(spectra.emissionalltimesteps, 0.0);
-      std::ranges::fill(spectra.trueemissionalltimesteps, 0.0);
+      allocate_or_zero_spectra_array(spectra.trueemissionalltimesteps, get_proccount());
     }
   }
   MPI_Barrier_allranks();
@@ -400,11 +358,9 @@ void init_spectra(Spectra& spectra, const std::string_view label, const double n
   }
 }
 
-// Add a packet to the outgoing spectrum.
 void add_packet_to_spectra(const Packet& pkt, const int dirbin, Spectra& spectra_I, Spectra* spectra_Q,
                            Spectra* spectra_U) {
-  // Need to (1) decide which time bin to put it in and (2) which frequency bin.
-
+  assert_always((spectra_Q == nullptr) == (spectra_U == nullptr));
   const double nu_min = spectra_I.nu_min;
   const double nu_max = spectra_I.nu_max;
   const double dlognu = spectra_I.dlognu;
@@ -424,8 +380,6 @@ void add_packet_to_spectra(const Packet& pkt, const int dirbin, Spectra& spectra
 
     if (spectra_Q != nullptr) {
       atomicadd_always(spectra_Q->fluxalltimesteps[fluxindex], pkt.stokes_q * deltaE);
-    }
-    if (spectra_U != nullptr) {
       atomicadd_always(spectra_U->fluxalltimesteps[fluxindex], pkt.stokes_u * deltaE);
     }
 
@@ -435,42 +389,37 @@ void add_packet_to_spectra(const Packet& pkt, const int dirbin, Spectra& spectra
       const auto truenproc = columnindex_from_emissiontype(pkt.trueemissiontype);
       assert_always(truenproc < proccount);
       if (truenproc >= 0) {
-        const auto emindex = get_emission_spectrum_index(nts, nnu) + truenproc;
+        const auto emindex = get_spectrum_row_start(nts, nnu, proccount) + truenproc;
         atomicadd_always(spectra_I.trueemissionalltimesteps[emindex], deltaE);
       }
 
       const auto nproc = columnindex_from_emissiontype(pkt.emissiontype);
       assert_always(nproc < proccount);
       if (nproc >= 0) {  // -1 means EMTYPE_NOTSET
-        const auto emindex = get_emission_spectrum_index(nts, nnu) + nproc;
+        const auto emindex = get_spectrum_row_start(nts, nnu, proccount) + nproc;
         atomicadd_always(spectra_I.emissionalltimesteps[emindex], deltaE);
 
         if (spectra_Q != nullptr) {
           atomicadd_always(spectra_Q->emissionalltimesteps[emindex], pkt.stokes_q * deltaE);
-        }
-        if (spectra_U != nullptr) {
           atomicadd_always(spectra_U->emissionalltimesteps[emindex], pkt.stokes_u * deltaE);
         }
       }
 
-      if (pkt.absorptionfreq > nu_min && pkt.absorptionfreq < nu_max) {
+      if (pkt.absorptiontype >= 0 && pkt.absorptionfreq > nu_min && pkt.absorptionfreq < nu_max) {
         const auto nnu_abs = get_logbinindex(pkt.absorptionfreq, nu_min, dlognu, MNUBINS);
         const double deltaE_absorption = pkt.e_rf / globals::timesteps[nts].width / spectra_I.delta_freq[nnu_abs] /
                                          4.e12 / PI / PARSEC / PARSEC / globals::nprocs_exspec * solidanglefactor;
         const int at = pkt.absorptiontype;
-        if (at >= 0) {
-          // bb-absorption
-          const int element = globals::linelist.elementindex[at];
-          const int ion = globals::linelist.ionindex[at];
-          const auto absindex = get_absorption_spectrum_index(nts, nnu_abs) + (element * get_max_nions()) + ion;
-          atomicadd_always(spectra_I.absorptionalltimesteps[absindex], deltaE_absorption);
+        // bb-absorption
+        const int element = globals::linelist.elementindex[at];
+        const int ion = globals::linelist.ionindex[at];
+        const auto absindex =
+            get_spectrum_row_start(nts, nnu_abs, get_absorption_column_count()) + (element * get_max_nions()) + ion;
+        atomicadd_always(spectra_I.absorptionalltimesteps[absindex], deltaE_absorption);
 
-          if (spectra_Q != nullptr) {
-            atomicadd_always(spectra_Q->absorptionalltimesteps[absindex], pkt.stokes_q * deltaE_absorption);
-          }
-          if (spectra_U != nullptr) {
-            atomicadd_always(spectra_U->absorptionalltimesteps[absindex], pkt.stokes_u * deltaE_absorption);
-          }
+        if (spectra_Q != nullptr) {
+          atomicadd_always(spectra_Q->absorptionalltimesteps[absindex], pkt.stokes_q * deltaE_absorption);
+          atomicadd_always(spectra_U->absorptionalltimesteps[absindex], pkt.stokes_u * deltaE_absorption);
         }
       }
     }
@@ -482,7 +431,6 @@ void write_light_curve(const std::string& lc_filename, const std::span<const dou
   if (!this_rank_writes_file(0)) {
     return;
   }
-  assert_always(numtimesteps <= globals::ntimesteps);
 
   auto lc_file = open_output_file(lc_filename);
 
@@ -494,7 +442,6 @@ void write_light_curve(const std::string& lc_filename, const std::span<const dou
   assert_always(!lc_file.fail());  // e.g. a full disk
 }
 
-// add a packet to the outgoing light-curve.
 void add_packet_to_light_curve(const Packet& pkt, const int dirbin, std::span<double> light_curve_lum,
                                std::span<double> light_curve_lumcmf) {
   const double solidanglefactor = (dirbin >= 0) ? MABINS : 1.;
@@ -525,7 +472,6 @@ void add_packet_to_light_curve(const Packet& pkt, const int dirbin, std::span<do
 // writes a warning to the log and changes no output file.
 void check_spectrum_lightcurve_consistency(const Spectra& spectra_I, const std::span<const double> light_curve_lum,
                                            const int numtimesteps) {
-  assert_always(numtimesteps <= globals::ntimesteps);
   if (globals::my_rank != 0) {
     return;
   }
@@ -550,7 +496,6 @@ void check_spectrum_lightcurve_consistency(const Spectra& spectra_I, const std::
 
 // Sum the spectra of the nodes. The arrays are node-shared memory, so only one rank of each node takes part.
 void sum_spectra_over_nodes(Spectra& spectra) {
-  assert_always(globals::rank_in_node == 0);
   MPI_Allreduce_safe(spectra.fluxalltimesteps, MPI_SUM, globals::mpi_comm_internode);
   if (spectra.do_emission_absorption) {
     MPI_Allreduce_safe(spectra.absorptionalltimesteps, MPI_SUM, globals::mpi_comm_internode);
@@ -590,8 +535,7 @@ void write_light_curves_and_spectra_for_dirbin(const int nts, std::span<const st
     // sequence. The light curves are private to each rank, and the MPI sum below groups them by rank.
 #else
   {
-    // all ranks on the node simultaneously contribute to the light curves and spectra in shared memory using
-    // atomic operations
+    // The ranks of a node share the spectra. Each rank has its own light curves until the MPI sum.
     const int node_rank = globals::rank_in_node;
 #endif
     if (node_rank == globals::rank_in_node) {
@@ -671,28 +615,23 @@ void write_light_curves_and_spectra_for_dirbin(const int nts, std::span<const st
 }  // anonymous namespace
 
 void write_light_curves_and_spectra(const int nts, std::span<const std::span<const Packet>> packets_by_rank) {
+  // The emission and absorption spectra and the direction bins require much time and memory. Write their files only at
+  // the last requested timestep.
   const bool is_last_requested_timestep = (nts >= globals::timestep_finish - 1);
-
-  // the emission resolved spectra are slow to generate, and require a lot of memory. The code
-  // therefore makes them only at the last requested timestep.
-  const bool do_emission_absorption = is_last_requested_timestep;
-
   const bool is_multidimensional = grid::get_modelgridtype() != GridType::SPHERICAL1D;
   const int ndirbins = (is_multidimensional && is_last_requested_timestep) ? MABINS : 0;
 
   const auto write_start_time = std::chrono::steady_clock::now();
 
+  // the direction bin of each escaped r-packet, found once instead of once per direction bin
+  static_assert(MABINS < 128);  // the bin must fit in an int8
+  std::vector<std::int8_t> pktdirbins;
   if (ndirbins > 0) {
     if (globals::my_rank == 0 && !std::filesystem::exists(outdir_resfiles)) {
       std::filesystem::create_directory(outdir_resfiles);
     }
     MPI_Barrier_allranks();
-  }
 
-  // the direction bin of each escaped r-packet, found once instead of once per direction bin
-  static_assert(MABINS < 128);  // the bin must fit in an int8
-  std::vector<std::int8_t> pktdirbins;
-  if (ndirbins > 0) {
     auto npackets = 0Z;
     for (const auto packets : packets_by_rank) {
       npackets += std::ssize(packets);
@@ -705,7 +644,7 @@ void write_light_curves_and_spectra(const int nts, std::span<const std::span<con
   }
 
   for (int dirbin = -1; dirbin < ndirbins; dirbin++) {
-    write_light_curves_and_spectra_for_dirbin(nts, packets_by_rank, pktdirbins, do_emission_absorption, dirbin);
+    write_light_curves_and_spectra_for_dirbin(nts, packets_by_rank, pktdirbins, is_last_requested_timestep, dirbin);
     if (dirbin >= 0 && globals::my_rank == 0 && (dirbin + 1) % NPHIBINS == 0) {
       printlnlog("timestep {}: wrote the files of direction bins {} to {} (the last bin is {})", nts,
                  dirbin - NPHIBINS + 1, dirbin, ndirbins - 1);
@@ -715,5 +654,5 @@ void write_light_curves_and_spectra(const int nts, std::span<const std::span<con
   const auto write_duration_seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - write_start_time).count();
   printlnlog("timestep {}: Saving light curves and {}spectra took {:.1f}s", nts,
-             do_emission_absorption ? "emission/absorption " : "", write_duration_seconds);
+             is_last_requested_timestep ? "emission/absorption " : "", write_duration_seconds);
 }
