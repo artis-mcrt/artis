@@ -14,7 +14,9 @@ fi
 # After a requeue, the job keeps its ID, so the lock is from the stopped run of this job.
 if [ "$lock_jobid" != "$SLURM_JOB_ID" ]; then
   # Slurm can hide the jobs of other users. The list must thus have this job, and this user must own the lock.
-  current_jobids=$(squeue --noheader --user="$(id -un)" --format=%A) || current_jobids=
+  # Without --states, squeue leaves out a suspended job, which can continue later.
+  current_jobids=$(squeue --noheader --user="$(id -un)" --format=%A \
+    --states=PENDING,RUNNING,SUSPENDED,STOPPED,CONFIGURING,COMPLETING) || current_jobids=
   if [ ! -O artis.pid ] || ! grep -qx "$SLURM_JOB_ID" <<< "$current_jobids"; then
     echo "[warning] It is unknown if the Slurm job $lock_jobid of artis.pid has ended, so the lock stays."
     exit 0

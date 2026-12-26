@@ -229,7 +229,8 @@ case $step in
         # Run the lock script of the job scripts as the Slurm job 1234. $1 is the job ID of the lock, $2 has the job
         # IDs that squeue gives, and $3 says if the lock must be "removed" or must have "stayed".
         mkdir "$checkroot/slurm"
-        printf '#!/bin/sh\nprintf "$SQUEUE_JOBIDS"\n' > "$checkroot/slurm/squeue"
+        # squeue gives a suspended job only if the option --states names this state
+        printf '#!/bin/sh\ncase "$*" in *SUSPENDED*) printf "$SQUEUE_JOBIDS" ;; *) echo 1234 ;; esac\n' > "$checkroot/slurm/squeue"
         chmod +x "$checkroot/slurm/squeue"
         check_lock_script() {
             local result=removed
@@ -246,7 +247,7 @@ case $step in
         }
         check_lock_script 1200 '1234\n1300\n' removed  # the job ended
         check_lock_script 1234 '1234\n' removed        # Slurm started this job again
-        check_lock_script 1200 '1200\n1234\n' stayed   # the job runs
+        check_lock_script 1200 '1200\n1234\n' stayed   # the job runs or is suspended
         check_lock_script 1200 '' stayed                # squeue gives no list
         check_lock_script none '1234\n' stayed         # a run outside Slurm
         # A second job gets the lock during the call of squeue
