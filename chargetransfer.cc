@@ -85,7 +85,7 @@ constexpr double LZ_RX_MIN_BOHR = 0.5;
 constexpr double LZ_RX_MAX_BOHR = 40.;
 
 // rate floor [cm3/s] from radiative charge transfer, which operates for every exoergic reaction
-// (Butler, Guberman & Dalgarno 1977, Phys. Rev. A, 16, 500-502, doi:10.1103/PhysRevA.16.500; adopted as a floor
+// (Butler, Guberman & Dalgarno 1977, Phys. Rev. A, 16, 500-507, doi:10.1103/PhysRevA.16.500; adopted as a floor
 // by Sterling & Stancil 2011)
 constexpr double RADIATIVE_CT_FLOOR = 1e-14;
 
