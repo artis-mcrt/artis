@@ -76,7 +76,7 @@ class ZstdOutputBuffer final : public std::streambuf {
       return false;
     }
     // a file with no content gets one empty frame, so that every reader accepts it
-    const bool write_ok = end_frame(!wrote_frame);
+    const bool write_ok = end_frame();
     compressedfile.close();
     return write_ok && !compressedfile.fail();
   }
@@ -95,7 +95,7 @@ class ZstdOutputBuffer final : public std::streambuf {
 
   // the first flush also writes an empty frame, so that a file stays valid when the job stops before its first text
   auto sync() -> int override {
-    if (!end_frame(!wrote_frame)) {
+    if (!end_frame()) {
       return -1;
     }
     compressedfile.flush();
@@ -103,10 +103,9 @@ class ZstdOutputBuffer final : public std::streambuf {
   }
 
  private:
-  // end the current frame, if the stream got content since the last frame end or if the caller asks
-  // for an empty frame
-  auto end_frame(const bool also_when_empty) -> bool {
-    if (!also_when_empty && !frame_open && pptr() == pbase()) {
+  // Only the first frame can be empty.
+  auto end_frame() -> bool {
+    if (wrote_frame && !frame_open && pptr() == pbase()) {
       return true;
     }
     return compress_pending(ZSTD_e_end);

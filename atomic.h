@@ -43,7 +43,6 @@ inline void set_phixs_integration_range(const bool use_v2_grid) {
   assert_always(phixs_interval_count >= 0 && phixs_interval_count < globals::NPHIXSPOINTS);
 }
 
-// return the number of levels of all elements combined
 [[gnu::pure]] inline auto get_includedlevels() -> int { return includedlevels; }
 
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC inline auto get_nelements() -> int {
@@ -66,7 +65,6 @@ DEVICE_FUNC inline void testmodeassert_valid_element([[maybe_unused]] const int 
   return nntot;
 }
 
-// Return the number of ions associated with a specific element given by its elementindex.
 [[gnu::pure]] inline auto get_nions(const int element) -> int {
   testmodeassert_valid_element(element);
   return static_cast<int>(globals::elements[element].ions.size());
@@ -79,7 +77,6 @@ DEVICE_FUNC inline void testmodeassert_valid_ion([[maybe_unused]] const int elem
   assert_testmodeonly(ion < get_nions(element));
 }
 
-// Return the number of levels associated with a specific ion given its elementindex and ionindex.
 [[gnu::pure]] DEVICE_FUNC inline auto get_nlevels(const int element, const int ion) -> int {
   testmodeassert_valid_ion(element, ion);
   return globals::elements[element].ions[ion].nlevels;
@@ -146,7 +143,6 @@ DEVICE_FUNC inline auto get_nphixstargets(const int uniquelevelindex) -> int {
 }
 
 DEVICE_FUNC inline auto get_nphixstargets(const int element, const int ion, const int level) -> int {
-  testmodeassert_valid_ion(element, ion);
   const auto nphixstargets = get_nphixstargets(get_uniquelevelindex(element, ion, level));
   assert_testmodeonly(nphixstargets == 0 ||
                       ((ion < (get_nions(element) - 1)) && (level < get_nlevels_ionising(element, ion))));
@@ -184,8 +180,6 @@ DEVICE_FUNC inline auto get_nphixstargets(const int element, const int ion, cons
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC inline auto get_phixsprobability(const int element, const int ion,
                                                                          const int level, const int phixstargetindex)
     -> double {
-  testmodeassert_valid_level(element, ion, level);
-
   return get_phixsprobability(get_uniquelevelindex(element, ion, level), phixstargetindex);
 }
 
@@ -216,7 +210,6 @@ DEVICE_FUNC inline auto get_nphixstargets(const int element, const int ion, cons
   float sigma_bf = 0.;
 
   if constexpr (PHIXS_CLASSIC_NO_INTERPOLATION) {
-    // classic mode: no interpolation
     if (nu < nu_edge) {
       // below the threshold the cross section is zero (and the table index below would be negative)
       sigma_bf = 0.;
@@ -270,9 +263,6 @@ DEVICE_FUNC inline auto get_nphixstargets(const int element, const int ion, cons
   for (int element = 0; element < get_nelements(); element++) {
     const int nions = get_nions(element);
     for (int ion = 0; ion < nions; ion++) {
-      if (get_nlevels(element, ion) == 0) {
-        continue;
-      }
       const int level = uniquelevelindex - get_ionuniquelevelindexstart(element, ion);
       if (level >= 0 && level < get_nlevels(element, ion)) {
         assert_testmodeonly(get_uniquelevelindex(element, ion, level) == uniquelevelindex);
@@ -289,7 +279,6 @@ DEVICE_FUNC inline auto get_nphixstargets(const int element, const int ion, cons
 
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC inline auto stat_weight(const int element, const int ion, const int level)
     -> double {
-  testmodeassert_valid_level(element, ion, level);
   return stat_weight(get_uniquelevelindex(element, ion, level));
 }
 
@@ -342,7 +331,6 @@ inline void update_includedionslevels_maxnions() {
   }
 }
 
-// return the number of ions of all elements combined
 [[gnu::pure]] [[nodiscard]] inline auto get_includedions() -> int {
   assert_testmodeonly(includedions > 0);
   return includedions;
@@ -373,15 +361,12 @@ inline void update_includedionslevels_maxnions() {
   return globals::elements[element].ions[ion].nlevels_excited_nlte;
 }
 
-// Get the number of autoionising levels for an ion
 [[gnu::pure]] [[nodiscard]] inline auto get_nlevels_autoion(const int element, const int ion) -> int {
   testmodeassert_valid_ion(element, ion);
   return globals::elements[element].ions[ion].nlevels_autoion;
 }
 
-// get the number of levels that are not autoionising
 [[gnu::pure]] [[nodiscard]] inline auto get_nlevels_nonautoion(const int element, const int ion) -> int {
-  testmodeassert_valid_ion(element, ion);
   return get_nlevels(element, ion) - get_nlevels_autoion(element, ion);
 }
 
@@ -392,7 +377,6 @@ inline void update_includedionslevels_maxnions() {
 
 [[gnu::pure]] [[nodiscard]] inline auto get_nautoiondowntrans(const int element, const int ion, const int level)
     -> int {
-  testmodeassert_valid_level(element, ion, level);
   return get_nautoiondowntrans(get_uniquelevelindex(element, ion, level));
 }
 
@@ -469,7 +453,6 @@ inline void update_includedionslevels_maxnions() {
 }
 
 [[gnu::pure]] [[nodiscard]] inline auto get_ndowntrans(const int element, const int ion, const int level) -> int {
-  testmodeassert_valid_level(element, ion, level);
   return get_ndowntrans(get_uniquelevelindex(element, ion, level));
 }
 
@@ -494,7 +477,6 @@ inline void update_includedionslevels_maxnions() {
 }
 
 [[gnu::pure]] [[nodiscard]] inline auto get_nuptrans(const int element, const int ion, const int level) -> int {
-  testmodeassert_valid_level(element, ion, level);
   return get_nuptrans(get_uniquelevelindex(element, ion, level));
 }
 
@@ -536,9 +518,7 @@ inline void update_includedionslevels_maxnions() {
 // Return the photionisation threshold energy [erg]
 [[gnu::pure]] [[nodiscard]] inline auto get_phixs_threshold(const int element, const int ion, const int level,
                                                             const int phixstargetindex) -> double {
-  testmodeassert_valid_level(element, ion, level);
   const int uniquelevelindex = get_uniquelevelindex(element, ion, level);
-  assert_testmodeonly(phixstargetindex < get_nphixstargets(uniquelevelindex));
   const int upperlevel = get_phixsupperlevel(uniquelevelindex, phixstargetindex);
   const double E_threshold = epsilon(element, ion + 1, upperlevel) - epsilon(uniquelevelindex);
   return E_threshold;

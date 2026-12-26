@@ -189,7 +189,6 @@ void set_initenergyq(const int modelgridindex, const float initenergyq) {
 
 void parse_model_headerline(const std::string& line, std::vector<int>& zlist, std::vector<int>& alist,
                             std::vector<std::string>& colnames) {
-  // custom header line
   std::istringstream iss(line);
   std::string token;
 
@@ -417,7 +416,6 @@ auto read_model_columns(ModelFileReader& fmodel) -> std::tuple<std::vector<std::
   const bool header_specified = lineiscommentonly(line);
 
   if (header_specified) {
-    // line is the header
     headerline = line;
     if (!fmodel.getline(line)) {
       fatal_crash("model.txt ends after the column header, before the first cell");
@@ -431,7 +429,6 @@ auto read_model_columns(ModelFileReader& fmodel) -> std::tuple<std::vector<std::
       }
     }
   } else {
-    // line is not a comment, so it must be the first line of data
     // add a default header for unlabelled columns
     switch (get_modelgridtype()) {
       case GridType::SPHERICAL1D:
@@ -1308,7 +1305,6 @@ void read_ejecta_model() {
     if (get_modelgridtype() == GridType::CARTESIAN3D) {
       // for a 3D input model, the propagation cells will match the input cells exactly
       ncoordgrid = ncoord_model;
-      ngrid = npts_model;
     }
   } else if (get_modelgridtype() == GridType::SPHERICAL1D) {
     ncoord_model[0] = npts_0;
@@ -1328,7 +1324,6 @@ void read_ejecta_model() {
     }
     // for a 3D input model, the propagation cells will match the input cells exactly
     ncoordgrid = ncoord_model;
-    ngrid = npts_model;
   }
 
   const auto [colnames, nucindexlist, one_line_per_cell] = read_model_columns(fmodel);
@@ -1378,9 +1373,6 @@ void read_ejecta_model() {
           // version 2 gives the same density
           const auto rho_model_in = static_cast<float>(rho_tmodel);
           rho_tmodel = rho_model_in;
-          if (min_den < 0. || min_den > rho_tmodel) {
-            min_den = rho_tmodel;
-          }
         }
       } else if (get_modelgridtype() == GridType::SPHERICAL1D) {
         // columns: cell number, outer velocity [km/s], log10 of the density
@@ -1467,10 +1459,10 @@ void read_ejecta_model() {
             posmatch_zyx = false;
           }
         }
+      }
 
-        if (min_den < 0. || min_den > rho_tmodel) {
-          min_den = rho_tmodel;
-        }
+      if (get_modelgridtype() == GridType::CARTESIAN3D && (min_den < 0. || min_den > rho_tmodel)) {
+        min_den = rho_tmodel;
       }
 
       if (mgi == 0 && model_format_version == 1) {
@@ -1540,8 +1532,6 @@ void read_ejecta_model() {
     } else if (get_modelgridtype() == GridType::CARTESIAN3D && model_format_version == 2) {
       printlnlog("minimum model density {:g} [g/cm3]", min_den);
     } else if (get_modelgridtype() == GridType::CARTESIAN3D) {
-      // posmatch_xyz and posmatch_zyx should be mutually exclusive: if both column orders matched, an
-      // infinity probably occurred in the calculated positions
       if (posmatch_xyz) {
         printlnlog(
             "Cell positions in model.txt are consistent with calculated values when x-y-z column order is used.");

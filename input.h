@@ -89,8 +89,7 @@ void setup_timesteps();
   };
 
   // Return true if the interval rule permits the splitting of the pair (a, a + 1) and the splitting of the
-  // reference pair (b, b + 1) in the same term. The test compares two products and not a ratio. Thus a
-  // reference splitting of zero gives false and does not cause a division by zero.
+  // reference pair (b, b + 1) in the same term. The product comparison prevents division by zero.
   const auto splittings_consistent = [&](const int a, const int b, const double maxdeparture) -> bool {
     const double splitting_a = energies[a + 1] - energies[a];
     const double splitting_b = energies[b + 1] - energies[b];
@@ -207,8 +206,7 @@ static_assert(count_groundterm_levels(std::array{0., 0.0254, 0.1091, 0.1652, 0.2
 // read the next line, skipping any comment lines beginning with '#'
 [[nodiscard]] inline auto get_noncommentline(std::istream& input, std::string& line) -> bool {
   while (true) {
-    const bool linefound = !(!std::getline(input, line));
-    if (!linefound) {
+    if (!std::getline(input, line)) {
       line.clear();
       return false;
     }
