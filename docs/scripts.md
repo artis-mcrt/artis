@@ -24,7 +24,7 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
 
 - `slurmjobhoursleft.py`: print the hours that remain in a Slurm job. The job scripts give this value to `sn3d -w`.
 - `mergeangleres.py`: merge the files of the direction bins into `light_curve_res.out`, `spec_res.out`, and
-  `specpol_res.out`.
+  `specpol_res.out`. The script merges each complete set. It gives an error at the end if a set is not complete.
 - `combine_allrank_out_files.py`: make the combined files of all {term}`ranks <rank>` (see
   [Output files](outputfiles.md)).
 - `tar_rm_logs.sh`: the script archives the log files of the ranks into `logfiles.tar.zst`. It then removes them,

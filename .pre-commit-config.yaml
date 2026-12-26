@@ -33,9 +33,9 @@ repos:
       rev: v0.17.8
       hooks:
           - id: ruff-check
-            files: ^scripts/.*\.py$
+            files: ^(scripts|tests)/.*\.py$
           - id: ruff-format
-            files: ^scripts/.*\.py$
+            files: ^(scripts|tests)/.*\.py$
     # the type checkers and their versions agree with artistools. A dependency of a script goes into the environment of
     # both hooks, so that the checkers can resolve its imports. The hooks share this environment
     - repo: local

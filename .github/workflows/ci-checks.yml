@@ -52,6 +52,14 @@ jobs:
                   # include directories, so clang-tidy needs only the libc++ header path.
                   run-clang-tidy -extra-arg=-nostdinc++ -extra-arg=-isystem"$LIBCXX"
 
+    output-scripts:
+        name: Test the output scripts
+        runs-on: ubuntu-26.04-arm
+        steps:
+            - uses: actions/checkout@v7
+            - uses: astral-sh/setup-uv@v10.4.2
+            - run: uv run --python 3.14 -m unittest discover -s tests
+
     docs:
         name: Build the documentation
         runs-on: ubuntu-26.04-arm

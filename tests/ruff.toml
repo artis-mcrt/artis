@@ -1,0 +1,11 @@
+# The tests of the Python scripts obey the rules of the scripts
+extend = "../scripts/ruff.toml"
+target-version = "py314"
+
+[lint.per-file-ignores]
+# this test uses unittest, and it runs the scripts of this repository
+"test_merge_output.py" = [
+    "pytest-unittest-assertion",
+    "suspicious-subprocess-import",
+    "subprocess-without-shell-equals-true",
+]
