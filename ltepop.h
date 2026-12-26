@@ -84,7 +84,6 @@ void set_groundlevelpops(int nonemptymgi, int element, float nne, bool force_sah
   return nn;
 }
 
-// as above, by (element, ion, level)
 [[gnu::pure]] [[nodiscard]] inline DEVICE_FUNC auto get_cellcache_levelpop(const int nonemptymgi, const int element,
                                                                            const int ion, const int level) -> double {
   return get_cellcache_levelpop(nonemptymgi, get_uniquelevelindex(element, ion, level));
@@ -117,7 +116,6 @@ inline void set_groundlevelpop(const ptrdiff_t nonemptymgi, const int element, c
   return grid::ion_partfuncts_allcells[get_cellionindex(nonemptymgi, element, ion)];
 }
 
-// Store an ion's partition function for a cell.
 inline void set_ion_partfunct(const int nonemptymgi, const int element, const int ion, const float partfunct) {
   grid::ion_partfuncts_allcells[get_cellionindex(nonemptymgi, element, ion)] = partfunct;
 }

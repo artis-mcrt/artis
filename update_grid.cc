@@ -229,29 +229,25 @@ void write_to_estimators_file(std::ostream& estimators_file, const int nonemptym
     }
 
     if (USE_LUT_PHOTOION && globals::nbfcontinua_ground > 0) {
-      std::print(estimators_file, "corrphotoionrenorm Z={:2d}", get_atomicnumber(element));
-      for (int ion = 0; ion < nions - 1; ion++) {
-        if (get_groundcontindex(element, ion) >= 0) {
-          std::print(estimators_file, "  {}: {:9.3e}", get_ionstage(element, ion),
-                     globals::corrphotoionrenorm[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) +
-                                                 get_groundcontindex(element, ion)]);
+      const auto print_groundcont_line = [&](const std::string_view label, const auto& values) {
+        std::print(estimators_file, "{:<18} Z={:2d}", label, get_atomicnumber(element));
+        const auto cell_offset = static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground;
+        for (int ion = 0; ion < nions - 1; ion++) {
+          const int groundcontindex = get_groundcontindex(element, ion);
+          if (groundcontindex >= 0) {
+            std::print(estimators_file, "  {}: {:9.3e}", get_ionstage(element, ion),
+                       values[cell_offset + groundcontindex]);
+          }
         }
-      }
-      std::println(estimators_file);
+        std::println(estimators_file);
+      };
+      print_groundcont_line("corrphotoionrenorm", globals::corrphotoionrenorm);
       // This line keeps its label for artistools. In a cell with a thermal balance, an element with NLTE levels or
       // with FORCE_SAHA_ION_BALANCE keeps the normalised Monte Carlo estimator here. For each other element, the grid
       // update replaces it with calculate_iongamma_per_gspop(), the analytic radiative and collisional ionisation rate
       // per ground level population. That rate includes corrphotoionrenorm (see iongamma_is_zero() in ratecoeff.cc).
       // In an LTE timestep and in a grey cell, every element keeps the normalised Monte Carlo estimator.
-      std::print(estimators_file, "gammaestimator     Z={:2d}", get_atomicnumber(element));
-      for (int ion = 0; ion < nions - 1; ion++) {
-        if (get_groundcontindex(element, ion) >= 0) {
-          std::print(estimators_file, "  {}: {:9.3e}", get_ionstage(element, ion),
-                     globals::gammaestimator[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) +
-                                             get_groundcontindex(element, ion)]);
-        }
-      }
-      std::println(estimators_file);
+      print_groundcont_line("gammaestimator", globals::gammaestimator);
     }
   }
 
@@ -319,7 +315,6 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
   // the set of the state above.
   THREADLOCALONHOST std::vector<SignificantIon> significant_ions;
   THREADLOCALONHOST std::vector<SignificantIon> significant_ions_prev;
-  significant_ions.clear();
   significant_ions_prev.clear();
   // the state that went into the element solves of the previous pass
   TeNneIonPopAccelerator::State log_state_applied{};
@@ -337,7 +332,6 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
   double nne_per_ion_of_spencerfano_solution = 0.;
   // an element fell back to LTE, or left the LTE fallback, after the last Spencer-Fano solve
   bool lte_fallback_changed_after_spencerfano = false;
-  // an element left the LTE fallback after the last Spencer-Fano solve
   bool element_left_lte_fallback_after_spencerfano = false;
   // the last pass is NLTE_TE_NNE_MAXITER, or a later pass after such a change in the last pass (see the end of the
   // loop)
@@ -846,7 +840,6 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
 
   const auto tmid = globals::timesteps[nts].mid;
 
-  // Update clumping factors
   if constexpr (USE_MICROCLUMPING) {
     const double rad_vel = grid::get_modelcell_mean_radial_pos_tmin(mgi) / globals::tmin;
     const float clumpfactor = MICROCLUMPING_FACTOR(tmid, rad_vel);
@@ -872,13 +865,6 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
       calculate_ion_balance_nne(nonemptymgi);
     }
   } else {
-    // For all other timesteps temperature corrections have to be applied
-
-    // we have to calculate the electron density
-    // and all the level populations
-    // Normalise estimators and make sure that they are finite. Then update T_R and W using the estimators.
-    // (This could in principle also be done for empty cells)
-
     const auto sys_time_start_temperature_corrections = std::chrono::steady_clock::now();
 
     radfield::normalise_J(nonemptymgi, estimator_normfactor_over4pi);  // this applies normalisation to the fullspec J
@@ -927,7 +913,6 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
       // no thermal balance: the k-packets keep their full energy
       kpkt::reset_radiative_energy_factor(nonemptymgi);
     } else {
-      // not lte_iteration and not a thick cell
       // non-pure-LTE timesteps with T_e from heating/cooling
 
       radfield::normalise_nuJ(nonemptymgi, estimator_normfactor_over4pi);

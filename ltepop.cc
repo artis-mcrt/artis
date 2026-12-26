@@ -40,7 +40,6 @@ struct CellWarningMarker {
   ptrdiff_t nonemptymgi{-1};
   int timestep{-1};
 
-  // returns true the first time it is called for a particular cell and timestep
   auto is_first_occurrence(const ptrdiff_t nonemptymgi_in) -> bool {
     if (nonemptymgi_in == nonemptymgi && globals::timestep == timestep) {
       return false;
@@ -125,7 +124,6 @@ THREADLOCALONHOST CellWarningMarker ionfractions_overflow_warned;
   return phi;
 }
 
-// calculate the free electron contribution from an element
 [[gnu::pure]] [[nodiscard]] auto get_element_nne_contrib(const int nonemptymgi, const int element) -> double {
   if (grid::get_elem_numberdens(nonemptymgi, element) <= 0.) {
     return 0.;
@@ -208,7 +206,6 @@ auto calculate_levelpop_nominpop(const int nonemptymgi, const int element, const
   return {calculate_levelpop_boltzmann(nonemptymgi, element, ion, level), false};
 }
 
-// Calculate the partition function of an ion in the cell nonemptymgi
 auto calculate_partfunct(const int element, const int ion, const int nonemptymgi) -> float {
   testmodeassert_valid_ion(element, ion);
   double pop_store{NAN};
@@ -239,7 +236,6 @@ auto calculate_partfunct(const int element, const int ion, const int nonemptymgi
   assert_always(std::isfinite(U_float));
 
   if (initial) {
-    // restore the stored ground level population
     set_groundlevelpop(nonemptymgi, element, ion, static_cast<float>(pop_store));
   }
 
@@ -517,7 +513,6 @@ void set_groundlevelpops(const int nonemptymgi, const int element, const float n
   // unsigned wraparound to a huge positive value.
   const int uppermost_ion = static_cast<int>(ionfractions.size()) - 1;
 
-  // Use ion fractions to calculate the groundlevel populations
   for (int ion = 0; ion < nions; ion++) {
     double nnion{NAN};
     if (nnelement <= 0) {
