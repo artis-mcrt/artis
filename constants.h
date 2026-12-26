@@ -5,12 +5,14 @@
 #define CONSTANTS_H
 
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <new>
 #include <numbers>
 #include <string_view>
+#include <utility>
 #include <version>
 
 [[gnu::const]] constexpr auto pow2(auto x) { return x * x; }
@@ -271,7 +273,6 @@ void atomicstore(T& var, const U val) {
 }
 
 #elifdef STDPAR_ON
-#include <atomic>
 
 template <typename T, typename U>
 constexpr void atomicadd(T& var, U&& val) {
@@ -306,5 +307,12 @@ constexpr void atomicstore(T& var, const U val) {
 }
 
 #endif
+
+// add val to var with an operation that is also atomic between the ranks of a node. The type must be lock-free.
+template <typename T, typename U>
+constexpr void atomicadd_always(T& var, U&& val) {
+  static_assert(std::atomic_ref<T>::is_always_lock_free);
+  std::atomic_ref<T>(var).fetch_add(std::forward<U>(val), std::memory_order_relaxed);
+}
 
 #endif

@@ -128,6 +128,8 @@ constexpr std::optional<int> DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP;
 
 constexpr bool DETAILED_BF_ESTIMATORS_LEVEL_SELECTED(int element_z, int ionstage, int level) { return false; }
 
+constexpr bool DETAILED_BF_ESTIMATORS_NODE_SHARED_ACCUMULATORS = false;
+
 // --- Non-thermal particles ---
 
 constexpr NonThermalScheme NT_SCHEME = NonThermalScheme::NT_OFF;
