@@ -150,6 +150,10 @@ void test_range_chunks() {
   }
   check(all_partitions_valid, "get_range_chunk contiguously partitions any range into nearly-equal chunks");
 
+  constexpr auto largest_range = std::numeric_limits<ptrdiff_t>::max();
+  constexpr auto single_chunk = get_range_chunk(largest_range, 1, 0);
+  check(single_chunk == std::tuple{0Z, largest_range}, "One chunk can hold the largest range.");
+
   check(get_chunk_count(0, 5) == 0, "get_chunk_count of an empty range is zero");
   check(get_chunk_count(10, 5) == 2, "get_chunk_count with exact division");
   check(get_chunk_count(11, 5) == 3, "get_chunk_count rounds up");
