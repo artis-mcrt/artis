@@ -2722,7 +2722,8 @@ void write_gas_state_input_files(const std::filesystem::path& repository_data_fo
       {
           "model.txt",
           "format_version 2\ncoordinates spherical1d\ncells_per_axis 1\nt_model_init_days 5.0\n"
-          "vel_r_edges_kmps 0.0 150000.0\ncell_line_count 1\ncolumns inputcellid rho X_O_otherstable\n0 8e-12 1.0\n",
+          "vel_r_edges_kmps 0.0 150000.0\ncell_line_count 1\ncolumns inputcellid rho X_O_otherstable Ye\n0 8e-12 1.0 "
+          "0.5\n",
       },
   };
   for (const auto& [filename, text] : input_files) {

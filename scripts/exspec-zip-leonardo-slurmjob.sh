@@ -34,11 +34,11 @@ cd "${SLURM_SUBMIT_DIR:?}" || exit 1
 echo "CPU type: $(c++ -march=native -Q --help=target | grep -- '-march=  ' | cut -f3)"
 
 source ./artis/scripts/corehours-before.sh
-echo "$(date): before exspec"
+echo "$(LC_ALL=C date): before exspec"
 
 source ./artis/scripts/run-exspec-if-needed.sh
 
 source ./artis/scripts/exspec-after.sh
 
-echo "$(date): after exspec finished"
+echo "$(LC_ALL=C date): after exspec finished"
 source ./artis/scripts/corehours-after.sh
