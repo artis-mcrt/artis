@@ -640,7 +640,7 @@ inline void MPI_Reduce_safe(R&& data, MPI_Op op, const int root, MPI_Comm comm) 
 constexpr std::array<std::string_view, 4> JOBFOLDER_OUTFILE_BASENAMES{"estimators", "nlte", "radfield", "macroatom"};
 constexpr std::string_view ALLRANKS_OUTFILE_SUFFIX = "_allranks.out";
 
-[[nodiscard]] constexpr auto is_decimal_number(const std::string_view str) -> bool {
+[[nodiscard]] constexpr auto has_only_decimal_digits(const std::string_view str) -> bool {
   return !str.empty() && std::ranges::all_of(str, [](const char c) { return c >= '0' && c <= '9'; });
 }
 
@@ -658,14 +658,14 @@ constexpr std::string_view ALLRANKS_OUTFILE_SUFFIX = "_allranks.out";
   if (constexpr std::string_view logprefix = "output_"; filename.starts_with(logprefix) && filename.ends_with(".txt")) {
     const auto rank_thread = filename.substr(logprefix.size(), filename.size() - logprefix.size() - 4);
     const auto dashpos = rank_thread.find('-');
-    return dashpos != std::string_view::npos && is_decimal_number(rank_thread.substr(0, dashpos)) &&
-           is_decimal_number(rank_thread.substr(dashpos + 1));
+    return dashpos != std::string_view::npos && has_only_decimal_digits(rank_thread.substr(0, dashpos)) &&
+           has_only_decimal_digits(rank_thread.substr(dashpos + 1));
   }
 
   if (filename.ends_with(".out")) {
     for (const auto basename : JOBFOLDER_OUTFILE_BASENAMES) {
       if (filename.starts_with(basename) && filename.substr(basename.size()).starts_with('_')) {
-        return is_decimal_number(filename.substr(basename.size() + 1, filename.size() - basename.size() - 5));
+        return has_only_decimal_digits(filename.substr(basename.size() + 1, filename.size() - basename.size() - 5));
       }
     }
   }
@@ -703,9 +703,9 @@ constexpr std::string_view ALLRANKS_OUTFILE_SUFFIX = "_allranks.out";
   const auto firstseparator = batchname.find('_');
   const auto lastseparator = batchname.rfind('_');
   return firstseparator != std::string_view::npos && lastseparator != firstseparator &&
-         is_decimal_number(batchname.substr(0, firstseparator)) &&
-         is_decimal_number(batchname.substr(firstseparator + 1, lastseparator - firstseparator - 1)) &&
-         is_decimal_number(batchname.substr(lastseparator + 1));
+         has_only_decimal_digits(batchname.substr(0, firstseparator)) &&
+         has_only_decimal_digits(batchname.substr(firstseparator + 1, lastseparator - firstseparator - 1)) &&
+         has_only_decimal_digits(batchname.substr(lastseparator + 1));
 }
 
 [[nodiscard]] inline auto fopen_required(const std::string& filename, std::span<const char> mode) -> FILE* {

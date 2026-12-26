@@ -331,22 +331,22 @@ void init_spectra(Spectra& spectra, const std::string_view label, const double n
         static_cast<float>(get_loggrid_edge(nu_min, dlognu, static_cast<double>(nnu + 1)) - spectra.lower_freq[nnu]);
   }
 
-  const auto reset_spectrum = [](MPI_shared_array<double>& values, const ptrdiff_t columns) {
+  const auto allocate_or_zero_spectra_array = [](MPI_shared_array<double>& values, const ptrdiff_t columns) {
     const auto size = globals::ntimesteps * MNUBINS * columns;
     if (values.empty()) {
-      // Each rank sets its part of a new array to zero.
+      // The allocation is collective over the node and sets the new array to zero.
       values.allocate(size);
     } else if (globals::rank_in_node == 0) {
       std::ranges::fill(values, 0.);
     }
     assert_always(std::ssize(values) == size);
   };
-  reset_spectrum(spectra.fluxalltimesteps, 1);
+  allocate_or_zero_spectra_array(spectra.fluxalltimesteps, 1);
   if (do_emission_absorption) {
-    reset_spectrum(spectra.absorptionalltimesteps, get_absorption_column_count());
-    reset_spectrum(spectra.emissionalltimesteps, get_proccount());
+    allocate_or_zero_spectra_array(spectra.absorptionalltimesteps, get_absorption_column_count());
+    allocate_or_zero_spectra_array(spectra.emissionalltimesteps, get_proccount());
     if (do_true_emission) {
-      reset_spectrum(spectra.trueemissionalltimesteps, get_proccount());
+      allocate_or_zero_spectra_array(spectra.trueemissionalltimesteps, get_proccount());
     }
   }
   MPI_Barrier_allranks();
@@ -615,10 +615,11 @@ void write_light_curves_and_spectra_for_dirbin(const int nts, std::span<const st
 }  // anonymous namespace
 
 void write_light_curves_and_spectra(const int nts, std::span<const std::span<const Packet>> packets_by_rank) {
-  // The emission spectra require much time and memory. Write them only for the last requested timestep.
-  const bool do_emission_absorption = (nts >= globals::timestep_finish - 1);
+  // The emission and absorption spectra and the direction bins require much time and memory. Write their files only at
+  // the last requested timestep.
+  const bool is_last_requested_timestep = (nts >= globals::timestep_finish - 1);
   const bool is_multidimensional = grid::get_modelgridtype() != GridType::SPHERICAL1D;
-  const int ndirbins = (is_multidimensional && do_emission_absorption) ? MABINS : 0;
+  const int ndirbins = (is_multidimensional && is_last_requested_timestep) ? MABINS : 0;
 
   const auto write_start_time = std::chrono::steady_clock::now();
 
@@ -643,7 +644,7 @@ void write_light_curves_and_spectra(const int nts, std::span<const std::span<con
   }
 
   for (int dirbin = -1; dirbin < ndirbins; dirbin++) {
-    write_light_curves_and_spectra_for_dirbin(nts, packets_by_rank, pktdirbins, do_emission_absorption, dirbin);
+    write_light_curves_and_spectra_for_dirbin(nts, packets_by_rank, pktdirbins, is_last_requested_timestep, dirbin);
     if (dirbin >= 0 && globals::my_rank == 0 && (dirbin + 1) % NPHIBINS == 0) {
       printlnlog("timestep {}: wrote the files of direction bins {} to {} (the last bin is {})", nts,
                  dirbin - NPHIBINS + 1, dirbin, ndirbins - 1);
@@ -653,5 +654,5 @@ void write_light_curves_and_spectra(const int nts, std::span<const std::span<con
   const auto write_duration_seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - write_start_time).count();
   printlnlog("timestep {}: Saving light curves and {}spectra took {:.1f}s", nts,
-             do_emission_absorption ? "emission/absorption " : "", write_duration_seconds);
+             is_last_requested_timestep ? "emission/absorption " : "", write_duration_seconds);
 }

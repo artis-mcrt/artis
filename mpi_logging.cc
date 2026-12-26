@@ -1,3 +1,5 @@
+// The start of MPI, the log file of each rank, the build information, and the reports of warnings and fatal errors.
+
 #include "mpi_logging.h"
 
 #include <array>

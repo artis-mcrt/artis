@@ -10,7 +10,6 @@
 #include <thread>
 #endif
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -277,9 +276,10 @@ struct CellCache {
   std::span<double> allcont_stimfactor_edgepart;
   // level population of each bound-free continuum's lower level
   std::span<double> allcont_nnlevel;
+  // Bitmap of the bound-free continua that contribute to the opacity of the cell.
   // Continuum i has bit (i % keepbits_wordbits) of word (i / keepbits_wordbits).
   // The bit is set if the lower level has a positive population and keep_this_cont() returns true.
-  // The mask lets calculate_chi_bf_gammacontr() skip a full word of absent species at each test.
+  // calculate_chi_bf_gammacontr() skips a word that has no set bit with one test.
   std::span<std::uint64_t> allcont_keepbits;
   std::span<double> chi_ff_nnionpart;  // single element per cell (stored as a span to allow shared backing)
   std::span<double> allphixstargets_corrphotoioncoeff;
@@ -346,8 +346,8 @@ inline bool lte_iteration{false};
 #endif
 }
 
-// setup_cellcache() allocates the words of CellCache::allcont_keepbits.
-// set_allcont_keepbit() and calculate_chi_bf_gammacontr() use the same word size.
+// Number of continua in each word of CellCache::allcont_keepbits.
+// If you change it, also change the 64-bit edge masks in calculate_chi_bf_gammacontr().
 inline constexpr auto keepbits_wordbits = std::numeric_limits<std::uint64_t>::digits;
 
 // mark a bound-free continuum as contributing to this cell

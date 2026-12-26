@@ -628,14 +628,16 @@ auto walltime_sufficient_for_timestep(const int nts, const int nts_prev, const i
     enough_walltime_for_timestep = (walltime_remaining_seconds >=
                                     ((1.5 * walltime_propagation_and_grid_update_seconds) + shutdown_offset_seconds));
 
-    // communicate whatever decision the rank 0 process decided, just in case they differ
+    // All ranks use the decision of rank 0. Only rank 0 logs the comparison, because the times of the ranks differ.
     MPI_Bcast_safe(enough_walltime_for_timestep, 0, MPI_COMM_WORLD);
-    printlnlog(
-        "TIMED_RESTARTS: sn3d {}. The remaining time {} s is {} 1.5 times the time {:.1f} s of the "
-        "last packet propagation and grid update, plus the shutdown offset {:.0f} s.",
-        enough_walltime_for_timestep ? "continues" : "stops", walltime_remaining_seconds,
-        enough_walltime_for_timestep ? "at least" : "less than", walltime_propagation_and_grid_update_seconds,
-        shutdown_offset_seconds);
+    if (globals::my_rank == 0) {
+      printlnlog(
+          "TIMED_RESTARTS: sn3d {}. The remaining time {} s is {} 1.5 times the time {:.1f} s of the "
+          "last packet propagation and grid update, plus the shutdown offset {:.0f} s.",
+          enough_walltime_for_timestep ? "continues" : "stops", walltime_remaining_seconds,
+          enough_walltime_for_timestep ? "at least" : "less than", walltime_propagation_and_grid_update_seconds,
+          shutdown_offset_seconds);
+    }
   }
   return enough_walltime_for_timestep;
 }
