@@ -737,7 +737,8 @@ The two searches give different probabilities for the same line. In a bin that t
 the Sobolev optical depth `tau` gives an event with the probability `1 - exp(-tau)`. In a complete bin, the line adds
 its weight `w` to the optical depth of the bin, so a single line gives an event with the probability `1 - exp(-w)`.
 With the `EXPANSION` weight and `tau = 10`, the probability is almost 1 in a partial bin and 0.63 in a complete bin.
-The results of this mode therefore depend on the ratio of the path length in a cell to the width of a bin. If each
+With the `LINEBINNED` weight, `w` is equal to `tau`, so the two probabilities agree.
+With the other weights, the results depend on the ratio of the path length in a cell to the width of a bin. If each
 path in a cell is shorter than one bin, the code traces all lines. The binned opacities then save no time.
 
 - Options:
