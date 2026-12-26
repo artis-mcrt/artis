@@ -1151,6 +1151,19 @@ void test_sample_rpkt_emission() {
         "sample_rpkt_emission keeps the values of the emission that item_replaces_sample selects");
 }
 
+void test_kappagrey_from_Ye() {
+  constexpr std::array Ye_upper{0.10F, 0.15F, 0.20F, 0.25F, 0.30F, 0.35F};
+  constexpr std::array kappa{19.5, 32.2, 22.3, 5.6, 5.36, 3.3, 0.96};
+  for (size_t i = 0; i < Ye_upper.size(); i++) {
+    check(grid::get_kappagrey_from_Ye(std::nextafter(Ye_upper[i], 0.F)) == kappa[i],
+          "The electron fraction below the upper limit selects the current row.");
+    check(grid::get_kappagrey_from_Ye(Ye_upper[i]) == kappa[i],
+          "The electron fraction at the upper limit selects the current row.");
+    check(grid::get_kappagrey_from_Ye(std::nextafter(Ye_upper[i], 1.F)) == kappa[i + 1],
+          "The electron fraction above the upper limit selects the next row.");
+  }
+}
+
 void test_planck() {
   std::println("Planck function integrals...");
   const double temperature = 6000.;
@@ -1466,11 +1479,16 @@ auto get_emissivity_integral_below(const std::span<const float> photoion_xs, con
   return emissivity_integral;
 }
 
+void set_photoionisation_table_grid(const int point_count, const double nu_over_edge_step,
+                                    const bool use_v2_grid = true) {
+  globals::NPHIXSPOINTS = point_count;
+  globals::NPHIXSNUINCREMENT = nu_over_edge_step;
+  set_phixs_integration_range(use_v2_grid);
+}
+
 void test_continuum_quantiles_structured_table() {
   std::println("free-bound quantiles of a table with structure against a fine integral...");
-  globals::NPHIXSPOINTS = 100;
-  globals::NPHIXSNUINCREMENT = 0.03;
-  last_phixs_nuovernuedge = 1. + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1));
+  set_photoionisation_table_grid(100, 0.03);
   // The cross-section is zero at the threshold and has a resonance.
   std::vector<float> photoion_xs(globals::NPHIXSPOINTS, 1e-18F);
   std::fill_n(photoion_xs.begin(), 10, 0.F);
@@ -1504,9 +1522,7 @@ void test_continuum_quantiles_structured_table() {
 
 void test_continuum_quantiles_zero_at_table_point() {
   std::println("free-bound quantiles where the cross-section is zero at one end of a table interval...");
-  globals::NPHIXSPOINTS = 2;
-  globals::NPHIXSNUINCREMENT = 0.03;
-  last_phixs_nuovernuedge = 1. + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1));
+  set_photoionisation_table_grid(2, 0.03);
   constexpr double nu_threshold = 13.6 * EV / H;
   const double nu_table_step = nu_threshold * globals::NPHIXSNUINCREMENT;
   // With the linear interpolation, the emissivity is zero at one end of the table interval, and the integral is
@@ -1534,12 +1550,23 @@ void test_continuum_quantiles_zero_at_table_point() {
   }
 }
 
+void test_continuum_quantiles_small_step() {
+  set_photoionisation_table_grid(2, 1.12e-16);
+  constexpr std::array photoion_xs{1e-18F, 1e-18F};
+  constexpr double nu_threshold = 1e15;
+  check(phixs_interval_count == 1, "A table with two points has one interval for a small step.");
+  for (const double probability : {0., 0.43, 1.}) {
+    const auto nu = get_continuum_nu_from_cumulative_probability(nu_threshold, 8000.F, photoion_xs, probability);
+    check(nu >= nu_threshold && nu <= nu_threshold + (nu_threshold * globals::NPHIXSNUINCREMENT),
+          "The sample stays in the interval of the table.");
+  }
+}
+
 void test_continuum_quantiles_range_below_last_table_point() {
   std::println("free-bound quantiles of a table with points above the upper limit of the range...");
   // the table of phixsdata.txt without phixsdata_v2.txt: the range ends at table point 90 of 100
-  globals::NPHIXSPOINTS = 100;
-  globals::NPHIXSNUINCREMENT = 0.1;
-  last_phixs_nuovernuedge = 10.;
+  set_photoionisation_table_grid(100, 0.1, false);
+  check(phixs_interval_count == 90 && last_phixs_nuovernuedge == 10., "The classic grid stops at ten times nu_edge.");
   // A sampler that uses the points above the range gives almost all samples there.
   std::vector<float> photoion_xs(globals::NPHIXSPOINTS, 1e-18F);
   std::fill(photoion_xs.begin() + 91, photoion_xs.end(), 1e-6F);
@@ -1566,9 +1593,7 @@ void test_continuum_distribution_independent() {
   std::println("free-bound distribution against an analytic integral...");
   constexpr double nu_threshold = 13.6 * EV / H;
   for (const int table_point_count : {20, 100}) {
-    globals::NPHIXSPOINTS = table_point_count;
-    globals::NPHIXSNUINCREMENT = 0.03;
-    last_phixs_nuovernuedge = 1. + (0.03 * (table_point_count - 1));
+    set_photoionisation_table_grid(table_point_count, 0.03);
     const std::vector<float> photoion_xs(table_point_count, 1e-18F);
     for (const float T_e : {500.F, 1000.F, 3000.F, 10000.F, 50000.F}) {
       const double thermal_width = T_e / HOVERKB;
@@ -1601,9 +1626,7 @@ void test_continuum_distribution_independent() {
 
 void test_phixs_table_lookup() {
   std::println("photoionisation cross-section table lookup...");
-  globals::NPHIXSPOINTS = 10;
-  globals::NPHIXSNUINCREMENT = 0.1;
-  last_phixs_nuovernuedge = 1.0 + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1));
+  set_photoionisation_table_grid(10, 0.1);
 
   std::vector<float> photoion_xs(globals::NPHIXSPOINTS);
   for (int i = 0; i < globals::NPHIXSPOINTS; i++) {
@@ -2521,9 +2544,7 @@ void test_simpson_integrator() {
   if constexpr (RATECOEFF_INTEGRALS_USE_SIMPSON_RULE) {
     // the table layout of a phixsdata.txt file without phixsdata_v2.txt, which has 90 table intervals below the upper
     // limit of the integrals
-    globals::NPHIXSPOINTS = 100;
-    globals::NPHIXSNUINCREMENT = 0.1;
-    last_phixs_nuovernuedge = 10.;
+    set_photoionisation_table_grid(100, 0.1, false);
     check_close(ratecoeff_integrator(zigzag_times_exp, 0., 0.9, 1e-10), integral_simpson, 1e-12,
                 "ratecoeff_integrator has a sample at each table point and at the middle of each table interval");
   }
@@ -3095,6 +3116,150 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
   grid::set_modelinitnucmassfrac(mgi, nucindex_ni56, initial_ni56_massfrac);
 }
 
+// The line search of RPKT_USE_BINNED_OPACITIES with a macro atom. The bins that the packet crosses only in part must
+// give an event at the Sobolev optical depths of the lines on the path. A complete bin must give an event at the
+// optical depth of the bin.
+void test_line_search_in_opacity_bins(const int nonemptymgi) {
+  std::println("line search in the opacity bins...");
+  if constexpr (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value()) {
+    return;  // this mode does not trace the lines
+  }
+  constexpr auto nu_of_binposition = [](const double binposition) {
+    return 1e8 * CLIGHT / (expopac_lambdamin + (binposition * expopac_deltalambda));
+  };
+  // the position of each line in bin widths from expopac_lambdamin, and its Sobolev optical depth
+  constexpr auto first_bin = 247;
+  constexpr auto last_bin = static_cast<double>(expopac_nbins - 1);
+  constexpr std::array line_binposition{247.2, 247.6, 248.5, 249.3, 249.7, last_bin + 0.25, last_bin + 1.25};
+  constexpr std::array line_tau{3., 0.5, 5., 0.4, 2., 1., 5.};
+  constexpr auto nlines = std::ssize(line_tau);
+
+  const double prop_time = globals::timesteps[globals::timestep].mid;
+  const double proper_time = prop_time / grid::get_lorentz_factor(nonemptymgi);
+  MPI_shared_array<double> line_nu(nlines);
+  MPI_shared_array<int> line_elementindex(nlines);
+  MPI_shared_array<float> line_B_ul(nlines);
+  MPI_shared_array<float> line_B_lu(nlines);
+  MPI_shared_array<float> bin_kappa(expopac_nbins * grid::get_nonempty_npts_model());
+  for (int lineindex = 0; lineindex < nlines; lineindex++) {
+    line_nu[lineindex] = nu_of_binposition(line_binposition[lineindex]);
+    line_B_ul[lineindex] = 0.F;
+    // each level has a population of one
+    line_B_lu[lineindex] = static_cast<float>(line_tau[lineindex] / (HCLIGHTOVERFOURPI * proper_time));
+  }
+  // the binned optical depth of a complete bin with the EXPANSION weights
+  std::vector<double> bin_tau(expopac_nbins, 0.);
+  for (int lineindex = 0; lineindex < nlines; lineindex++) {
+    if (const auto binindex = static_cast<ptrdiff_t>(line_binposition[lineindex]); binindex < expopac_nbins) {
+      bin_tau[binindex] += 1. - std::exp(-line_tau[lineindex]);
+    }
+  }
+  for (ptrdiff_t binindex = 0; binindex < expopac_nbins; binindex++) {
+    const double nu_lower = get_expopac_bin_nu_lower(binindex);
+    const double path_of_bin = CLIGHT * prop_time * (get_expopac_bin_nu_upper(binindex) - nu_lower) / nu_lower;
+    bin_kappa[(nonemptymgi * expopac_nbins) + binindex] =
+        static_cast<float>(bin_tau[binindex] / (grid::get_rho(nonemptymgi) * path_of_bin));
+  }
+
+  // use the lines of the test, and keep the state of the simulation
+  auto saved_linelist = std::move(globals::linelist);
+  auto saved_expansionopacities = std::move(expansionopacities);
+  auto saved_cellcache = std::exchange(globals::cellcache, std::vector<globals::CellCache>(1));
+  const int saved_nlines = std::exchange(globals::nlines, static_cast<int>(nlines));
+  MPI_shared_array<int> line_ionindex(nlines);
+  MPI_shared_array<int> line_uniquelevelindex_lower(nlines);
+  MPI_shared_array<int> line_uniquelevelindex_upper(nlines);
+  std::vector<double> levelpops(get_includedlevels(), 1.);
+  globals::linelist = globals::TransitionLines{
+      .nu = std::move(line_nu),
+      .elementindex = std::move(line_elementindex),
+      .ionindex = std::move(line_ionindex),
+      .uniquelevelindex_lower = std::move(line_uniquelevelindex_lower),
+      .uniquelevelindex_upper = std::move(line_uniquelevelindex_upper),
+      .B_ul = std::move(line_B_ul),
+      .B_lu = std::move(line_B_lu),
+  };
+  expansionopacities = std::move(bin_kappa);
+  auto& cacheslot = get_cellcache(nonemptymgi);
+  cacheslot.nonemptymgi = nonemptymgi;
+  cacheslot.alllevels_pops = levelpops;
+
+  // A packet moves from binposition_start to binposition_abort with the optical depth target tau_rnd.
+  // Return the ratio of the event distance to the abort distance, and the index of the line or -1 for no line event.
+  const auto find_event = [&](const double binposition_start, const double binposition_abort, const double tau_rnd,
+                              const double tau_cont = 0., const int next_trans = -1) -> std::pair<double, int> {
+    Packet pkt{};
+    pkt.pos = {0., 0., 0.};
+    pkt.dir = {1., 0., 0.};
+    pkt.prop_time = prop_time;
+    pkt.nu_cmf = nu_of_binposition(binposition_start);
+    pkt.nu_rf = pkt.nu_cmf;
+    pkt.e_cmf = 1.;
+    pkt.e_rf = 1.;
+    pkt.next_trans = next_trans;
+    const double nu_cmf_abort = nu_of_binposition(binposition_abort);
+    const double dnu_on_dl = -pkt.nu_cmf / (CLIGHT * prop_time);
+    const double abort_dist = get_linedistance(prop_time, pkt.nu_cmf, nu_cmf_abort, dnu_on_dl);
+    ContinuumOpacity chi_rpkt_cont{false};
+    chi_rpkt_cont.chi_escatter = tau_cont / abort_dist;
+    MacroAtomState mastate{};
+    const auto [edist, event_is_boundbound] = get_possible_event_expansion_opacity(
+        nonemptymgi, pkt, chi_rpkt_cont, mastate, tau_rnd, abort_dist, nu_cmf_abort, dnu_on_dl, 1.);
+    return {edist / abort_dist, (event_is_boundbound && edist <= abort_dist) ? mastate.activatingline : -1};
+  };
+  const auto finds_line = [&](const double binposition_start, const double binposition_abort, const double tau_rnd,
+                              const int lineindex) {
+    const auto [distance_ratio, event_lineindex] = find_event(binposition_start, binposition_abort, tau_rnd);
+    return event_lineindex == lineindex && (distance_ratio <= 1.) == (lineindex >= 0);
+  };
+
+  // the margins of the targets are larger than the change of the Sobolev optical depth along the path
+  check(finds_line(first_bin + 0.4, first_bin + 0.8, 0.48, 1), "a partial bin gives the line on the path");
+  check(finds_line(first_bin + 0.4, first_bin + 0.8, 0.53, -1), "a partial bin ignores the lines behind the packet");
+  check(finds_line(first_bin + 0.4, first_bin + 0.5, 0.01, -1), "a partial bin ignores the lines after the abort");
+  check(finds_line(first_bin + 0.7, first_bin + 0.8, 0.01, -1), "a path with no line has no event");
+
+  const double tau_after_complete_bin = 0.5 + bin_tau[first_bin + 1];
+  check(finds_line(first_bin + 0.4, first_bin + 2.8, tau_after_complete_bin - 0.05, 2),
+        "a complete bin gives an event below the optical depth of the bin");
+  check(finds_line(first_bin + 0.4, first_bin + 2.1, tau_after_complete_bin + 0.05, -1),
+        "a complete bin gives no event above the optical depth of the bin");
+  check(finds_line(first_bin + 0.4, first_bin + 2.8, tau_after_complete_bin + 0.35, 3),
+        "the last partial bin keeps the optical depth of the earlier bins");
+  check(finds_line(first_bin + 0.4, first_bin + 2.8, tau_after_complete_bin + 0.45, 4),
+        "the last partial bin adds the optical depth of a passed line");
+  check(finds_line(first_bin + 0.4, first_bin + 2.8, tau_after_complete_bin + 2.45, -1),
+        "the last partial bin gives no event above the optical depth of its lines");
+
+  check(finds_line(last_bin + 0.1, last_bin + 6., 0.95, 5), "the last bin of the grid gives its line");
+  check(finds_line(last_bin + 0.1, last_bin + 6., 1.05, -1), "a line beyond the last bin of the grid gives no event");
+
+  check(find_event(line_binposition[0], first_bin + 0.4, 0.01, 0., 0).second == 0,
+        "a packet on a line interacts with that line");
+  check(find_event(line_binposition[0], first_bin + 0.4, 0.01, 0., 1).second == -1,
+        "a packet does not interact with its emission line again");
+
+  // the continuum in a bin with no line on the path, and before and after a line
+  check_close(find_event(first_bin + 0.7, first_bin + 0.8, 0.2, 0.4).first, 0.5, 1e-9,
+              "a continuum event in a partial bin has the correct distance");
+  check_close(find_event(first_bin + 0.4, first_bin + 0.8, 0.1, 0.4).first, 0.25, 1e-9,
+              "a continuum event before a line has the correct distance");
+  check_close(find_event(first_bin + 0.4, first_bin + 0.8, 0.8, 0.4).first, 0.75, 5e-3,
+              "a continuum event after a line includes the optical depth of the line");
+
+  // restore the state of the simulation. The assignment needs an empty array.
+  {
+    const auto test_linelist = std::move(globals::linelist);
+  }
+  {
+    const auto test_expansionopacities = std::move(expansionopacities);
+  }
+  globals::linelist = std::move(saved_linelist);
+  expansionopacities = std::move(saved_expansionopacities);
+  globals::cellcache = std::move(saved_cellcache);
+  globals::nlines = saved_nlines;
+}
+
 // The NLTE solver, the thermal balance, and the cooling list must give the known solution of thermodynamic
 // equilibrium. The test starts MPI, because the initialisation of the shared arrays uses MPI barriers.
 // The tests leave out these terms:
@@ -3129,6 +3294,7 @@ void test_gas_state_in_thermodynamic_equilibrium(int& argc, char**& argv) {
     test_nlte_solution_is_saha_boltzmann(nonemptymgi);
     test_decays_in_proper_time();
     test_pellet_decays_in_proper_time(nonemptymgi);
+    test_line_search_in_opacity_bins(nonemptymgi);
   }
   MPI_Finalize();
 }
@@ -3153,6 +3319,7 @@ auto main(int argc, char* argv[]) -> int {
   test_random_sampling();
   test_item_replaces_sample();
   test_sample_rpkt_emission();
+  test_kappagrey_from_Ye();
   test_planck();
   test_nuclide_names();
   test_bateman();
@@ -3162,6 +3329,7 @@ auto main(int argc, char* argv[]) -> int {
   test_phixs_table_lookup();
   test_continuum_quantiles_structured_table();
   test_continuum_quantiles_zero_at_table_point();
+  test_continuum_quantiles_small_step();
   test_continuum_quantiles_range_below_last_table_point();
   test_continuum_distribution_independent();
   test_closest_transition_randomised();

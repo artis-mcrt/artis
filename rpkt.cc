@@ -97,14 +97,15 @@ auto get_nu_cmf_abort(const Vec3d& pos, const Vec3d& dir, const double prop_time
   return nu_cmf_abort;
 }
 
-// Find the first line or continuum event before nu_cmf_abort or abort_dist. Return the distance to the event, the
-// value for pkt.next_trans, and true for a line event.
+// Find the first line or continuum event before nu_cmf_abort or abort_dist.
+// Return the distance, the next line index, the flag for a line event and the optical depth of the lines already
+// passed.
 auto get_possible_event(const int nonemptymgi, const Packet& pkt, const ContinuumOpacity& chi_rpkt_cont,
                         MacroAtomState& mastate,
                         const double tau_rnd,  // random optical depth until which the packet travels
                         const double abort_dist,  // maximal travel distance before packet leaves cell or timestep ends
                         const double nu_cmf_abort, const double dnu_on_dl, const double doppler,
-                        const globals::TransitionLines& linelist) -> std::tuple<double, int, bool> {
+                        const globals::TransitionLines& linelist) -> std::tuple<double, int, bool, double> {
   static_assert(USE_RELATIVISTIC_DOPPLER_SHIFT || CLIGHT_PROP == CLIGHT,
                 "the line distances from the start of the path need CLIGHT_PROP == CLIGHT");
   const double chi_cont = chi_rpkt_cont.total() * doppler;
@@ -124,11 +125,11 @@ auto get_possible_event(const int nonemptymgi, const Packet& pkt, const Continuu
       // no line interaction possible - check whether continuum process occurs in cell
       if (tau_rnd - tau_lines > chi_cont * abort_dist) {
         // no continuum event before abort_dist
-        return {std::numeric_limits<double>::max(), next_trans, false};
+        return {std::numeric_limits<double>::max(), next_trans, false, tau_lines};
       }
 
       // not before the last passed line. A NaN stays a NaN, so that do_rpkt_step() stops.
-      return {std::max((tau_rnd - tau_lines) / chi_cont, dist), globals::nlines + 1, false};
+      return {std::max((tau_rnd - tau_lines) / chi_cont, dist), globals::nlines + 1, false, tau_lines};
     }
 
     const double nu_trans = linelist.nu[lineindex];
@@ -138,12 +139,12 @@ auto get_possible_event(const int nonemptymgi, const Packet& pkt, const Continuu
     // a NaN also takes this branch
     if (!(tau_rnd - tau_lines > chi_cont * dist_line)) {
       // continuum process occurs before the line
-      return {std::max((tau_rnd - tau_lines) / chi_cont, dist), lineindex, false};
+      return {std::max((tau_rnd - tau_lines) / chi_cont, dist), lineindex, false, tau_lines};
     }
 
     if (nu_trans < nu_cmf_abort) [[unlikely]] {
       // the packet does not reach the line
-      return {std::numeric_limits<double>::max(), lineindex, false};
+      return {std::numeric_limits<double>::max(), lineindex, false, tau_lines};
     }
 
     // the time of the resonance
@@ -172,7 +173,7 @@ auto get_possible_event(const int nonemptymgi, const Packet& pkt, const Continuu
       mastate = {.element = element, .ion = ion, .level = upper, .activatingline = lineindex};
 
       // the next step starts after this line, so that the packet cannot scatter in it again
-      return {dist_line, lineindex + 1, true};
+      return {dist_line, lineindex + 1, true, tau_lines};
     }
 
     // continue past the line
@@ -182,10 +183,44 @@ auto get_possible_event(const int nonemptymgi, const Packet& pkt, const Continuu
   }
 }
 
+// Return the index of the first line on the path in the bin, or the size of the list if there is no such line.
+constexpr auto first_line_in_bin(const std::span<const double> linelistnu, const ptrdiff_t binindex,
+                                 const double nu_cmf, const int next_trans, const double nu_cmf_abort) -> int {
+  // calculate_expansion_opacities() assigns a line on a shared edge to the bin at the higher frequency.
+  const auto nu_upper = get_expopac_bin_nu_upper(binindex);
+  const auto first_line =
+      binindex > 0 && nu_cmf >= nu_upper
+          ? std::ranges::upper_bound(linelistnu, nu_upper, std::ranges::greater{})
+          : std::ranges::lower_bound(linelistnu, std::min(nu_cmf, nu_upper), std::ranges::greater{});
+  // Keep the line position of the packet to exclude its emission line.
+  const auto lineindex = std::max(next_trans, static_cast<int>(first_line - linelistnu.begin()));
+  const auto nlines = static_cast<int>(linelistnu.size());
+  const auto nu_lower = std::max(get_expopac_bin_nu_lower(binindex), nu_cmf_abort);
+  return lineindex < nlines && linelistnu[lineindex] >= nu_lower ? lineindex : nlines;
+}
+
+static_assert([] {
+  constexpr auto last_bin = expopac_nbins - 1;
+  // the frequency at a distance in bin widths from the lower wavelength edge of the last bin
+  constexpr auto nu = [](const double binwidths_from_edge) {
+    return 1e8 * CLIGHT /
+           (expopac_lambdamin + ((static_cast<double>(last_bin) + binwidths_from_edge) * expopac_deltalambda));
+  };
+  // a line on the edge, a line in the last bin, and a line beyond the last bin
+  constexpr std::array lines{nu(0.), nu(0.25), nu(1.25)};
+  return first_line_in_bin(lines, last_bin, nu(0.5), -1, nu(6.)) == 3 &&
+         first_line_in_bin(lines, last_bin, nu(0.), -1, nu(6.)) == 1 &&
+         first_line_in_bin(lines, last_bin, nu(0.), -1, nu(0.125)) == 3 &&
+         first_line_in_bin(lines, last_bin, nu(0.25), 2, nu(6.)) == 3;
+}());
+
+}  // anonymous namespace
+
 // NOLINTNEXTLINE(misc-const-correctness): get_rngstate() needs a Packet that is not const on the GPU
 auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, const ContinuumOpacity& chi_rpkt_cont,
-                                          MacroAtomState& mastate, const double tau_rnd, const double nu_cmf_abort,
-                                          const double dnu_on_dl, const double doppler) -> std::tuple<double, bool> {
+                                          MacroAtomState& mastate, const double tau_rnd, const double abort_dist,
+                                          const double nu_cmf_abort, const double dnu_on_dl, const double doppler)
+    -> std::tuple<double, bool> {
   auto pos = pkt.pos;
   const auto nu_rf = pkt.nu_rf;
   auto nu_cmf = pkt.nu_cmf;
@@ -217,9 +252,10 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
 
     const double chi_tot = chi_cont + chi_bb_expansionopac;
 
-    if (chi_tot * binedgedist > tau_rnd - tau) {
-      // interaction occurs
-      if constexpr (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value()) {
+    double tau_bin = chi_tot * binedgedist;
+    const double distance_in_bin = std::min(binedgedist, abort_dist - dist);
+    if constexpr (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value()) {
+      if (tau_bin > tau_rnd - tau) {
         const auto edist = std::max(dist + ((tau_rnd - tau) / chi_tot), 0.);
         // strict comparison, so that a draw of exactly zero cannot select the bound-bound channel
         // when its opacity is zero (rng_uniform() rejects one but can return zero). Otherwise a
@@ -228,8 +264,14 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
         const bool event_is_boundbound = rng_uniform(get_rngstate(pkt)) < chi_bb_expansionopac / chi_tot;
         return {edist, event_is_boundbound};
       }
-
-      // re-trace this bin line-by-line
+    } else if (chi_bb_expansionopac == 0.) {
+      // This also covers a packet that starts below the first wavelength bin.
+      if (chi_cont > 0. && chi_cont * distance_in_bin >= tau_rnd - tau) {
+        return {dist + ((tau_rnd - tau) / chi_cont), false};
+      }
+    } else if (tau_bin >= tau_rnd - tau || distance_in_bin < binedgedist ||
+               (binindex == binindex_start && nu_cmf < get_expopac_bin_nu_upper(binindex))) {
+      // A partial bin can contain lines that the packet cannot reach. Trace only the part of the bin on the path.
       auto pkt_bin_start = pkt;
       pkt_bin_start.nu_cmf = nu_cmf;
       // The retrace runs at the time of the packet, the same as the bin walk above. The bin opacity holds the
@@ -238,17 +280,22 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
       // optical depths scale in the same way with the packet time. A retrace at t_mid would instead give each
       // line distance a scale of t_mid / t.
       pkt_bin_start.prop_time = prop_time;
-      // at the start of the path the packet keeps its line position, so the line that emitted it is excluded
-      pkt_bin_start.next_trans = (dist == 0.) ? pkt.next_trans : -1;
-      // the line position after the bin is unused, because the next step searches from nu_cmf
-      const auto [edist_after_bin, next_trans_after_bin, event_is_boundbound] =
-          get_possible_event(nonemptymgi, pkt_bin_start, chi_rpkt_cont, mastate, tau_rnd - tau,
-                             std::numeric_limits<double>::max(), 0., dnu_on_dl, doppler, globals::linelist);
-
-      return {dist + edist_after_bin, event_is_boundbound};
+      pkt_bin_start.next_trans =
+          first_line_in_bin(globals::linelist.nu, binindex, pkt.nu_cmf, pkt.next_trans, nu_cmf_abort);
+      const auto [edist_in_bin, next_trans_after_bin, event_is_boundbound, tau_lines] =
+          get_possible_event(nonemptymgi, pkt_bin_start, chi_rpkt_cont, mastate, tau_rnd - tau, distance_in_bin,
+                             std::max(next_bin_edge_nu, nu_cmf_abort), dnu_on_dl, doppler, globals::linelist);
+      if (!(edist_in_bin > distance_in_bin)) {
+        return {dist + edist_in_bin, event_is_boundbound};
+      }
+      // Continue with the same optical depth target. Only the lines that the packet passed contribute.
+      tau_bin = tau_lines + (chi_cont * distance_in_bin);
+    }
+    if (!RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value() && distance_in_bin < binedgedist) {
+      return {std::numeric_limits<double>::max(), false};
     }
 
-    tau += chi_tot * binedgedist;
+    tau += tau_bin;
     dist += binedgedist;
 
     if constexpr (!USE_RELATIVISTIC_DOPPLER_SHIFT) {
@@ -277,6 +324,8 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
   }
   return {std::numeric_limits<double>::max(), false};
 }
+
+namespace {
 
 // Give an r-packet a new direction that is isotropic in the comoving frame, and set its rest-frame frequency and
 // energy. The packet is then unpolarised.
@@ -591,11 +640,11 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
       edist = std::numeric_limits<double>::max();
     } else if constexpr (RPKT_USE_BINNED_OPACITIES) {
       std::tie(edist, event_is_boundbound) = get_possible_event_expansion_opacity(
-          nonemptymgi, pkt, chi_rpkt_cont, pktmastate, tau_rnd, nu_cmf_abort, dnu_on_dl, doppler);
+          nonemptymgi, pkt, chi_rpkt_cont, pktmastate, tau_rnd, abort_dist, nu_cmf_abort, dnu_on_dl, doppler);
       // the bin walk passes lines without a line position, so the next step searches from nu_cmf
       pkt.next_trans = -1;
     } else {
-      std::tie(edist, pkt.next_trans, event_is_boundbound) =
+      std::tie(edist, pkt.next_trans, event_is_boundbound, std::ignore) =
           get_possible_event(nonemptymgi, pkt, chi_rpkt_cont, pktmastate, tau_rnd, abort_dist, nu_cmf_abort, dnu_on_dl,
                              doppler, globals::linelist);
     }

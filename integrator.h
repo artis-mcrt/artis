@@ -5,7 +5,6 @@
 #define INTEGRATOR_H
 
 #include <algorithm>
-#include <cmath>
 
 #include "artisoptions.h"
 #include "atomic.h"
@@ -67,10 +66,7 @@ auto ratecoeff_integrator(const F& func_integrand, const double a, const double 
     -> double {
   if constexpr (RATECOEFF_INTEGRALS_USE_SIMPSON_RULE) {
     // a sample at each table point and at the middle of each table interval
-    // nearest integer, because nvc++ has no std::lround for a device
-    const int table_interval_count =
-        static_cast<int>(std::floor(((last_phixs_nuovernuedge - 1.) / globals::NPHIXSNUINCREMENT) + 0.5));
-    return simpson_integrator(func_integrand, a, b, std::max(3, (2 * table_interval_count) + 1));
+    return simpson_integrator(func_integrand, a, b, std::max(3, (2 * phixs_interval_count) + 1));
   } else {
     double abserr{};
     return integrator(func_integrand, a, b, epsrel, &abserr);
