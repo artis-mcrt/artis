@@ -343,10 +343,8 @@ inline void update_includedionslevels_maxnions() {
 
 [[gnu::pure]] [[nodiscard]] inline auto elem_has_nlte_levels_search(const int element) -> bool {
   for (int ion = 0; ion < get_nions(element); ion++) {
-    for (int level = 1; level < get_nlevels(element, ion); level++) {
-      if (is_nlte(element, ion, level)) {
-        return true;
-      }
+    if (get_nlevels(element, ion) > 1 && is_nlte(element, ion, 1)) {
+      return true;
     }
   }
   return false;
