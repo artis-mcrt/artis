@@ -31,6 +31,16 @@ equilibrium, the tests compare these results with the known solution:
 The classic preset has no NLTE levels and uses the bound-free heating estimators. For that preset, the tests skip the
 check of the bound-free heating and the check of the NLTE solver.
 
+## The tests of the output scripts
+
+`tests/test_merge_output.py` tests `scripts/combine_allrank_out_files.py` and `scripts/mergeangleres.py`. The tests
+check that an incomplete set of files does not replace a combined file, and that the script then keeps its source files.
+CI runs them for each push. Run them in the repository root:
+
+```sh
+uv run --python 3.14 -m unittest discover -s tests
+```
+
 ## The end-to-end tests
 
 The `tests` folder holds small end-to-end test models. `tests/runtest.sh` runs one of them:

@@ -32,7 +32,9 @@ modelgridrankassignments.out of the model folder gives these ranks:
 - each rank writes a macroatom file.
 sn3d writes modelgridrankassignments.out again at the start of each job. Each job of a simulation has the same number
 of ranks, so the file is correct for each job folder. Without that file, the script cannot find a missing file of a
-rank. An older file without the column ndo_nonempty gives no check of the nlte and radfield files.
+rank. With an older file without the column ndo_nonempty, the script cannot find a missing nlte or radfield file.
+
+The script also stops for a type with the file of a rank that must not write one, e.g. a stale file of an earlier job.
 
 The script also checks the order of the cells. sn3d gives each rank a contiguous range of the cells, in the order of
 the ranks. The estimator files hold each model cell once in each timestep, so the cells of a timestep must be 0, 1,
