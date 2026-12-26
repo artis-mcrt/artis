@@ -257,18 +257,31 @@ void write_to_estimators_file(std::ostream& estimators_file, const int nonemptym
 
   // power densities in erg / s / cm^3. 'ana' means analytical at t_mid, i.e. the rates calculated from the nuclear
   // abundances and decay data, not from Monte Carlo events
-  std::print(estimators_file, "emission_ana: gamma {:11.5e} positron {:11.5e} electron {:11.5e} alpha {:11.5e}",
-             heatingcoolingrates.eps_gamma_ana, heatingcoolingrates.eps_positron_ana,
-             heatingcoolingrates.eps_electron_ana, heatingcoolingrates.eps_alpha_ana);
+  // leave out the particles of a decay type that no nuclide of the model has
+  const bool any_alpha_decay = decay::decaytype_is_used(decay::DECAYTYPE_ALPHA);
+  const bool any_betaminus_decay = decay::decaytype_is_used(decay::DECAYTYPE_BETAMINUS);
   const bool any_fission = decay::decaytype_is_used(decay::DECAYTYPE_SPONTFISSION);
+  std::print(estimators_file, "emission_ana: gamma {:11.5e} positron {:11.5e}", heatingcoolingrates.eps_gamma_ana,
+             heatingcoolingrates.eps_positron_ana);
+  if (any_betaminus_decay) {
+    std::print(estimators_file, " electron {:11.5e}", heatingcoolingrates.eps_electron_ana);
+  }
+  if (any_alpha_decay) {
+    std::print(estimators_file, " alpha {:11.5e}", heatingcoolingrates.eps_alpha_ana);
+  }
   if (any_fission) {
     std::print(estimators_file, " spfission {:11.5e}", heatingcoolingrates.eps_spfission_ana);
   }
   std::println(estimators_file);
 
-  std::print(estimators_file, "deposition: gamma {:11.5e} positron {:11.5e} electron {:11.5e} alpha {:11.5e}",
-             heatingcoolingrates.dep_gamma, heatingcoolingrates.dep_positron, heatingcoolingrates.dep_electron,
-             heatingcoolingrates.dep_alpha);
+  std::print(estimators_file, "deposition: gamma {:11.5e} positron {:11.5e}", heatingcoolingrates.dep_gamma,
+             heatingcoolingrates.dep_positron);
+  if (any_betaminus_decay) {
+    std::print(estimators_file, " electron {:11.5e}", heatingcoolingrates.dep_electron);
+  }
+  if (any_alpha_decay) {
+    std::print(estimators_file, " alpha {:11.5e}", heatingcoolingrates.dep_alpha);
+  }
   if (any_fission) {
     std::print(estimators_file, " spfission {:11.5e}", heatingcoolingrates.dep_spfission);
   }
