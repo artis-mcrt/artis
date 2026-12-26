@@ -158,8 +158,10 @@ constexpr bool LTEPOP_EXCITATION_USE_TJ;
 
 // Force the Saha ionisation balance of an element. The NLTE solver replaces the ground level row of each ion
 // above the lowest solved ion with the Saha constraint, and the elements without NLTE levels use the Saha phi
-// function. The element then gets no charge transfer reaction, no time-dependent ionisation term, and always
-// the LU solver.
+// function. The rate equations of the element then hold only the transitions inside each ion, so they have no
+// ionisation, recombination, or charge transfer. The element also gets no time-dependent ionisation term, and always
+// the LU solver. Each NLTE level of the element then needs a bound-bound transition (see
+// NLEVELS_ADD_MISSING_COLLISIONAL_TRANSITIONS). A level without one makes the matrix singular.
 constexpr bool FORCE_SAHA_ION_BALANCE(int element_z);
 
 // The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. The first pass is iteration 0, so a
@@ -228,7 +230,8 @@ constexpr bool NLTE_USE_GTH_SOLVER;
 // from these fractions and the current element densities. The expansion and the radioactive decay then add no
 // terms, and a decay daughter atom takes the current ionisation distribution of its element. A cell without a
 // previous solution uses the steady-state equations for one timestep. This applies to the first NLTE timestep
-// of the cell, to the timestep after an LTE or thick timestep, and to an element that fell back to LTE.
+// of the cell and to the timestep after an LTE or thick timestep. It also applies if one element of the cell fell
+// back to LTE. All elements and the thermal balance of the cell then have no time term in the next timestep.
 //
 // A time-dependent timestep always uses the LU solver, because the time term breaks the generator structure
 // that NLTE_USE_GTH_SOLVER needs. Elements with FORCE_SAHA_ION_BALANCE and elements without NLTE levels keep
@@ -251,7 +254,8 @@ constexpr std::optional<int> NLTE_TIME_DEPENDENT_FIRST_TIMESTEP;
 // - a population that is not finite;
 // - a ground population below MINPOP;
 // - a population below -MINPOP;
-// - a population inversion above STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL.
+// - a population inversion above STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL in an ion that holds more than
+//   1e-4 of the element. An ion with a smaller share gives only a warning.
 // Without this option, the solver replaces a negative population with the Boltzmann population. That
 // population can be much larger, and a partition function can then overflow.
 constexpr bool STRICT_POPULATION_CHECKING;
@@ -295,15 +299,15 @@ constexpr bool ENABLE_CHARGE_TRANSFER_REACTIONS;
 
 // --- Heating and cooling ---
 
-// Sum the collisional de-excitation heating from the level populations instead of the Monte Carlo estimator.
-// The estimator also holds the collisional recombination heating. The sum does not.
+// Sum the collisional heating from the level populations instead of the Monte Carlo estimator. The sum holds the
+// collisional de-excitation and the collisional (three-body) recombination, as the estimator does.
 // The level populations of an element without NLTE levels do not follow a non-thermal excitation, so the sum would
 // lose the heat of its collisional de-excitation. The same applies in a cell where the last NLTE solve of an
 // element fell back to LTE. With this option, the non-thermal excitation energy of such an element therefore goes
 // to the heating, and its packets become k-packets.
 //
-// Level populations that are Boltzmann at T_e make the sum equal to the collisional excitation cooling. The lines
-// of an ion with such populations therefore have no net cooling.
+// Level populations that are Boltzmann at T_e make the de-excitation part of the sum equal to the collisional
+// excitation cooling. The lines of an ion with such populations therefore have no net cooling.
 // COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS selects a different term for these ions.
 constexpr bool COLLISIONAL_HEATING_FROM_LEVELPOPS;
 
@@ -342,7 +346,13 @@ constexpr bool COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS;
 constexpr bool BFCOOLING_USELEVELPOPNOTIONPOP;
 
 // Store a bound-free heating estimator for each ground continuum. Multiply the analytic bound-free heating of
-// each level by the ratio of the estimator to the analytic rate of the nearest ground continuum.
+// each level by the ratio of the estimator to the analytic rate of the nearest ground continuum. The estimator holds the
+// heating by the packets, so it corrects the error of the radiation field model for the ground levels. An excited level
+// gets the ratio of a continuum with a different threshold. That ratio can be too large by many orders of magnitude if
+// the fit has a wrong slope. For example, a fit without bins can give T_R = MINTEMP in the first NLTE timestep, and T_e
+// then becomes MAXTEMP. Without USE_LUT_PHOTOION, set MULTIBIN_RADFIELD_FIRST_TIMESTEP to the first NLTE timestep to
+// prevent this. With USE_LUT_PHOTOION, the analytic rate of the ratio uses the radiation field fit that the cell held
+// before the grid update. Without it, the ratio uses the new fit.
 constexpr bool USE_ION_BFHEATING_ESTIMATORS;
 
 // Select the stimulated recombination factor of the analytic bound-free heating.
@@ -389,8 +399,9 @@ constexpr double RADFIELDBINS_NU_MIN;
 constexpr double RADFIELDBINS_NU_MAX;
 
 // The upper frequency of the T_e superbin, the last bin above RADFIELDBINS_NU_MAX. The temperature of this bin
-// is the electron temperature of the cell. Only its dilution factor comes from the fit. This value has an effect
-// only with a value of MULTIBIN_RADFIELD_FIRST_TIMESTEP.
+// is the electron temperature of the cell. Only its dilution factor comes from the fit. The slope of the spectrum in
+// this bin can thus be wrong, and the bound-free heating by the photons of the bin can be wrong by a factor of 100 or
+// more. This value has an effect only with a value of MULTIBIN_RADFIELD_FIRST_TIMESTEP.
 constexpr double RADFIELDBINS_T_E_SUPERBIN_NU_MAX;
 
 // Store the Jb_lu estimators of the lines that radfield::init() selects. This needs RPKT_USE_BINNED_OPACITIES
@@ -419,11 +430,11 @@ constexpr bool DETAILED_BF_ESTIMATORS_LEVEL_SELECTED(int element_z, int ionstage
 // The line num_lte_timesteps of input.txt gives the number of LTE timesteps, and the timestep numbers start at 0:
 // - a timestep before num_lte_timesteps has LTE populations, and the ion balance has no non-thermal ionisation;
 // - the timestep num_lte_timesteps has NLTE populations with the ionisation rates of the work function approximation;
-// - the timestep num_lte_timesteps + 1 and each later timestep have the Spencer-Fano solution.
+// - the timestep num_lte_timesteps + 1 and each later timestep have the Spencer-Fano solution, except in a thick cell.
 // For example, with num_lte_timesteps = 2, timestep 2 has the approximation and timestep 3 has the first solution.
 // Until the first Spencer-Fano solution, a cell has no non-thermal excitation and only single ionisations. Its
 // lepton packets give 97 percent of their energy to heat and 3 percent to ionisation. A cell with no lepton
-// deposition also has these values.
+// deposition also has these values, and so does a cell after an LTE or thick timestep until its next solution.
 constexpr NonThermalScheme NT_SCHEME;
 
 // The energy grid of the Spencer-Fano solution is not an option of artisoptions.h. SFPTS (the number of energy
@@ -448,8 +459,9 @@ constexpr int NTEXCITATION_MAXNLEVELS_UPPER;
 
 // The number of stored non-thermal excitation rates. The solver keeps the transitions with the largest
 // deposition fractions. A transition outside the list gets no excitation rate. Its part of the deposition
-// energy becomes k-packets, and the T_e solver counts that part as heating. This value has an effect only with
-// NT_SPENCERFANO.
+// energy becomes k-packets, and the T_e solver counts that part as heating. The list never holds a transition of
+// Fe V, because its small atomic data set lets the excitation empty the ground multiplet. It also holds no transition
+// of an ion with a very small population. This value has an effect only with NT_SPENCERFANO.
 constexpr int MAX_NT_EXCITATIONS_STORED;
 
 // Divide by the valence shell potential of the ion, instead of the potential of each shell, in the effective
@@ -479,8 +491,8 @@ constexpr bool SF_AUGER_CONTRIBUTION_ON;
 //   electrons and positrons from Compton scattering, photoelectric absorption, and pair production, instead of an
 //   instant deposition;
 // - BARNES and WOLLAEGER use analytic thermalisation efficiencies (Barnes, Kasen, Wu & Martínez-Pinedo 2016,
-//   ApJ, 829, 110, doi:10.3847/0004-637X/829/2/110; Wollaeger, Korobkin, Fontes, Rosswog, Even & Fryer 2018,
-//   MNRAS, 478, 3298-3334, doi:10.1093/mnras/sty1018).
+//   ApJ, 829, 110, doi:10.3847/0004-637X/829/2/110; Wollaeger, Korobkin, Fontes, Rosswog, Even, Fryer, Sollerman,
+//   Hungerford, van Rossum & Wollaber 2018, MNRAS, 478, 3298-3334, doi:10.1093/mnras/sty1018).
 constexpr ParticleThermalisationScheme PARTICLE_THERMALISATION_SCHEME;
 
 // --- Gamma rays ---
@@ -609,7 +621,8 @@ constexpr std::optional<float> RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY;
 //   MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576);
 // - JUST2022_TEMP_LANTHANIDEFRAC: a fit to the temperature and the lanthanide fraction (Just, Kullmann,
 //   Goriely, Bauswein, Janka & Collins 2022, MNRAS, 510, 2820-2840, doi:10.1093/mnras/stab3327). The code
-//   recomputes this opacity at each timestep.
+//   recomputes this opacity at each timestep. The fraction is the sum of the mass fractions of the lanthanides and
+//   the actinides that have a row in compositiondata.txt. A row with zero ions is sufficient.
 constexpr RpktGreyType RPKT_GREY_TYPE;
 
 // Keep one r-packet emission of each packet. Sample with equal probability from the emissions that set emissiontype.

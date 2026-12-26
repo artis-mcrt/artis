@@ -403,7 +403,7 @@ void read_auger_data() {
 
     const int element = get_elementindex(Z);
 
-    if (element >= 0 && get_ionstage(element, 0) <= ionstage &&
+    if (element >= 0 && get_nions(element) > 0 && get_ionstage(element, 0) <= ionstage &&
         ionstage < (get_ionstage(element, 0) + get_nions(element))) {
       float ionpot_ev = -1;
       float en_auger_ev_total_nocorrection = -1;
@@ -569,7 +569,7 @@ void read_collion_data() {
     collionrow.ionstage = collionrow.Z - nelec + 1;
 
     const int element = get_elementindex(collionrow.Z);
-    if (element < 0 || collionrow.ionstage < get_ionstage(element, 0) ||
+    if (element < 0 || get_nions(element) == 0 || collionrow.ionstage < get_ionstage(element, 0) ||
         collionrow.ionstage > get_ionstage(element, get_nions(element) - 1)) {
       continue;
     }
@@ -672,28 +672,6 @@ auto get_possible_nt_excitation_count() -> int {
     }
   }
   return ntexcitationcount;
-}
-
-// Set the cell to the Axelrod fractions and to no effective ion potentials. These values apply until the
-// first Spencer-Fano solution of the cell.
-void set_axelrod_solution(const ptrdiff_t nonemptymgi) {
-  nt_solution[nonemptymgi].frac_heating = 0.97;
-  nt_solution[nonemptymgi].frac_ionisation = 0.03;
-
-  nt_solution[nonemptymgi].nneperion_when_solved = -1.;
-  nt_solution[nonemptymgi].timestep_last_solved = -1;
-
-  nt_solution[nonemptymgi].excitations_list_count = 0;
-  nt_solution[nonemptymgi].frac_excitation_of_stored_list = 0.;
-
-  for (int uniqueionindex = 0; uniqueionindex < get_includedions(); uniqueionindex++) {
-    auto& celliondata = get_cell_allions_data(nonemptymgi)[uniqueionindex];
-    celliondata.eff_ionpot = 0.;
-
-    std::ranges::fill(celliondata.prob_num_auger, 0.);
-    celliondata.prob_num_auger[0] = 1.;
-    std::ranges::fill(celliondata.frac_deposition_ionisation_by_numaugerelec, 0.);
-  }
 }
 
 // Find the lowest energy point >= energy_ev
@@ -2161,6 +2139,30 @@ auto sfmatrix_solve(const std::span<const double> sfmatrixuppertri) -> std::arra
 
 }  // anonymous namespace
 
+// Set the cell to the Axelrod fractions and to no effective ion potentials. These values apply until the
+// next Spencer-Fano solution of the cell. Return true if the cell had a Spencer-Fano solution.
+auto set_axelrod_solution(const ptrdiff_t nonemptymgi) -> bool {
+  const bool had_spencerfano_solution = nt_solution[nonemptymgi].timestep_last_solved >= 0;
+  nt_solution[nonemptymgi].frac_heating = 0.97;
+  nt_solution[nonemptymgi].frac_ionisation = 0.03;
+
+  nt_solution[nonemptymgi].nneperion_when_solved = -1.;
+  nt_solution[nonemptymgi].timestep_last_solved = -1;
+
+  nt_solution[nonemptymgi].excitations_list_count = 0;
+  nt_solution[nonemptymgi].frac_excitation_of_stored_list = 0.;
+
+  for (int uniqueionindex = 0; uniqueionindex < get_includedions(); uniqueionindex++) {
+    auto& celliondata = get_cell_allions_data(nonemptymgi)[uniqueionindex];
+    celliondata.eff_ionpot = 0.;
+
+    std::ranges::fill(celliondata.prob_num_auger, 0.);
+    celliondata.prob_num_auger[0] = 1.;
+    std::ranges::fill(celliondata.frac_deposition_ionisation_by_numaugerelec, 0.);
+  }
+  return had_spencerfano_solution;
+}
+
 // Solve U * x = b for x, where U is the compacted upper triangular matrix (indexed via uppertriangular()).
 // The loop structure is frozen. Back substitution bottom-up over row panels, with one in-order dot product per
 // row, gives the floating-point operation order of the scalar path of Eigen's triangularView<Upper>().solve().
@@ -2717,9 +2719,9 @@ void reset_stats() { nt_energy_deposited = 0.; }
 void print_stats(const double modelvolume, const double deltat) {
   const double deposition_rate_density_montecarlo = nt_energy_deposited / EV / modelvolume / deltat;
 
-  // nt_energy_deposited includes the gamma, lepton, alpha, and fission deposition. modelvolume includes the
-  // empty cells.
-  printlnlog("mean non-thermal deposition rate density over the model volume = {:g} [eV/s/cm^3]",
+  // nt_energy_deposited includes the gamma, lepton, alpha, and fission deposition. modelvolume holds only the
+  // non-empty cells.
+  printlnlog("mean non-thermal deposition rate density over the volume of the non-empty cells = {:g} [eV/s/cm^3]",
              deposition_rate_density_montecarlo);
 }
 

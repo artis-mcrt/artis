@@ -299,7 +299,7 @@ void read_recombrate_file() {
     const auto tabulated_rates =
         read_recombination_rate_rows(recombrate_file, atomicnumber, upperionstage, tablerows, log_Te_estimate);
     const int element = get_elementindex(atomicnumber);
-    if (element >= 0) {
+    if (element >= 0 && get_nions(element) > 0) {
       const int ion = upperionstage - get_ionstage(element, 0);  // the index of the upper ion
       if (ion > 0 && ion < get_nions(element)) {
         printlnlog("Z={} ionstage {}->{}", atomicnumber, upperionstage, upperionstage - 1);

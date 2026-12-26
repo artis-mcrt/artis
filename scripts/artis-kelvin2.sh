@@ -30,16 +30,16 @@ if [ -z "$hoursleft" ]; then
     echo "[warning] The remaining wall time is unknown, so sn3d runs without -w. Slurm can then stop the job at its time limit, and no next job starts."
 fi
 source ./artis/scripts/corehours-before.sh
-echo "$(date): before srun sn3d. hours left: $hoursleft"
+echo "$(LC_ALL=C date): before srun sn3d. hours left: $hoursleft"
 time mpirun -- ./artis/sn3d ${hoursleft:+-w "$hoursleft"}
 mpirun_status=$?
 hoursleftafter=$(python3 ./artis/scripts/slurmjobhoursleft.py ${SLURM_JOB_ID})
-echo "$(date): after srun sn3d finished. hours left: $hoursleftafter"
+echo "$(LC_ALL=C date): after srun sn3d finished. hours left: $hoursleftafter"
 source ./artis/scripts/corehours-after.sh
 
 # sn3d gives 0 also when it writes RESTART_NEEDED, so a non-zero status is a crash.
 if [ $mpirun_status -ne 0 ]; then
-    echo "$(date): mpirun sn3d gave status $mpirun_status, so this job submits nothing"
+    echo "$(LC_ALL=C date): mpirun sn3d gave status $mpirun_status, so this job submits nothing"
     exit $mpirun_status
 fi
 

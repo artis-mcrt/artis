@@ -18,6 +18,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -134,7 +135,7 @@ struct RateMatrices {
 
 // this is the matrix/vector index for the NLTE solver that is handling all ions of a single element
 auto get_nlte_vector_index(const int element, const int ion, const int level, const int first_ion_used) -> int {
-  // have to convert from nlte_pops index to nlte_vector index
+  // have to convert from the index of nltepops_allcells to the nlte_vector index
   // the difference is that nlte vectors apply to a single element and include ground and autoionising states
   int offset_autoion = 0;
   for (int dion = first_ion_used; dion < ion; dion++) {
@@ -353,15 +354,16 @@ void print_level_rates(const int nonemptymgi, const int timestep, const int elem
   const double rad_bf_in_total = get_total_rate_in(selected_index, rate_matrices.rad_bf, popvec);
   const double coll_bf_in_total = get_total_rate_in(selected_index, rate_matrices.coll_bf, popvec);
   const double ntcoll_bf_in_total = get_total_rate_in(selected_index, rate_matrices.ntcoll_bf, popvec);
+  const double autoion_in_total = get_total_rate_in(selected_index, rate_matrices.autoion, popvec);
   const double ct_in_total =
       ENABLE_CHARGE_TRANSFER_REACTIONS ? get_total_rate_in(selected_index, rate_matrices.chargetransfer, popvec) : 0.;
   const double total_rate_in = rad_bb_in_total + coll_bb_in_total + ntcoll_bb_in_total + rad_bf_in_total +
-                               coll_bf_in_total + ntcoll_bf_in_total + ct_in_total;
+                               coll_bf_in_total + ntcoll_bf_in_total + autoion_in_total + ct_in_total;
   printlnlog(
       "  TOTAL rates in:             rad_bb_in  {:8.2e} coll_bb_in  {:8.2e} ntcoll_bb_in  {:8.2e} rad_bf_in  {:8.2e} "
-      "coll_bf_in  {:8.2e} ntcoll_bf_in  {:8.2e} ct_in  {:8.2e}",
+      "coll_bf_in  {:8.2e} ntcoll_bf_in  {:8.2e} autoion_in  {:8.2e} ct_in  {:8.2e}",
       rad_bb_in_total, coll_bb_in_total, ntcoll_bb_in_total, rad_bf_in_total, coll_bf_in_total, ntcoll_bf_in_total,
-      ct_in_total);
+      autoion_in_total, ct_in_total);
 
   const double rad_bb_out_total = get_total_rate_out(selected_index, rate_matrices.rad_bb, popvec);
   const double coll_bb_out_total = get_total_rate_out(selected_index, rate_matrices.coll_bb, popvec);
@@ -369,15 +371,16 @@ void print_level_rates(const int nonemptymgi, const int timestep, const int elem
   const double rad_bf_out_total = get_total_rate_out(selected_index, rate_matrices.rad_bf, popvec);
   const double coll_bf_out_total = get_total_rate_out(selected_index, rate_matrices.coll_bf, popvec);
   const double ntcoll_bf_out_total = get_total_rate_out(selected_index, rate_matrices.ntcoll_bf, popvec);
+  const double autoion_out_total = get_total_rate_out(selected_index, rate_matrices.autoion, popvec);
   const double ct_out_total =
       ENABLE_CHARGE_TRANSFER_REACTIONS ? get_total_rate_out(selected_index, rate_matrices.chargetransfer, popvec) : 0.;
   const double total_rate_out = rad_bb_out_total + coll_bb_out_total + ntcoll_bb_out_total + rad_bf_out_total +
-                                coll_bf_out_total + ntcoll_bf_out_total + ct_out_total;
+                                coll_bf_out_total + ntcoll_bf_out_total + autoion_out_total + ct_out_total;
   printlnlog(
       "  TOTAL rates out:            rad_bb_out {:8.2e} coll_bb_out {:8.2e} ntcoll_bb_out {:8.2e} rad_bf_out {:8.2e} "
-      "coll_bf_out {:8.2e} ntcoll_bf_out {:8.2e} ct_out {:8.2e}",
+      "coll_bf_out {:8.2e} ntcoll_bf_out {:8.2e} autoion_out {:8.2e} ct_out {:8.2e}",
       rad_bb_out_total, coll_bb_out_total, ntcoll_bb_out_total, rad_bf_out_total, coll_bf_out_total,
-      ntcoll_bf_out_total, ct_out_total);
+      ntcoll_bf_out_total, autoion_out_total, ct_out_total);
 
   for (auto index = 0Z; index < nltedim; index++) {
     if (index == selected_index) {
@@ -401,6 +404,8 @@ void print_level_rates(const int nonemptymgi, const int timestep, const int elem
     const double coll_bf_out = rate_matrices.coll_bf[ij_index_selectedindex] * pop_selectedlevel;
     const double ntcoll_bf_in = rate_matrices.ntcoll_bf[ij_selectedindex_index] * pop;
     const double ntcoll_bf_out = rate_matrices.ntcoll_bf[ij_index_selectedindex] * pop_selectedlevel;
+    const double autoion_in = rate_matrices.autoion[ij_selectedindex_index] * pop;
+    const double autoion_out = rate_matrices.autoion[ij_index_selectedindex] * pop_selectedlevel;
     const double ct_in =
         ENABLE_CHARGE_TRANSFER_REACTIONS ? rate_matrices.chargetransfer[ij_selectedindex_index] * pop : 0.;
     const double ct_out = ENABLE_CHARGE_TRANSFER_REACTIONS
@@ -409,31 +414,33 @@ void print_level_rates(const int nonemptymgi, const int timestep, const int elem
 
     const bool nonzero_rate_in =
         (fabs(rad_bb_in) > 0. || fabs(coll_bb_in) > 0. || fabs(ntcoll_bb_in) > 0. || fabs(rad_bf_in) > 0. ||
-         fabs(coll_bf_in) > 0. || fabs(ntcoll_bf_in) > 0. || fabs(ct_in) > 0.);
+         fabs(coll_bf_in) > 0. || fabs(ntcoll_bf_in) > 0. || fabs(autoion_in) > 0. || fabs(ct_in) > 0.);
     const bool nonzero_rate_out =
         (fabs(rad_bb_out) > 0. || fabs(coll_bb_out) > 0. || fabs(ntcoll_bb_out) > 0. || fabs(rad_bf_out) > 0. ||
-         fabs(coll_bf_out) > 0. || fabs(ntcoll_bf_out) > 0. || fabs(ct_out) > 0.);
+         fabs(coll_bf_out) > 0. || fabs(ntcoll_bf_out) > 0. || fabs(autoion_out) > 0. || fabs(ct_out) > 0.);
     if (nonzero_rate_in || nonzero_rate_out) {
       const double epsilon_trans = fabs(epsilon(element, ion, level) - epsilon(element, selected_ion, selected_level));
       const double nu_trans = epsilon_trans / H;
       const double lambda = 1e8 * CLIGHT / nu_trans;  // [Angstroms]
       const double level_rate_in =
-          rad_bb_in + coll_bb_in + ntcoll_bb_in + rad_bf_in + coll_bf_in + ntcoll_bf_in + ct_in;
+          rad_bb_in + coll_bb_in + ntcoll_bb_in + rad_bf_in + coll_bf_in + ntcoll_bf_in + autoion_in + ct_in;
       const double level_rate_out =
-          rad_bb_out + coll_bb_out + ntcoll_bb_out + rad_bf_out + coll_bf_out + ntcoll_bf_out + ct_out;
+          rad_bb_out + coll_bb_out + ntcoll_bb_out + rad_bf_out + coll_bf_out + ntcoll_bf_out + autoion_out + ct_out;
       const double level_percent_in = level_rate_in / total_rate_in * 100.;
       const double level_percent_out = level_rate_out / total_rate_out * 100.;
 
       printlnlog(
           "  ionstage {} level {:4} ({:5.1f}% of in)  rad_bb_in  {:8.2e} coll_bb_in  {:8.2e} ntcoll_bb_in  {:8.2e} "
-          "rad_bf_in  {:8.2e} coll_bf_in  {:8.2e} ntcoll_bf_in  {:8.2e} ct_in  {:8.2e} lambda {:6.0f}",
+          "rad_bf_in  {:8.2e} coll_bf_in  {:8.2e} ntcoll_bf_in  {:8.2e} autoion_in  {:8.2e} ct_in  {:8.2e} lambda "
+          "{:6.0f}",
           ionstage, level, level_percent_in, rad_bb_in, coll_bb_in, ntcoll_bb_in, rad_bf_in, coll_bf_in, ntcoll_bf_in,
-          ct_in, lambda);
+          autoion_in, ct_in, lambda);
       printlnlog(
           "  ionstage {} level {:4} ({:5.1f}% of out) rad_bb_out {:8.2e} coll_bb_out {:8.2e} ntcoll_bb_out {:8.2e} "
-          "rad_bf_out {:8.2e} coll_bf_out {:8.2e} ntcoll_bf_out {:8.2e} ct_out {:8.2e} lambda {:6.0f}",
+          "rad_bf_out {:8.2e} coll_bf_out {:8.2e} ntcoll_bf_out {:8.2e} autoion_out {:8.2e} ct_out {:8.2e} lambda "
+          "{:6.0f}",
           ionstage, level, level_percent_out, rad_bb_out, coll_bb_out, ntcoll_bb_out, rad_bf_out, coll_bf_out,
-          ntcoll_bf_out, ct_out, lambda);
+          ntcoll_bf_out, autoion_out, ct_out, lambda);
     }
   }
   printlnlog("");
@@ -890,9 +897,31 @@ void set_element_pops_lte(const int nonemptymgi, const int element) {
   set_groundlevelpops(nonemptymgi, element, grid::get_nne(nonemptymgi), force_saha);
 }
 
+// Report whether an ion holds more than NLTE_SIGNIFICANT_ION_FRACTION of the population of the solution
+[[nodiscard]] auto ion_pop_is_significant(const std::span<const double> popvec, const int element, const int ion,
+                                          const int first_ion_used) -> bool {
+  const auto index_ion_ground = get_nlte_vector_index(element, ion, 0, first_ion_used);
+  const auto ion_pops = popvec.subspan(index_ion_ground, get_element_nlte_dimension(element, ion, 1));
+  const auto add_abs = [](const double sum, const double pop) { return sum + std::fabs(pop); };
+  return std::ranges::fold_left(ion_pops, 0., add_abs) >
+         NLTE_SIGNIFICANT_ION_FRACTION * std::ranges::fold_left(popvec, 0., add_abs);
+}
+
+[[nodiscard]] auto get_inversion_outcome_text(const double inversion_factor, const bool solve_failed)
+    -> std::string_view {
+  if (solve_failed) {
+    return "large pop inversion so matrix solve failed";
+  }
+  if (inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL) {
+    return "large pop inversion in an ion without a significant population so continue with NLTE solution";
+  }
+  return "relatively small pop inversion so continue with NLTE solution";
+}
+
 [[nodiscard]] auto solution_pops_are_valid(const int nonemptymgi, const int element, std::span<double> popvec,
                                            const std::span<const double> superlevel_partfuncs, const int first_ion_used,
                                            const int nions_used) -> bool {
+  int ion_of_last_kept_large_inversion = -1;
   const size_t nlte_dimension = popvec.size();
   for (auto index = 0ZU; index < nlte_dimension; index++) {
     const auto [ion, level] = get_ion_level_of_nlte_vector_index(index, element, first_ion_used, nions_used);
@@ -983,16 +1012,25 @@ void set_element_pops_lte(const int nonemptymgi, const int element) {
           const double inversion_factor = (population / statweight) / (ground_pop / statweight_ground);
 
           if (inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING) {
-            const bool solve_failed = (inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL);
-            printlnlog(
-                "  [warning] cell {} ts {}: pop inversion greater than factor {:g}: (g_pop {:g})/(e_pop {:g}) = {:g} "
-                "is less than (g_sw {:g})/(e_sw {:g}) = {:g} for index {} Z={} ionstage {} level {} (factor {:g} "
-                "inversion) - {}",
-                nltelog.modelgridindex, nltelog.timestep, STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING,
-                ground_pop, population, ground_pop / population, statweight_ground, statweight,
-                statweight_ground / statweight, index, get_atomicnumber(element), ionstage, level, inversion_factor,
-                solve_failed ? "large pop inversion so matrix solve failed"
-                             : "relatively small pop inversion so continue with NLTE solution");
+            const bool solve_failed = (inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL) &&
+                                      ion_pop_is_significant(popvec, element, ion, first_ion_used);
+            // one line for each ion reports the large inversions that the solver keeps
+            const bool large_inversion_kept =
+                !solve_failed && inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL;
+            if (!large_inversion_kept || ion != ion_of_last_kept_large_inversion) {
+              printlnlog(
+                  "  [warning] cell {} ts {}: pop inversion greater than factor {:g}: (g_pop {:g})/(e_pop {:g}) = {:g} "
+                  "is less than (g_sw {:g})/(e_sw {:g}) = {:g} for index {} Z={} ionstage {} level {} (factor {:g} "
+                  "inversion) - {}",
+                  nltelog.modelgridindex, nltelog.timestep,
+                  STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING, ground_pop, population,
+                  ground_pop / population, statweight_ground, statweight, statweight_ground / statweight, index,
+                  get_atomicnumber(element), ionstage, level, inversion_factor,
+                  get_inversion_outcome_text(inversion_factor, solve_failed));
+            }
+            if (large_inversion_kept) {
+              ion_of_last_kept_large_inversion = ion;
+            }
             if (solve_failed) {
               return false;
             }
@@ -1006,16 +1044,25 @@ void set_element_pops_lte(const int nonemptymgi, const int element) {
           const double inversion_factor = (sublevel_pop / statweight) / (ground_pop / statweight_ground);
           if (inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING) {
             assert_testmodeonly(ion_has_superlevel(element, ion));
-            const bool solve_failed = (inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL);
-            printlnlog(
-                "  [warning] cell {} ts {}: superlevel pop inversion greater than factor {:g}: (g_pop "
-                "{:g})/(SL_first_level_pop {:g}) = {:g} is less than (g_sw {:g})/(SL_first_level_sw {:g}) = {:g} for "
-                "index {} Z={} ionstage {} level {} (factor {:g} inversion) - {}",
-                nltelog.modelgridindex, nltelog.timestep, STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING,
-                ground_pop, sublevel_pop, ground_pop / sublevel_pop, statweight_ground, statweight,
-                statweight_ground / statweight, index, get_atomicnumber(element), ionstage, level, inversion_factor,
-                solve_failed ? "large pop inversion so matrix solve failed"
-                             : "relatively small pop inversion so continue with NLTE solution");
+            const bool solve_failed = (inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL) &&
+                                      ion_pop_is_significant(popvec, element, ion, first_ion_used);
+            // one line for each ion reports the large inversions that the solver keeps
+            const bool large_inversion_kept =
+                !solve_failed && inversion_factor > STRICT_POPULATION_CHECKING_INVERSION_FACTOR_SOLVER_FAIL;
+            if (!large_inversion_kept || ion != ion_of_last_kept_large_inversion) {
+              printlnlog(
+                  "  [warning] cell {} ts {}: superlevel pop inversion greater than factor {:g}: (g_pop "
+                  "{:g})/(SL_first_level_pop {:g}) = {:g} is less than (g_sw {:g})/(SL_first_level_sw {:g}) = {:g} for "
+                  "index {} Z={} ionstage {} level {} (factor {:g} inversion) - {}",
+                  nltelog.modelgridindex, nltelog.timestep,
+                  STRICT_POPULATION_CHECKING_INVERSION_FACTOR_PRINTOUT_WARNING, ground_pop, sublevel_pop,
+                  ground_pop / sublevel_pop, statweight_ground, statweight, statweight_ground / statweight, index,
+                  get_atomicnumber(element), ionstage, level, inversion_factor,
+                  get_inversion_outcome_text(inversion_factor, solve_failed));
+            }
+            if (large_inversion_kept) {
+              ion_of_last_kept_large_inversion = ion;
+            }
             if (solve_failed) {
               return false;
             }
@@ -1434,7 +1481,8 @@ auto nltepop_solve_matrix_with_ion_reduction(const int element, const int nonemp
 
       nltepop_matrix_add_boundbound(nonemptymgi, element, ion, t_mid, s_renorm, rate_matrices, first_ion_used);
 
-      if (ion < max_ion_used) {
+      // the Saha balance sets the ion populations, and the rates between the ions do not agree with it
+      if (ion < max_ion_used && !FORCE_SAHA_ION_BALANCE(atomic_number)) {
         nltepop_matrix_add_ionisation(nonemptymgi, element, ion, s_renorm, s_renorm_allions[ion + 1], rate_matrices,
                                       first_ion_used, nions_used);
         nltepop_matrix_add_nt_ionisation(nonemptymgi, element, ion, s_renorm, rate_matrices, first_ion_used,

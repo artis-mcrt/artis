@@ -406,8 +406,8 @@ struct AngularBoundaryCrossing {
 }
 
 // get the maximum position value of a coordinate axis at globals::tmin (xyz or radial coords) of a propagation cell
-// e.g., the maximum x position in xyz coords, or the maximum radius in spherical 1D. An angular axis of a spherical
-// grid gives the upper angle [rad] of the cell.
+// e.g., the maximum x position in xyz coords, or the maximum radius in spherical 1D. In a spherical
+// grid, axis 1 gives cos(theta) and axis 2 gives phi [rad].
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_cellcoordmax(const int cellindex, const int axis) -> double {
   const auto idx = get_cellcoordindex(cellindex, axis);
   const auto idxlast = ncoordgrid[axis] - 1;
@@ -1013,7 +1013,7 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
           (ncoordgrid[0] * (angular_crossing.index_costheta + (ncoordgrid[1] * angular_crossing.index_phi)));
     }
   } else if (prop_gridtype == GridType::CYLINDRICAL2D) {
-    // coordinate 0 is cylindrical radius (distance from z=0 in x-y plane), coord 1 is z
+    // coordinate 0 is cylindrical radius (distance from the z axis), coord 1 is z
 
     const std::array<double, 2> posnoz = {pos[0], pos[1]};
 
@@ -1116,10 +1116,15 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
 
   assert_always((next_cellindex == -99) || ((next_cellindex >= 0) && (next_cellindex < ngrid)));
 
+  // the diagonal of the whole grid, because a grid can have one cell on each axis
+  double grid_diagonal_on_rmax = 2.;
+  if (prop_gridtype == GridType::CARTESIAN3D) {
+    grid_diagonal_on_rmax = 2 * std::numbers::sqrt3;
+  } else if (prop_gridtype == GridType::CYLINDRICAL2D) {
+    grid_diagonal_on_rmax = 2 * std::numbers::sqrt2;
+  }
   const double maxboundarydist =
-      (prop_gridtype == GridType::CARTESIAN3D)
-          ? std::numbers::sqrt3 * globals::rmax * (tstart + (distance / CLIGHT_PROP)) / globals::tmin
-          : 2 * globals::rmax * (tstart + (distance / CLIGHT_PROP)) / globals::tmin;
+      grid_diagonal_on_rmax * globals::rmax * (tstart + (distance / CLIGHT_PROP)) / globals::tmin;
 
   assert_always(distance >= 0.);
   assert_always(distance <= maxboundarydist);
