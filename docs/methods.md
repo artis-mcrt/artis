@@ -235,12 +235,13 @@ $\sum_i n_i = n_\mathrm{element}$ replaces the first equation of the set. The GT
 
 Each ion has a ground level and a number of excited levels in full NLTE. An ion with more levels above them also has one
 {term}`superlevel` for those levels. An autoionising level is not in the superlevel, and it keeps its own row in the
-matrix. The cell repeats the solutions of the populations, of T_e, and of the non-thermal electrons until the changes of
-T_e and of the electron density are at or below a tolerance. With
+matrix. The cell repeats the solutions of the populations, of T_e, and of the non-thermal electrons. It stops when the
+changes of T_e, of the electron density, and of the significant level populations are at or below a tolerance. A
+significant level holds at least 1 % of its element. An estimate of the error that remains must also be at or below the
+tolerance (see [NLTE_TE_NNE_RELTOL](options.md#nlte_te_nne_reltol)). With
 [NLTE_TE_NNE_USE_ANDERSON_ACCEL](options.md#nlte_te_nne_use_anderson_accel) or
 [ENABLE_CHARGE_TRANSFER_REACTIONS](options.md#enable_charge_transfer_reactions), the iteration also tests the change of
-the populations of the significant ions. With the acceleration, it also needs an estimate of the remaining error at or
-below the tolerance.
+the populations of the significant ions.
 
 The usual limit is [NLTE_TE_NNE_MAXITER](options.md#nlte_te_nne_maxiter) + 1 passes. With the Spencer-Fano solver and
 [COLLISIONAL_HEATING_FROM_LEVELPOPS](options.md#collisional_heating_from_levelpops), a new fallback to {term}`LTE`
