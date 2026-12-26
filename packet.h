@@ -200,6 +200,12 @@ struct Packet {
   auto operator<=>(const Packet& rhs) const = default;
 };
 
+DEVICE_FUNC inline void reset_last_thermal_emission(Packet& pkt) {
+  pkt.trueemissiontype = EMTYPE_NOTSET;
+  pkt.trueem_pos = {NAN, NAN, NAN};
+  pkt.trueem_time = -1.;
+}
+
 #ifdef GPU_ON
 constexpr DEVICE_FUNC auto get_rngstate(Packet& packet) -> rngstate_type& { return packet.rngstate; }
 #else

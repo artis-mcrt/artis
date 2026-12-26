@@ -82,7 +82,6 @@ void place_pellet(const double e_cmf_per_packet, const std::span<const double> e
   pkt.pos = grid::get_propcell_random_xyz_position_tmin(cellindex, get_rngstate(pkt));
 
 #ifndef GPU_ON
-  // ensure that the random position was inside the cell we selected
   assert_always(grid::get_cellindex_from_pos(pkt.pos, pkt.prop_time) == cellindex);
 #endif
 
@@ -197,11 +196,8 @@ void packet_init(std::span<Packet> packets) {
   constexpr auto strtimelow{INITIAL_PACKETS_ON ? "tmodel" : "tmin"};
   printlnlog("etot ({} to tmax) {:g} [erg]", strtimelow, etot_simtime);
 
-  // So energy per pellet is:
   const double e_cmf_per_packet = etot_simtime / std::ssize(packets);
   printlnlog("e_cmf per packet ({} to tmax) {:g} [erg]", strtimelow, e_cmf_per_packet);
-
-  // Now place the pellets in the ejecta and decide at what time they will decay.
 
   printlnlog("Placing pellets...");
   const auto allpktindices = std::ranges::iota_view{0, static_cast<int>(std::ssize(packets))};
@@ -224,7 +220,6 @@ void packet_init(std::span<Packet> packets) {
   printlnlog("total energy of the pellets at their decay times: {:g} [erg]", etot_simtime);
 }
 
-// read packets*.out text format file
 auto read_text_packets(const std::string& filename) -> std::vector<Packet> {
   printlnlog("Reading {}", filename);
   auto packets_file = istream_required(filename);

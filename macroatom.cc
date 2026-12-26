@@ -208,8 +208,6 @@ DEVICE_FUNC void calculate_macroatom_transitionrates(std::span<double> levelrate
 void do_macroatom_raddeexcitation(Packet& pkt, const int ionuniquelevelindexstart, const int uniquelevelindex,
                                   const int activatingline, const double epsilon_current, const double totalrate,
                                   const int nonemptymgi) {
-  // randomly select which line transitions occurs
-
   const double targetval = rng_uniform(get_rngstate(pkt)) * totalrate;
   const auto sum_epstrans_rad_deexc_exceptlast = get_sum_epstrans_rad_deexc_exceptlast(
       std::span{get_cellcache(nonemptymgi).allmacroatomictransitions}, uniquelevelindex);
@@ -246,10 +244,9 @@ void do_macroatom_raddeexcitation(Packet& pkt, const int ionuniquelevelindexstar
   pkt.nscatterings = 0;
 }
 
-// get the level index of the lower ionisation stage after a randomly selected radiative recombination and update
-// counters
-[[nodiscard]] auto do_macroatom_radrecomb(Packet& pkt, const int nonemptymgi, const int element, const int upperion,
-                                          const int upperionlevel, const double rad_recomb) -> int {
+// A radiative recombination deactivates the macro atom and emits a continuum r-packet.
+void do_macroatom_radrecomb(Packet& pkt, const int nonemptymgi, const int element, const int upperion,
+                            const int upperionlevel, const double rad_recomb) {
   const auto T_e = grid::Te_allcells[nonemptymgi];
   const auto clumpednne = grid::get_clumpfactor(nonemptymgi) * grid::get_nne(nonemptymgi);
   const double epsilon_current = epsilon(element, upperion, upperionlevel);
@@ -280,7 +277,6 @@ void do_macroatom_raddeexcitation(Packet& pkt, const int ionuniquelevelindexstar
   }
   assert_always(lowerionlevel >= 0);
 
-  // set the new state
   const int lowerion = upperion - 1;
 
   pkt.nu_cmf = select_continuum_nu(element, lowerion, lowerionlevel, selected_phixstargetindex, T_e, get_rngstate(pkt));
@@ -292,7 +288,6 @@ void do_macroatom_raddeexcitation(Packet& pkt, const int ionuniquelevelindexstar
 
   pkt.next_trans = -1;  // continuum transition, no restrictions for further line interactions
   pkt.nscatterings = 0;
-  return lowerionlevel;
 }
 
 // get the level index of the upper ionisation stage after randomly-selected photoionisation or thermal collisional
@@ -303,7 +298,6 @@ void do_macroatom_raddeexcitation(Packet& pkt, const int ionuniquelevelindexstar
   const auto T_e = grid::Te_allcells[nonemptymgi];
   const auto clumpednne = grid::get_clumpfactor(nonemptymgi) * grid::get_nne(nonemptymgi);
 
-  // Randomly select the occurring transition
   const double targetrate = rng_uniform(rngstate) * internal_up_higher;
   double rate = 0.;
   const auto uniquelevelindex = get_uniquelevelindex(element, ion, level);
@@ -314,7 +308,6 @@ void do_macroatom_raddeexcitation(Packet& pkt, const int ionuniquelevelindexstar
     const double C = col_ionisation_ratecoeff(T_e, clumpednne, element, ion, level, phixstargetindex, epsilon_trans);
     rate += (R + C) * epsilon_current;
     if (rate > targetrate) {
-      // set the macroatom's new state
       return get_phixsupperlevel(uniquelevelindex, phixstargetindex);
     }
   }
@@ -418,7 +411,6 @@ DEVICE_FUNC void do_macroatom(Packet& pkt, const MacroAtomState& pktmastate) {
       }
     }
 
-    // select transition according to probabilities
     std::array<double, MA_ACTION_COUNT> cumulative_transitions{};
     std::partial_sum(levelrates.begin(), levelrates.end(), cumulative_transitions.begin());
 
@@ -453,9 +445,11 @@ DEVICE_FUNC void do_macroatom(Packet& pkt, const MacroAtomState& pktmastate) {
         break;
       }
 
-      case MA_ACTION_COLDEEXC: {
-        // collisional deexcitation of macro atom => convert the packet into a k-packet
-        stats::increment(stats::Counter::MA_STAT_DEACTIVATION_COLLDEEXC);
+      case MA_ACTION_COLDEEXC:
+      case MA_ACTION_COLRECOMB: {
+        // Both collisional processes transfer the energy of the macro atom to the thermal pool.
+        stats::increment(selected_action == MA_ACTION_COLDEEXC ? stats::Counter::MA_STAT_DEACTIVATION_COLLDEEXC
+                                                               : stats::Counter::MA_STAT_DEACTIVATION_COLLRECOMB);
         pkt.type = TYPE_KPKT;
         end_packet = true;
         if constexpr (!COLLISIONAL_HEATING_FROM_LEVELPOPS) {
@@ -465,7 +459,6 @@ DEVICE_FUNC void do_macroatom(Packet& pkt, const MacroAtomState& pktmastate) {
       }
 
       case MA_ACTION_INTERNALDOWNSAME: {
-        // Randomly select the occurring transition
         const double targetval = rng_uniform(get_rngstate(pkt)) * levelrates[MA_ACTION_INTERNALDOWNSAME];
 
         // first sum_internal_down_same[i] such that sum_internal_down_same[i] > targetval
@@ -479,29 +472,14 @@ DEVICE_FUNC void do_macroatom(Packet& pkt, const MacroAtomState& pktmastate) {
       }
 
       case MA_ACTION_RADRECOMB: {
-        // Radiative recombination of MA: emitt a continuum-rpkt
-
-        level = do_macroatom_radrecomb(pkt, nonemptymgi, element, ion, level, levelrates[MA_ACTION_RADRECOMB]);
-        ion -= 1;
+        do_macroatom_radrecomb(pkt, nonemptymgi, element, ion, level, levelrates[MA_ACTION_RADRECOMB]);
         end_packet = true;
-        break;
-      }
-
-      case MA_ACTION_COLRECOMB: {
-        // collisional recombination of macro atom => convert the packet into a k-packet
-        stats::increment(stats::Counter::MA_STAT_DEACTIVATION_COLLRECOMB);
-        pkt.type = TYPE_KPKT;
-        end_packet = true;
-        if constexpr (!COLLISIONAL_HEATING_FROM_LEVELPOPS) {
-          atomicadd(globals::colheatingestimator[nonemptymgi], pkt.e_cmf);
-        }
         break;
       }
 
       case MA_ACTION_INTERNALDOWNLOWER: {
         stats::increment(stats::Counter::MA_STAT_INTERNALDOWNLOWER);
 
-        // Randomly select the occurring transition
         const double targetrate = rng_uniform(get_rngstate(pkt)) * levelrates[MA_ACTION_INTERNALDOWNLOWER];
         double rate = 0.;
 
@@ -533,7 +511,6 @@ DEVICE_FUNC void do_macroatom(Packet& pkt, const MacroAtomState& pktmastate) {
       }
 
       case MA_ACTION_INTERNALUPSAME: {
-        // randomly select the occurring transition
         const auto sum_internal_up_same_exceptlast = get_sum_internal_up_same_exceptlast(
             std::span{get_cellcache(nonemptymgi).allmacroatomictransitions}, uniquelevelindex);
 
@@ -591,9 +568,7 @@ DEVICE_FUNC void do_macroatom(Packet& pkt, const MacroAtomState& pktmastate) {
   } else {
     // collisional deactivation to a k-packet: no photon was emitted, so there is no thermal emission
     // to record. The k-packet's eventual radiative emission will set the true emission fields.
-    pkt.trueemissiontype = EMTYPE_NOTSET;
-    pkt.trueem_pos = {NAN, NAN, NAN};
-    pkt.trueem_time = -1.;
+    reset_last_thermal_emission(pkt);
   }
 }
 
