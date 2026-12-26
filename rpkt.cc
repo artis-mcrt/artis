@@ -583,12 +583,15 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
   }
   assert_always(edist >= 0);
 
+  const double distance = std::min(abort_dist, edist);
+  move_pkt_withtime(pkt, distance / 2.);
+  if (nonemptymgi >= 0) {
+    update_estimators(pkt, distance, nonemptymgi, chi_rpkt_cont, thickcell);
+  }
+  move_pkt_withtime(pkt, distance / 2.);
+
   if ((edist < boundarydist) && (edist <= tdist)) [[likely]] {
     // bound-bound or continuum event occurs before cell crossing or end of timestep
-    move_pkt_withtime(pkt, edist / 2.);
-    update_estimators(pkt, edist, nonemptymgi, chi_rpkt_cont, thickcell);
-    move_pkt_withtime(pkt, edist / 2.);
-
     stats::increment(stats::Counter::INTERACTIONS);
     if (thickcell) {
       pkt.nscatterings++;
@@ -642,12 +645,6 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
 
     return (pkt.type == TYPE_RPKT);
   }
-
-  move_pkt_withtime(pkt, abort_dist / 2.);
-  if (nonemptymgi >= 0) {
-    update_estimators(pkt, abort_dist, nonemptymgi, chi_rpkt_cont, thickcell);
-  }
-  move_pkt_withtime(pkt, abort_dist / 2.);
 
   if ((boundarydist <= tdist) && (boundarydist <= edist)) {
     if (next_cellindex != pkt.cellindex) {
