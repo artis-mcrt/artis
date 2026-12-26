@@ -219,6 +219,8 @@ auto get_poscoordpointnum(const double pos, const double time, const int axis) -
 
 // The caller checks that the packet moves towards the boundary relative to the flow.
 // If roundoff puts the packet just past the boundary, the caller uses a distance of zero.
+// Without this check, the packet keeps its cell, and its position error increases until the outside-boundary check
+// fails.
 template <BoundaryType boundarytype>
 [[nodiscard]] DEVICE_FUNC constexpr auto is_boundary_overshoot_within_tolerance(const double pktposgridcoord,
                                                                                 const double boundarypos_tmin,

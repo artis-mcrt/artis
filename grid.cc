@@ -154,8 +154,6 @@ void allocate_nonemptycells_composition_cooling() {
 // build the mapping between model cells and propagation cells, then allocate the per-cell
 // shared-memory arrays (populations, estimators, temperatures) for the nonempty model cells only
 void allocate_nonemptymodelcells() {
-  MPI_Barrier_node();
-
   // Record the grid-mapped volume that the spherical escape surface blanks per model cell. This
   // function must record the per-nuclide blanked mass itself. The loop below zeroes the density and
   // the mass fractions of a fully blanked model cell. Only the model-to-grid mapping case needs the
