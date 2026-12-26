@@ -1609,40 +1609,6 @@ auto nltepop_solve_matrix_with_ion_reduction(const int element, const int nonemp
   return {matrix_solve_success, first_ion_used, nions_used};
 }
 
-// Return the largest fractional change between the populations that the cell holds and the new solution. A level counts
-// if it holds at least NLTE_SIGNIFICANT_LEVEL_FRACTION of the element population before or after the change.
-[[nodiscard]] auto get_max_levelpop_fracdiff(const int element, const int nonemptymgi, const double nnelement,
-                                             const std::span<const double> superlevel_partfuncs,
-                                             const std::span<const double> popvec, const int first_ion_used,
-                                             const int nions_used) -> double {
-  if (!elem_has_nlte_solution(nonemptymgi, element)) {
-    return 1.;
-  }
-  const double rho = grid::get_rho(nonemptymgi);
-  double max_fracdiff = 0.;
-  for (int ion = 0; ion < get_nions(element); ion++) {
-    const bool ion_is_solved = (ion >= first_ion_used && ion < first_ion_used + nions_used);
-    const int nlevels_excited_nlte = get_nlevels_excited_nlte(element, ion);
-    const int last_nlte_level = nlevels_excited_nlte + (ion_has_superlevel(element, ion) ? 1 : 0);
-    for (int level = 0; level <= last_nlte_level; level++) {
-      double pop_before = 0.;
-      if (level == 0) {
-        pop_before = get_groundlevelpop(nonemptymgi, element, ion);
-      } else if (level <= nlevels_excited_nlte) {
-        pop_before = get_nlte_levelpop_over_rho(nonemptymgi, element, ion, level) * rho;
-      } else {
-        pop_before = get_nlte_superlevelpop_over_rho_over_slpartfunc(nonemptymgi, element, ion) * rho *
-                     superlevel_partfuncs[ion];
-      }
-      const double pop_after = ion_is_solved ? popvec[get_nlte_vector_index(element, ion, level, first_ion_used)] : 0.;
-      if (std::max(pop_before, pop_after) >= NLTE_SIGNIFICANT_LEVEL_FRACTION * nnelement) {
-        max_fracdiff = std::max(max_fracdiff, (pop_before > 0.) ? std::fabs((pop_after / pop_before) - 1.) : 1.);
-      }
-    }
-  }
-  return max_fracdiff;
-}
-
 // Store the solved populations (ground level, NLTE excited levels, and superlevel) for every
 // ion of the element, then check that the total element population matches the element
 // abundance and print the periodic rates summaries.
@@ -1878,8 +1844,7 @@ auto gth_stationary_distribution(std::span<double> rate_matrix, std::span<double
 // Solve the statistical balance equations to find NLTE level populations for all ions of an element
 // (ionisation balance follows from this too). Failure modes can lead to quasi-LTE populations being set
 // instead.
-auto solve_nlte_pops_element(const int element, const int nonemptymgi, const int timestep, const int nlte_iter)
-    -> double {
+void solve_nlte_pops_element(const int element, const int nonemptymgi, const int timestep, const int nlte_iter) {
   const int atomic_number = get_atomicnumber(element);
   const auto modelgridindex = grid::get_mgi_of_nonemptymgi(nonemptymgi);
   nltelog = {.modelgridindex = modelgridindex, .timestep = timestep, .nlte_iter = nlte_iter};
@@ -1887,7 +1852,7 @@ auto solve_nlte_pops_element(const int element, const int nonemptymgi, const int
   if (grid::get_elem_massfrac(nonemptymgi, element) <= 0.) {
     // abundance of this element is zero, so do not store any NLTE populations
     nltepop_reset_element(nonemptymgi, element);
-    return 0.;
+    return;
   }
 
   const double cell_Te = grid::Te_allcells[nonemptymgi];
@@ -1897,9 +1862,8 @@ auto solve_nlte_pops_element(const int element, const int nonemptymgi, const int
         "Not solving for NLTE populations in cell {} at timestep {} NLTE iteration {} for element Z={} due to low "
         "temperature Te=MINTEMP={:g} [K]",
         modelgridindex, timestep, nlte_iter, atomic_number, cell_Te);
-    const bool element_had_nlte_solution = elem_has_nlte_solution(nonemptymgi, element);
     set_element_pops_lte(nonemptymgi, element);
-    return element_had_nlte_solution ? 1. : 0.;
+    return;
   }
 
   const auto sys_time_start_nltesolver = std::chrono::steady_clock::now();
@@ -1963,8 +1927,6 @@ auto solve_nlte_pops_element(const int element, const int nonemptymgi, const int
       nltepop_solve_matrix_with_ion_reduction(element, nonemptymgi, t_mid, nnelement, s_renorm_allions,
                                               superlevel_partfuncs, rate_matrices, popvec, dt_time_dependent);
 
-  const bool element_had_nlte_solution = elem_has_nlte_solution(nonemptymgi, element);
-  double levelpop_fracdiff = 0.;
   if (!matrix_solve_success) {
     printlnlog(
         "[warning] Can't solve for NLTE populations in cell {} at timestep {} for element Z={} due to singular matrix, "
@@ -1973,14 +1935,8 @@ auto solve_nlte_pops_element(const int element, const int nonemptymgi, const int
         modelgridindex, timestep, atomic_number);
     set_element_pops_lte(nonemptymgi, element);
   } else {
-    levelpop_fracdiff = get_max_levelpop_fracdiff(element, nonemptymgi, nnelement, superlevel_partfuncs, popvec,
-                                                  first_ion_used, nions_used);
     nltepop_apply_solution(element, nonemptymgi, timestep, nlte_iter, nnelement, superlevel_partfuncs, popvec,
                            rate_matrices, first_ion_used, nions_used);
-  }
-  // a change between the NLTE solution and the LTE fallback replaces every level population of the element
-  if (!elem_has_nlte_solution(nonemptymgi, element)) {
-    levelpop_fracdiff = element_had_nlte_solution ? 1. : 0.;
   }
 
   if (const auto duration_nltesolver =
@@ -1989,7 +1945,6 @@ auto solve_nlte_pops_element(const int element, const int nonemptymgi, const int
     printlnlog("NLTE population solver call for Z={} took {:.1f} seconds", get_atomicnumber(element),
                duration_nltesolver);
   }
-  return levelpop_fracdiff;
 }
 
 // Get a Boltzman factor for a level within the super level (combined Non-LTE level)

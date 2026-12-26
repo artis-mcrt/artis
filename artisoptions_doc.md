@@ -198,20 +198,16 @@ constexpr int NLTE_TE_NNE_MAXITER;
 // test before them passed, the loop tests the convergence again after them, as it does without the acceleration.
 constexpr bool NLTE_TE_NNE_USE_ANDERSON_ACCEL;
 
-// The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e, nne, and the level populations that hold at
-// least 1 % of their element. The loop stops when the change of each value between two passes and an estimate of the
-// remaining error are at or below the tolerance.
+// The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. Without the acceleration, the
+// loop stops when the change of each value between two passes is at or below the tolerance. With the
+// acceleration, the loop also needs an estimate of the remaining error at or below the tolerance.
 //
 // The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value,
-// limited to [0.5, 0.99]. A value without two samples uses rho = 0.99. The first pass of a timestep gives no sample
-// for nne and for the level populations. A pass with a new non-thermal solution gives no sample, unless the previous
-// pass also had a new one. The largest estimate of the three values counts.
-//
-// With the acceleration, the T_e value of the estimate is the change of the T_e that the T_e solver finds between two
-// passes. With the charge transfer reactions or the acceleration, the same tolerance is the tolerance of the ion
-// population test. The loop then also skips the estimate if the solved ion range of a significant ion changes in two
-// consecutive passes. With the acceleration, this value is also the limit for the difference of nne per ion between two
-// non-thermal solutions (see NLTE_TE_NNE_USE_ANDERSON_ACCEL).
+// limited to [0.5, 0.95]. The first sample after a reset uses rho = 0.5. T_e and nne each get an estimate, and
+// the larger one counts. A pass with a changed map skips the estimate. With the charge transfer reactions or
+// the acceleration, the same value is the tolerance of the ion population test. With the acceleration, it is also
+// the limit for the difference of nne per ion between two non-thermal solutions (see
+// NLTE_TE_NNE_USE_ANDERSON_ACCEL).
 constexpr double NLTE_TE_NNE_RELTOL;
 
 // Solve the NLTE rate matrix with the Grassmann-Taksar-Heyman (GTH) state elimination (Grassmann, Taksar & Heyman 1985,
