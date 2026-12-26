@@ -128,6 +128,11 @@ auto get_datafolder_filenames() -> std::array<std::unordered_set<std::string>, d
     std::error_code direrror;
     const auto folderpath = std::format("{}{}", globals::path_to_modelfolder, datafolders[folderindex]);
     for (const auto& entry : std::filesystem::directory_iterator(folderpath, direrror)) {
+      // istream_required() cannot open a symlink with a missing target, so the search must go to the next name
+      std::error_code entry_status_error;
+      if (!entry.exists(entry_status_error)) {
+        continue;
+      }
       auto filename = entry.path().filename().string();
       // istream_required() opens the compressed file under the plain name
       if (filename.ends_with(".zst")) {
@@ -153,8 +158,7 @@ void read_gamma_tables() {
 
     const auto striso = std::format("{}{}", strelname, a);
 
-    // search the folders of datafolders in order. The third name is the old name of the Ni56 and Co56 tables, which
-    // the input check cannot rename.
+    // search the folders of datafolders in order. The third name is the old name of the Ni56 and Co56 tables.
     const std::array filenames = {
         std::format("gamma_{}.txt", striso),
         std::format("{}_lines.txt", striso),
@@ -244,24 +248,6 @@ void broadcast_gamma_tables() {
 
 void read_decaydata() {
   gamma_spectra.resize(decay::get_num_nuclides(), {});
-
-  if (globals::my_rank == 0) {
-    // rename the files of the old naming scheme, which had no mass number
-    for (const auto& [oldname, newname] :
-         std::array{std::pair{"ni_lines.txt", "gamma_ni56.txt"}, std::pair{"co_lines.txt", "gamma_co56.txt"}}) {
-      if (!std::filesystem::exists(newname) && std::filesystem::exists(oldname)) {
-        std::error_code rename_error;
-        std::filesystem::rename(oldname, newname, rename_error);
-        if (rename_error) {
-          printlnlog("[error] failed to move {} to {}: {}", oldname, newname, rename_error.message());
-        } else {
-          printlnlog("Moved {} to {}", oldname, newname);
-        }
-      }
-    }
-  }
-  // the node leaders scan the folder only after the rename
-  MPI_Barrier_allranks();
 
   if (globals::rank_in_node == 0) {
     read_gamma_tables();
