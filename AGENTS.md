@@ -589,7 +589,7 @@ Do the text edits first. They can make a finished compile out of date.
    stops when a preset declares an option that `artisoptions_doc.md` does not
    describe. It also stops when the type or the parameter list of an option
    differs between a preset and `artisoptions_doc.md`.
-2. Search `tests/setup_*.sh`, `.github/workflows/ci.yml`, and `docs/` for the
+2. Search `tests/setup*.sh`, `.github/workflows/ci.yml`, and `docs/` for the
    name of an option that you renamed or removed, or whose type or form you
    changed. The test files change options with `setoption` from
    `tests/setupfuncs.sh`, and the comment of `setoption` says when it stops the

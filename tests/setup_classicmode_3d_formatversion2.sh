@@ -6,21 +6,7 @@ source ./setupfuncs.sh
 
 modelpath=classicmode_3d_formatversion2_testrun
 
-getatomicdata atomicdata_classic.tar.xz
-
-mkdir -p $modelpath
-
-cd $modelpath
-
-tar -xf ../atomicdata_classic.tar.xz --directory ./
-
-rsync -av ../classicmode_3d_formatversion2_inputfiles/ ./
-
-ln -s ../../ artis
-
-copypreset artisoptions_classic.h
-
-setoption NUM_PACKETS '6e4'
+setup_classic_model "$modelpath" classicmode_3d_formatversion2_inputfiles
 
 setoption VPKT_ON 'true'
 setoption VPKT_WRITE_CONTRIBS 'true'

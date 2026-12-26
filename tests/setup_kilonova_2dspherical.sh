@@ -6,15 +6,7 @@ source ./setupfuncs.sh
 
 modelpath=kilonova_2dspherical_testrun
 
-getatomicdata atomicdata_feconi.tar.xz
-
-mkdir -p $modelpath
-
-cd $modelpath
-
-tar -xf ../atomicdata_feconi.tar.xz --directory ./
-
-rsync -av ../kilonova_2dspherical_inputfiles/ ./
+prepare_model_folder atomicdata_feconi.tar.xz "$modelpath" kilonova_2dspherical_inputfiles
 
 ln -s ../../ artis
 
@@ -22,9 +14,7 @@ copypreset artisoptions_kilonova_lte.h
 
 setoption NUM_PACKETS '3.2e5'
 
-setoption RATECOEFF_TABLESIZE '20'
-setoption MINTEMP '1000.'
-setoption MAXTEMP '20000.'
+set_kilonova_rate_table
 
 setoption KEEP_ESCAPED_GAMMAS 'true'
 

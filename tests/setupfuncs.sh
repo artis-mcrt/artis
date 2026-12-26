@@ -65,3 +65,35 @@ setnlevelsmax() {
     fi
     mv compositiondata.txt.new compositiondata.txt
 }
+
+# Extract the archive $1 in the model folder $2. Copy the inputs from $3 last.
+# The script continues in the model folder so that a variant can replace some inputs.
+prepare_model_folder() {
+    getatomicdata "$1"
+    mkdir -p "$2"
+    cd "$2"
+    tar -xf "../$1" --directory ./
+    rsync -av "../$3/" ./
+}
+
+setup_classic_model() {
+    prepare_model_folder atomicdata_classic.tar.xz "$1" "$2"
+    ln -s ../../ artis
+    copypreset artisoptions_classic.h
+    setoption NUM_PACKETS '6e4'
+}
+
+set_kilonova_rate_table() {
+    setoption RATECOEFF_TABLESIZE '20'
+    setoption MINTEMP '1000.'
+    setoption MAXTEMP '20000.'
+}
+
+setup_nebular_options() {
+    ln -s ../../ artis
+    copypreset artisoptions_nltenebular.h
+    setoption NUM_PACKETS '4e6'
+    setoption RATECOEFF_TABLESIZE '20'
+    setoption MINTEMP '2000.'
+    setoption MAXTEMP '10000.'
+}

@@ -6,21 +6,7 @@ source ./setupfuncs.sh
 
 modelpath=classicmode_1d_3dgrid_testrun
 
-getatomicdata atomicdata_classic.tar.xz
-
-mkdir -p $modelpath
-
-cd $modelpath
-
-tar -xf ../atomicdata_classic.tar.xz --directory ./
-
-rsync -av ../classicmode_1d_3dgrid_inputfiles/ ./
-
-ln -s ../../ artis
-
-copypreset artisoptions_classic.h
-
-setoption NUM_PACKETS '6e4'
+setup_classic_model "$modelpath" classicmode_1d_3dgrid_inputfiles
 
 setoption GRID_TYPE_OVERRIDE 'GridType::CARTESIAN3D'
 

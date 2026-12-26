@@ -435,13 +435,7 @@ case $step in
             jobfolder=$(ls -d job_from_ts* | grep -v ts0000 | tail -n 1)
         fi
         reffile="$testsdir/${testname}_inputfiles/$checksumfile"
-        # The checksums are of the decompressed content under the plain name, in the output format of md5sum.
-        shopt -s nullglob
-        for zstfile in *.out.zst "$jobfolder"/*.out.zst packets/*.out.zst vpackets/*.out.zst vspecpol/*.out.zst \
-            vpkt_grid/*.out.zst speclc_angle_res/*.zst; do
-            zstdcat "$zstfile" | md5sum | sed "s|  -$|  ${zstfile%.zst}|"
-        done | tee "$checksumfile.part"
-        shopt -u nullglob
+        "$testsdir/outputchecksums.sh" "$jobfolder" | tee "$checksumfile.part"
         mv "$checksumfile.part" "$checksumfile"
         if [ ! -s "$reffile" ]; then
             echo "${GITHUB_ACTIONS:+::warning::}The repository has no $checksumfile for $testname. The step compares nothing."
