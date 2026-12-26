@@ -1055,7 +1055,6 @@ void print_options_help(std::FILE* stream, const char* progname) {
   std::println(stream, "  -t SPECTRUMTIMEDAYS    with -c, report if the spectrum at this time [days] has the light of");
   std::println(stream, "                         all the ejecta");
   std::println(stream, "  -w WALLTIMELIMITHOURS  finish cleanly (writing restart files) before this much wall time");
-  std::println(stream, "                          The program rounds the limit to the nearest second.");
   std::println(stream, "  -h, --help             print this help and exit");
   std::println(stream, "  --version              print the git version, the preset, and the compiler, and exit");
 }

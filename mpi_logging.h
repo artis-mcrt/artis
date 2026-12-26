@@ -302,9 +302,6 @@ template <typename T>
   // Every rank then applies that one offset.
   // Each process maps the segment at its own virtual address, so the offset must come from a single rank, or the
   // spans of the ranks would refer to different parts of the segment.
-  constexpr auto max_bytes =
-      std::min<std::uintmax_t>(std::numeric_limits<MPI_Aint>::max(), std::numeric_limits<std::size_t>::max());
-  assert_always(static_cast<std::uintmax_t>(num_allranks) <= (max_bytes - shared_array_alignment_bytes) / sizeof(T));
   auto size = static_cast<MPI_Aint>((num_thisnoderank * sizeof(T)) +
                                     ((num_thisnoderank > 0) ? shared_array_alignment_bytes : 0));
   int disp_unit = sizeof(T);
