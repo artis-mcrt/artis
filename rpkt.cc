@@ -200,14 +200,21 @@ constexpr auto first_line_in_bin(const std::span<const double> linelistnu, const
 }
 
 static_assert([] {
-  constexpr auto nu = [](const double wavelength) { return 1e8 * CLIGHT / wavelength; };
-  constexpr std::array lines{nu(39980.), nu(39985.), nu(40005.)};
   constexpr auto last_bin = expopac_nbins - 1;
-  return first_line_in_bin(lines, last_bin, nu(39990.), -1, nu(40100.)) == 3 &&
-         first_line_in_bin(lines, last_bin, nu(39980.), -1, nu(40100.)) == 1 &&
-         first_line_in_bin(lines, last_bin, nu(39980.), -1, nu(39983.)) == 3 &&
-         first_line_in_bin(lines, last_bin, nu(39985.), 2, nu(40100.)) == 3;
+  // the frequency at a distance in bin widths from the lower wavelength edge of the last bin
+  constexpr auto nu = [](const double binwidths_from_edge) {
+    return 1e8 * CLIGHT /
+           (expopac_lambdamin + ((static_cast<double>(last_bin) + binwidths_from_edge) * expopac_deltalambda));
+  };
+  // a line on the edge, a line in the last bin, and a line beyond the last bin
+  constexpr std::array lines{nu(0.), nu(0.25), nu(1.25)};
+  return first_line_in_bin(lines, last_bin, nu(0.5), -1, nu(6.)) == 3 &&
+         first_line_in_bin(lines, last_bin, nu(0.), -1, nu(6.)) == 1 &&
+         first_line_in_bin(lines, last_bin, nu(0.), -1, nu(0.125)) == 3 &&
+         first_line_in_bin(lines, last_bin, nu(0.25), 2, nu(6.)) == 3;
 }());
+
+}  // anonymous namespace
 
 // NOLINTNEXTLINE(misc-const-correctness): get_rngstate() needs a Packet that is not const on the GPU
 auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, const ContinuumOpacity& chi_rpkt_cont,
@@ -317,6 +324,8 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
   }
   return {std::numeric_limits<double>::max(), false};
 }
+
+namespace {
 
 // Give an r-packet a new direction that is isotropic in the comoving frame, and set its rest-frame frequency and
 // energy. The packet is then unpolarised.

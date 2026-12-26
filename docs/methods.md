@@ -733,6 +733,13 @@ The trace stops at the bin edge, the cell boundary or the end of the timestep, w
 If the packet crosses the bin edge without an event, the search continues with the same optical depth target.
 Only the continuum and the lines that the packet passed contribute to the optical depth of this trace.
 
+The two searches give different probabilities for the same line. In a bin that the packet crosses in part, a line with
+the Sobolev optical depth `tau` gives an event with the probability `1 - exp(-tau)`. In a complete bin, the line adds
+its weight `w` to the optical depth of the bin, so a single line gives an event with the probability `1 - exp(-w)`.
+With the `EXPANSION` weight and `tau = 10`, the probability is almost 1 in a partial bin and 0.63 in a complete bin.
+The results of this mode therefore depend on the ratio of the path length in a cell to the width of a bin. If each
+path in a cell is shorter than one bin, the code traces all lines. The binned opacities then save no time.
+
 - Options:
     - [RPKT_USE_BINNED_OPACITIES](options.md#rpkt_use_binned_opacities) and
       [VPKT_USE_BINNED_OPACITIES](options.md#vpkt_use_binned_opacities) select the binned opacities for the real and
