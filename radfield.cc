@@ -98,7 +98,7 @@ std::vector<std::vector<Jb_lu_estimator>> Jb_lu_raw{};  // unnormalised estimato
 MPI_shared_array<float> prev_bfrate_normed{};  // values from the previous timestep
 std::vector<double> bfrate_raw;  // unnormalised estimators for the current timestep
 
-// Each photoionisation target has an estimator index or -1 if it has no detailed estimator.
+// the bfestimindex of each photoionisation target, or -1 for a target without a detailed bf estimator
 MPI_shared_array<const int> bfestimindex_of_allphixstargetindex{};
 
 // J and nuJ are accumulated and then normalised in-place
@@ -238,8 +238,8 @@ void update_bfestimators(const ptrdiff_t nonemptymgi, const double distance_e_cm
   }
 }
 
-// Integrate the Planck function from x = H * nu / (KB * T_R) to infinity.
-// With times_nu, the integrand has an extra factor of nu. The sum stops at the relative tolerance epsrel.
+// The integral from x to infinity of t^3 / expm1(t), or of t^4 / expm1(t) with times_nu, from the series expansion in
+// exp(-t). The sum stops when a term is less than epsrel times the sum.
 template <bool times_nu>
 auto partial_planck_integral_x_to_inf(const double x, const double epsrel) -> double {
   assert_testmodeonly(x >= 0);
