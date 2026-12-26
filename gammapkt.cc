@@ -128,6 +128,11 @@ auto get_datafolder_filenames() -> std::array<std::unordered_set<std::string>, d
     std::error_code direrror;
     const auto folderpath = std::format("{}{}", globals::path_to_modelfolder, datafolders[folderindex]);
     for (const auto& entry : std::filesystem::directory_iterator(folderpath, direrror)) {
+      // istream_required() cannot open a symlink with a missing target, so the search must go to the next name
+      std::error_code entry_status_error;
+      if (!entry.exists(entry_status_error)) {
+        continue;
+      }
       auto filename = entry.path().filename().string();
       // istream_required() opens the compressed file under the plain name
       if (filename.ends_with(".zst")) {

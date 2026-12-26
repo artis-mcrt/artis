@@ -55,11 +55,16 @@ if [ -z "$input_file" ]; then
     cp "$model_folder/artis/scripts/input-template.txt" "$model_folder/$input_file"
 fi
 
-decompress_step=""
-if [ "${input_file%.zst}" != "$input_file" ]; then
-    decompress_step="Decompress '$model_folder/$input_file' with zstd -d --rm.
+# sn3d reads a plain input.txt before each other name, and it writes this file at the start of a simulation
+make_plain_input_step=""
+if [ "$input_file" != input.txt ]; then
+    read_command=cat
+    if [ "${input_file%.zst}" != "$input_file" ]; then
+        read_command="zstd -dc"
+    fi
+    make_plain_input_step="Make a plain input.txt from $input_file:
+       $read_command < '$model_folder/$input_file' > '$model_folder/input.txt'
      "
-    input_file=${input_file%.zst}
 fi
 
 if [ -e "$model_folder/artis/artisoptions.h" ] || [ -L "$model_folder/artis/artisoptions.h" ]; then
@@ -76,6 +81,6 @@ The model folder '$model_folder' is ready. The next steps:
 $build_step
   2. Put model.txt, abundances.txt (only for a model.txt of format version 1), and an atomic database into
      '$model_folder'.
-  3. ${decompress_step}In '$model_folder/$input_file', set the lines with the labels 1 to 3, 18, and 19 for your model.
+  3. ${make_plain_input_step}In '$model_folder/input.txt', set the lines with the labels 1 to 3, 18, and 19 for your model.
      They hold the timesteps, the times, and the LTE and grey timesteps.
 EOF
