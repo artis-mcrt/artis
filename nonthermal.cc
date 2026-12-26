@@ -2181,8 +2181,9 @@ auto sfmatrix_solve(const std::span<const double> sfmatrixuppertri) -> std::arra
 }  // anonymous namespace
 
 // Set the cell to the Axelrod fractions and to no effective ion potentials. These values apply until the
-// next Spencer-Fano solution of the cell.
-void set_axelrod_solution(const ptrdiff_t nonemptymgi) {
+// next Spencer-Fano solution of the cell. Return true if the cell had a Spencer-Fano solution.
+auto set_axelrod_solution(const ptrdiff_t nonemptymgi) -> bool {
+  const bool had_spencerfano_solution = nt_solution[nonemptymgi].timestep_last_solved >= 0;
   nt_solution[nonemptymgi].frac_heating = 0.97;
   nt_solution[nonemptymgi].frac_ionisation = 0.03;
 
@@ -2204,6 +2205,7 @@ void set_axelrod_solution(const ptrdiff_t nonemptymgi) {
     assert_always(fabs(get_auger_probability(nonemptymgi, element, ion, 0) - 1.0) < 1e-3);
   }
   check_auger_probabilities(nonemptymgi);
+  return had_spencerfano_solution;
 }
 
 // Solve U * x = b for x, where U is the compacted upper triangular matrix (indexed via uppertriangular()).
