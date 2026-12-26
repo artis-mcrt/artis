@@ -85,7 +85,6 @@ constexpr auto calculate_decaychain(const double firstinitabund, const std::span
     assert_always(std::abs(denominator) > 0.);
     double sumterm = 0.;
     if (!useexpansionfactor) {
-      // get abundance output
       sumterm = exp(-lambda_j * timediff) / denominator;
     } else {
       // (1 + 1/x) * exp(-x) - 1/x, rearranged as exp(-x) + expm1(-x)/x. Written the first way it

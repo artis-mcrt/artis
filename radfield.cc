@@ -98,10 +98,8 @@ std::vector<std::vector<Jb_lu_estimator>> Jb_lu_raw{};  // unnormalised estimato
 MPI_shared_array<float> prev_bfrate_normed{};  // values from the previous timestep
 std::vector<double> bfrate_raw;  // unnormalised estimators for the current timestep
 
-// for the detailed bf estimators: maps an index into the allphixstargets arrays (the
-// element/ion/level/phixstargetindex ordering) to the same continuum's index in the nu_edge-sorted
-// globals::allcont arrays. Built in init() as the inverse of the sort permutation from setup_phixs_list().
-MPI_shared_array<int> allcontindex_of_allphixstargetindex{};
+// Each photoionisation target has an estimator index or -1 if it has no detailed estimator.
+MPI_shared_array<const int> bfestimindex_of_allphixstargetindex{};
 
 // J and nuJ are accumulated and then normalised in-place
 // i.e. be sure the normalisation has been applied (exactly once) before using the values here!
@@ -183,21 +181,6 @@ static_assert([] {
   return true;
 }());
 
-// associate a Jb_lu estimator with a particular lineindex to be used instead of the general radiation field model
-void add_detailed_line(const int lineindex) {
-  detailed_linecount++;
-  for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
-    prev_Jb_lu_normed[nonemptymgi].push_back({.value = 0, .contribcount = -1});
-    assert_always(detailed_linecount == std::ssize(prev_Jb_lu_normed[nonemptymgi]));
-
-    // zero_estimators() only clears the entries, so the slot must exist first
-    Jb_lu_raw[nonemptymgi].push_back({.value = 0, .contribcount = 0});
-    assert_always(detailed_linecount == std::ssize(Jb_lu_raw[nonemptymgi]));
-  }
-  detailed_lineindices.push_back(lineindex);
-  assert_always(detailed_linecount == std::ssize(detailed_lineindices));
-}
-
 // get the normalised J value for a bin
 auto get_bin_J(const std::ptrdiff_t nonemptymgi, const int binindex) -> double {
   assert_testmodeonly(J_normfactor[nonemptymgi] > 0.0);
@@ -212,13 +195,6 @@ auto get_bin_nuJ(const std::ptrdiff_t nonemptymgi, const int binindex) -> double
   assert_testmodeonly(binindex >= 0);
   assert_testmodeonly(binindex < RADFIELDBINCOUNT);
   return radfieldbins.nuJ_raw[(nonemptymgi * RADFIELDBINCOUNT) + binindex] * J_normfactor[nonemptymgi];
-}
-
-// get <nuJ> / <J> for a bin
-auto get_bin_nu_bar(const std::ptrdiff_t nonemptymgi, const int binindex) -> double {
-  const double nuJ_bin = get_bin_nuJ(nonemptymgi, binindex);
-  const double J_bin = get_bin_J(nonemptymgi, binindex);
-  return nuJ_bin / J_bin;
 }
 
 auto get_bin_W(const std::ptrdiff_t nonemptymgi, const int binindex) -> float {
@@ -246,7 +222,6 @@ void update_bfestimators(const ptrdiff_t nonemptymgi, const double distance_e_cm
   const auto bfestimend =
       std::ranges::distance(globals::bfestim_nu_edge.begin(),
                             std::ranges::upper_bound(globals::bfestim_nu_edge.first(phixslist.bfestimend), nu_cmf));
-  assert_testmodeonly(bfestimend <= bfestimcount);
   assert_testmodeonly(phixslist.bfestimbegin >= 0);
   // bfestimend was recalculated from the current (lower) nu_cmf, so it can fall below the bfestimbegin that
   // was stored for the higher nu_cmf. Clamp so that the subspan count below can never go negative (which
@@ -263,9 +238,9 @@ void update_bfestimators(const ptrdiff_t nonemptymgi, const double distance_e_cm
   }
 }
 
-// Series expansion used for computing the integral of the Planck function between x and infinity,
-// where x = H * nu / (KB * T_R). epsrel is the relative error for convergence of the sum, i.e. the termination
-// condition is term < sum * epsrel.
+// Integrate the Planck function from x = H * nu / (KB * T_R) to infinity.
+// With times_nu, the integrand has an extra factor of nu. The sum stops at the relative tolerance epsrel.
+template <bool times_nu>
 auto partial_planck_integral_x_to_inf(const double x, const double epsrel) -> double {
   assert_testmodeonly(x >= 0);
   if (x > 700) {
@@ -278,32 +253,14 @@ auto partial_planck_integral_x_to_inf(const double x, const double epsrel) -> do
     const double n3 = n2 * n;
     const double n4 = n3 * n;
 
-    const double term = std::exp(-n * x) * ((pow3(x) / n) + (3.0 * pow2(x) / n2) + (6.0 * x / n3) + (6.0 / n4));
-    sum += term;
-
-    if (term < sum * epsrel) {
-      break;  // Convergence check
+    double term = 0.;
+    if constexpr (times_nu) {
+      const double n5 = n4 * n;
+      term = std::exp(-n * x) *
+             ((pow4(x) / n) + (4.0 * pow3(x) / n2) + (12.0 * pow2(x) / n3) + (24.0 * x / n4) + (24.0 / n5));
+    } else {
+      term = std::exp(-n * x) * ((pow3(x) / n) + (3.0 * pow2(x) / n2) + (6.0 * x / n3) + (6.0 / n4));
     }
-  }
-  return sum;
-}
-
-// Similar to partial_planck_integral_x_to_inf except with an extra factor of nu in the integrand
-auto partial_nu_planck_integral_x_to_inf(const double x, const double epsrel) -> double {
-  assert_testmodeonly(x >= 0);
-  if (x > 700) {
-    return 0.0;  // e^-x underflows double precision
-  }
-
-  double sum = 0.0;
-  for (int n = 1; n < 1000; ++n) {
-    const double n2 = n * n;
-    const double n3 = n2 * n;
-    const double n4 = n3 * n;
-    const double n5 = n4 * n;
-
-    const double term = std::exp(-n * x) *
-                        ((pow4(x) / n) + (4.0 * pow3(x) / n2) + (12.0 * pow2(x) / n3) + (24.0 * x / n4) + (24.0 / n5));
     sum += term;
 
     if (term < sum * epsrel) {
@@ -393,7 +350,7 @@ auto calculate_planck_mean_frequency(const double temperature, const double nu_l
 auto nu_bar_planck_minus_estimator(const double T_R, const int nonemptymgi, const int binindex) -> double {
   const double nu_lower = get_bin_nu_lower(binindex);
   const double nu_upper = get_bin_nu_upper(binindex);
-  const double nu_bar_estimator = get_bin_nu_bar(nonemptymgi, binindex);
+  const double nu_bar_estimator = get_bin_nuJ(nonemptymgi, binindex) / get_bin_J(nonemptymgi, binindex);
 
   const double nu_bar_planck_T_R = calculate_planck_mean_frequency(T_R, nu_lower, nu_upper);
 
@@ -455,7 +412,6 @@ void set_params_fullspec(const int nonemptymgi, const int timestep) {
   grid::TJ_allcells[nonemptymgi] = T_J;
 
   if (J[nonemptymgi] <= 0.) {
-    // no radiation in the cell
     printlnlog("[warning] cell {} has J = 0, so T_R = MINTEMP and W = 0", modelgridindex);
     grid::TR_allcells[nonemptymgi] = MINTEMP;
     grid::W_allcells[nonemptymgi] = 0.;
@@ -481,19 +437,6 @@ void set_params_fullspec(const int nonemptymgi, const int timestep) {
         "T_R {:g} [K], W {:g}",
         modelgridindex, timestep, J[nonemptymgi], 1e8 * CLIGHT / nubar, T_J, T_R, W);
   }
-}
-
-auto get_allcontindex(const int element, const int lowerion, const int lower, const int phixstargetindex) -> int {
-  // direct lookup via the precomputed inverse of the nu_edge sort permutation (built in init())
-  if (allcontindex_of_allphixstargetindex.empty()) {
-    // there are no continua (or init() has not been called), so nothing can be found
-    return -1;
-  }
-  const auto allphixstargetindex =
-      get_allphixstargetindex(get_uniquelevelindex(element, lowerion, lower), phixstargetindex);
-  assert_testmodeonly(allphixstargetindex >= 0);
-  assert_testmodeonly(allphixstargetindex < allcontindex_of_allphixstargetindex.ssize());
-  return allcontindex_of_allphixstargetindex[allphixstargetindex];
 }
 
 void write_to_file(const int nonemptymgi, const int timestep) {
@@ -543,9 +486,6 @@ void write_to_file(const int nonemptymgi, const int timestep) {
 
 }  // anonymous namespace
 
-// Compute the integral of the Planck function (or nu times the Planck function) between frequency nu=nu_low to
-// nu=nu_high. Units are ergs/s/sr/cm2 for the integral of the Planck function, and ergs/s2/sr/cm2 for the integral of
-// nu times the Planck function.
 auto calculate_planck_integral(const double temperature, const double nu_low, const double nu_high, const bool times_nu)
     -> double {
   if (temperature <= 0) {
@@ -570,7 +510,7 @@ auto calculate_planck_integral(const double temperature, const double nu_low, co
   }
 
   const auto partial_integral_x_to_inf =
-      times_nu ? partial_nu_planck_integral_x_to_inf : partial_planck_integral_x_to_inf;
+      times_nu ? partial_planck_integral_x_to_inf<true> : partial_planck_integral_x_to_inf<false>;
 
   // below this x, the series expansion needs more than its maximum of 999 terms
   constexpr double x_low_min_series_expansion = 0.013;
@@ -595,12 +535,8 @@ void init() {
   reserve_resize(J, nonempty_npts_model);
   reserve_resize(nuJ, nonempty_npts_model);
 
-  reserve_resize(prev_Jb_lu_normed, nonempty_npts_model);
-  reserve_resize(Jb_lu_raw, nonempty_npts_model);
-
-  detailed_linecount = 0;
-
   if constexpr (DETAILED_LINE_ESTIMATORS_ON) {
+    detailed_lineindices.clear();
     for (int i = 0; i < globals::nlines; i++) {
       const int element = globals::linelist.elementindex[i];
       const int Z = get_atomicnumber(element);
@@ -611,9 +547,17 @@ void init() {
         const int lowerlevel = lower_uniquelevelindex - ionuniquelevelindexstart;
 
         if (lowerlevel <= 15) {  // selection for detailed estimators (by lower-level index)
-          add_detailed_line(i);
+          detailed_lineindices.push_back(i);
         }
       }
+    }
+    detailed_linecount = static_cast<int>(std::ssize(detailed_lineindices));
+    assert_always(detailed_linecount == std::ssize(detailed_lineindices));
+    reserve_resize(prev_Jb_lu_normed, nonempty_npts_model);
+    reserve_resize(Jb_lu_raw, nonempty_npts_model);
+    for (ptrdiff_t nonemptymgi = 0; nonemptymgi < nonempty_npts_model; nonemptymgi++) {
+      prev_Jb_lu_normed[nonemptymgi].assign(detailed_linecount, Jb_lu_estimator{.value = 0., .contribcount = -1});
+      Jb_lu_raw[nonemptymgi].resize(detailed_linecount);
     }
     printlnlog("There are {} lines with detailed Jblue_lu estimators.", detailed_linecount);
   }
@@ -644,9 +588,9 @@ void init() {
     printlnlog("[info] mem_usage: radiation field bin accumulators for non-empty cells occupy {:.3f} MB",
                mem_usage_bins / 1024. / 1024.);
 
-    radfieldbin_solutions_W = MPI_shared_array<float>(nonempty_npts_model * RADFIELDBINCOUNT);
+    radfieldbin_solutions_W = MPI_shared_array<float>(nonempty_npts_model * RADFIELDBINCOUNT, -1.F);
 
-    radfieldbin_solutions_T_R = MPI_shared_array<float>(nonempty_npts_model * RADFIELDBINCOUNT);
+    radfieldbin_solutions_T_R = MPI_shared_array<float>(nonempty_npts_model * RADFIELDBINCOUNT, -1.F);
 
     const size_t mem_usage_bin_solutions = nonempty_npts_model * RADFIELDBINCOUNT * 2 * sizeof(float);
     printlnlog(
@@ -658,27 +602,21 @@ void init() {
 
   if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
     if (globals::nbfcontinua > 0) {
-      // build the O(1) lookup used by get_allcontindex(): for each continuum in the nu_edge-sorted
-      // allcont list, record its position under the allphixstargets (element/ion/level/target) ordering
-      auto temp_allcontindex = MPI_shared_array<int>(globals::nbfcontinua, -1);
+      auto bfestimindices = MPI_shared_array<int>(globals::nbfcontinua, -1);
       if (globals::rank_in_node == 0) {
         for (int allcontindex = 0; allcontindex < globals::nbfcontinua; allcontindex++) {
           const auto allphixstargetindex = get_allphixstargetindex(globals::allcont.uniquelevelindex[allcontindex],
                                                                    globals::allcont.phixstargetindex[allcontindex]);
-          temp_allcontindex[allphixstargetindex] = allcontindex;
+          bfestimindices[allphixstargetindex] = globals::allcont.bfestimindex[allcontindex];
         }
       }
       MPI_Barrier_node();
-      allcontindex_of_allphixstargetindex = std::move(temp_allcontindex);
+      bfestimindex_of_allphixstargetindex = std::move(bfestimindices);
     }
 
     const auto bfestimcount = std::ssize(globals::bfestim_nu_edge);
-    prev_bfrate_normed = MPI_shared_array<float>(nonempty_npts_model * bfestimcount);
-    if (globals::rank_in_node == 0) {
-      // -1 marks a cell without a valid estimator. get_corrphotoioncoeff() then uses the integral.
-      std::ranges::fill(prev_bfrate_normed, -1.);
-    }
-    MPI_Barrier_node();
+    // A value of -1 marks a cell without a valid estimator. get_corrphotoioncoeff() then uses the integral.
+    prev_bfrate_normed = MPI_shared_array<float>(nonempty_npts_model * bfestimcount, -1.F);
     printlnlog("[info] mem_usage: detailed bf estimators for non-empty cells occupy {:.3f} MB (node shared memory)",
                nonempty_npts_model * bfestimcount * sizeof(float) / 1024. / 1024.);
 
@@ -689,15 +627,6 @@ void init() {
   }
 
   zero_estimators();
-
-  if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
-    MPI_Barrier_node();
-    if (globals::rank_in_node == 0) {
-      std::ranges::fill(radfieldbin_solutions_W, -1.);
-      std::ranges::fill(radfieldbin_solutions_T_R, -1.);
-    }
-    MPI_Barrier_node();
-  }
 }
 
 auto get_Jblueindex(const int lineindex) -> int {
@@ -800,9 +729,7 @@ DEVICE_FUNC auto radfield(const double nu, const int nonemptymgi) -> double {
 
 void write_timestep_text() { radfieldfile.write_timestep_text(); }
 
-// Fit the radiation field parameters of one cell to the estimators accumulated over the last timestep:
-// the full-spectrum diluted blackbody (W, T_R), and with a value of MULTIBIN_RADFIELD_FIRST_TIMESTEP a separate (W,
-// T_R) per frequency bin.
+// Fit the radiation field of one cell to the estimators of the previous timestep.
 void fit_parameters(const int nonemptymgi, const int timestep) {
   set_params_fullspec(nonemptymgi, timestep);
   if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
@@ -829,8 +756,8 @@ void fit_parameters(const int nonemptymgi, const int timestep) {
       const double nu_lower = get_bin_nu_lower(binindex);
       const double nu_upper = get_bin_nu_upper(binindex);
       const double J_bin = get_bin_J(nonemptymgi, binindex);
-      float T_R_bin = -1.;
-      float W_bin = -1.;
+      float T_R_bin = 0.F;
+      float W_bin = 0.F;
 
       if (J_bin > 0) {
         if (binindex == RADFIELDBINCOUNT - 1) {
@@ -866,9 +793,6 @@ void fit_parameters(const int nonemptymgi, const int timestep) {
             T_R_bin = bins_T_R_max;
           }
         }
-      } else {
-        T_R_bin = 0.;
-        W_bin = 0.;
       }
 
       const auto nonemptymgi_binindex = (static_cast<ptrdiff_t>(nonemptymgi) * RADFIELDBINCOUNT) + binindex;
@@ -953,16 +877,17 @@ void normalise_bf_estimators(const int nts, const int nts_prev, const double del
   MPI_Barrier_node();
 }
 
-[[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_bfrate_estimator(const int element, const int lowerion,
-                                                                  const int lower, const int phixstargetindex,
-                                                                  const int nonemptymgi) -> double {
+[[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_bfrate_estimator(const int allphixstargetindex, const int nonemptymgi)
+    -> double {
   if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
-    const int allcontindex = get_allcontindex(element, lowerion, lower, phixstargetindex);
-    if (allcontindex >= 0) {
-      const auto bfestimindex = globals::allcont.bfestimindex[allcontindex];
-      if (bfestimindex >= 0) {
-        return prev_bfrate_normed[(nonemptymgi * std::ssize(globals::bfestim_nu_edge)) + bfestimindex];
-      }
+    if (bfestimindex_of_allphixstargetindex.empty()) {
+      return -1.;
+    }
+    assert_testmodeonly(allphixstargetindex >= 0);
+    assert_testmodeonly(allphixstargetindex < std::ssize(bfestimindex_of_allphixstargetindex));
+    const auto bfestimindex = bfestimindex_of_allphixstargetindex[allphixstargetindex];
+    if (bfestimindex >= 0) {
+      return prev_bfrate_normed[(nonemptymgi * std::ssize(globals::bfestim_nu_edge)) + bfestimindex];
     }
   }
 
@@ -979,7 +904,6 @@ void normalise_nuJ(const int nonemptymgi, const double estimator_normfactor_over
 auto get_T_J_from_J(const int nonemptymgi) -> float {
   const auto T_J = static_cast<float>(pow(J[nonemptymgi] * PI / STEBO, 1. / 4.));
   assert_always(std::isfinite(T_J));
-  // Make sure that T is in the allowed temperature range.
   if (T_J > MAXTEMP) {
     printlnlog(
         "[warning] get_T_J_from_J: cell {} ts {}: T_J would be {:.1f} [K] > MAXTEMP. Clamping to MAXTEMP = {:.0f} [K]",
@@ -995,7 +919,6 @@ auto get_T_J_from_J(const int nonemptymgi) -> float {
   return T_J;
 }
 
-// reduce and broadcast (allreduce) the estimators for J and nuJ in all bins
 void reduce_estimators() {
   MPI_Allreduce_safe(J, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce_safe(nuJ, MPI_SUM, MPI_COMM_WORLD);

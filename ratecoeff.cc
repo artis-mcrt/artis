@@ -131,11 +131,6 @@ auto bfcooling_integrand(const double nu_minus_nu_edge, const double nu_edge, co
   return bflutindex;
 }
 
-[[gnu::pure]] [[nodiscard]] inline auto get_bflutindex(const int temperatureindex, const int element, const int ion,
-                                                       const int level, const int phixstargetindex) -> ptrdiff_t {
-  return get_bflutindex(temperatureindex, get_uniquelevelindex(element, ion, level), phixstargetindex);
-}
-
 // Tabulate the temperature-dependent rate coefficient integrals on the temperature grid, so that the
 // simulation only has to interpolate them: spontaneous recombination, bound-free cooling, and (with
 // USE_LUT_PHOTOION) corrected photoionisation. The tables cover each ionising level of each ion below
@@ -145,7 +140,6 @@ void precalculate_rate_coefficient_integrals() {
   // we're writing to shared memory, so we need to synchronise
   MPI_Barrier_node();
 
-  // Calculate the rate coefficients for each level of each ion of each element
   for (int element = 0; element < get_nelements(); element++) {
     const int atomic_number = get_atomicnumber(element);
     const int nions = get_nions(element);
@@ -169,6 +163,7 @@ void precalculate_rate_coefficient_integrals() {
         if ((level % globals::node_nprocs) != globals::rank_in_node) {
           continue;
         }
+        const auto uniquelevelindex = get_uniquelevelindex(element, ion, level);
         const double statw_lower = stat_weight(element, ion, level);
         const int nphixstargets = get_nphixstargets(element, ion, level);
         for (int phixstargetindex = 0; phixstargetindex < nphixstargets; phixstargetindex++) {
@@ -180,9 +175,8 @@ void precalculate_rate_coefficient_integrals() {
           const double nu_threshold = E_threshold / H;
           const double nu_max_phixs =
               nu_threshold * last_phixs_nuovernuedge;  // nu of the uppermost point in the phixs table
-          // Loop over the temperature grid
           for (int temperatureindex = 0; temperatureindex < RATECOEFF_TABLESIZE; temperatureindex++) {
-            const auto bflutindex = get_bflutindex(temperatureindex, element, ion, level, phixstargetindex);
+            const auto bflutindex = get_bflutindex(temperatureindex, uniquelevelindex, phixstargetindex);
             const auto temperature = static_cast<float>(temperature_grid[temperatureindex]);
 
             const double modified_sahafact = SAHACONST * statw_lower / statw_upper * std::pow(temperature, -1.5);
@@ -252,7 +246,7 @@ void scale_level_phixs(const int element, const int ion, const int level, const 
 
     for (int phixstargetindex = 0; phixstargetindex < nphixstargets; phixstargetindex++) {
       for (int tempindex = 0; tempindex < RATECOEFF_TABLESIZE; tempindex++) {
-        const auto bflutindex = get_bflutindex(tempindex, element, ion, level, phixstargetindex);
+        const auto bflutindex = get_bflutindex(tempindex, uniquelevelindex, phixstargetindex);
         spontrecombcoeffs[bflutindex] = spontrecombcoeffs[bflutindex] * factor;
 
         if constexpr (USE_LUT_PHOTOION) {
@@ -331,6 +325,10 @@ void read_recombrate_file() {
           }
           MPI_Barrier_node();
         };
+        const auto scale_all_levels = [&](const double phixs_multiplier) {
+          printlnlog("    scaling phixs of all levels by {:.3f}", phixs_multiplier);
+          scale_levels(0, phixs_multiplier);
+        };
 
         const auto rrc_options = IonRecombCoeffOptions{.assume_lte = true, .norm = get_solver_ionrecombnorm(element)};
 
@@ -353,9 +351,7 @@ void read_recombrate_file() {
           if (!(phixs_multiplier >= 0.05) || phixs_multiplier >= 2.0) {
             printlnlog("    Not scaling phixs of all levels by {:.3f} (because < 0.05 or >= 2.0)", phixs_multiplier);
           } else {
-            printlnlog("    scaling phixs of all levels by {:.3f}", phixs_multiplier);
-
-            scale_levels(0, phixs_multiplier);
+            scale_all_levels(phixs_multiplier);
 
             rrc = calculate_ionrecombcoeff(-1, Te_estimate, element, ion, rrc_options);
             printlnlog("    rrc (after low-n scaling): {:10.3e} [cm^3/s]", rrc);
@@ -388,17 +384,11 @@ void read_recombrate_file() {
             scale_levels(first_superlevel_level, phixs_multiplier_superlevel);
           } else {
             printlnlog("There is no superlevel recombination, so multiplying all levels instead");
-            const double phixs_multiplier = input_rrc_total / rrc;
-            printlnlog("    scaling phixs of all levels by {:.3f}", phixs_multiplier);
-
-            scale_levels(0, phixs_multiplier);
+            scale_all_levels(input_rrc_total / rrc);
           }
         } else {
           printlnlog("    rrc {:10.3e} >= input_rrc_total {:10.3e} [cm^3/s]", rrc, input_rrc_total);
-          const double phixs_multiplier = input_rrc_total / rrc;
-          printlnlog("    scaling phixs of all levels by {:.3f}", phixs_multiplier);
-
-          scale_levels(0, phixs_multiplier);
+          scale_all_levels(input_rrc_total / rrc);
         }
 
         rrc = calculate_ionrecombcoeff(-1, Te_estimate, element, ion, rrc_options);
@@ -515,7 +505,6 @@ auto read_recombination_rate_rows(std::istream& recombrate_file, const int atomi
   std::optional<RRCRow> row_above_Te;
   for (int i = 0; i < tablerows; i++) {
     RRCRow row{};
-    // Each declared row must supply a temperature and both rates.
     if (!get_noncommentline(recombrate_file, line)) {
       fatal_crash("recombrates.txt ends after {} of the {} rows of the table of Z={} upper ionstage {}", i, tablerows,
                   atomicnumber, upperionstage);
@@ -669,21 +658,17 @@ DEVICE_FUNC auto get_continuum_nu_from_cumulative_probability(const double nu_th
     const double sigma_bf_low = photoion_xs[table_interval];
     const double nu_low_over_thermal_width =
         (nu_threshold / thermal_width) + (table_interval * table_step_over_thermal_width);
-    double integral_nu_cubed = table_step_moments[0];
-    integral_nu_cubed = (integral_nu_cubed * nu_low_over_thermal_width) + (3. * table_step_moments[1]);
-    integral_nu_cubed = (integral_nu_cubed * nu_low_over_thermal_width) + (3. * table_step_moments[2]);
-    integral_nu_cubed = (integral_nu_cubed * nu_low_over_thermal_width) + table_step_moments[3];
-    double integral = sigma_bf_low * integral_nu_cubed;
+    // the integral of t^thermal_offset_power * (a + t)^3 * exp(-t)
+    const auto integrate_nu_cubed_times_thermal_offset_power = [&](const int thermal_offset_power) {
+      double integral = table_step_moments[thermal_offset_power];
+      integral = (integral * nu_low_over_thermal_width) + (3. * table_step_moments[thermal_offset_power + 1]);
+      integral = (integral * nu_low_over_thermal_width) + (3. * table_step_moments[thermal_offset_power + 2]);
+      return (integral * nu_low_over_thermal_width) + table_step_moments[thermal_offset_power + 3];
+    };
+    double integral = sigma_bf_low * integrate_nu_cubed_times_thermal_offset_power(0);
     if constexpr (!PHIXS_CLASSIC_NO_INTERPOLATION) {
       const double sigma_bf_slope = (photoion_xs[table_interval + 1] - sigma_bf_low) / table_step_over_thermal_width;
-      double integral_nu_cubed_times_thermal_offset = table_step_moments[1];
-      integral_nu_cubed_times_thermal_offset =
-          (integral_nu_cubed_times_thermal_offset * nu_low_over_thermal_width) + (3. * table_step_moments[2]);
-      integral_nu_cubed_times_thermal_offset =
-          (integral_nu_cubed_times_thermal_offset * nu_low_over_thermal_width) + (3. * table_step_moments[3]);
-      integral_nu_cubed_times_thermal_offset =
-          (integral_nu_cubed_times_thermal_offset * nu_low_over_thermal_width) + table_step_moments[4];
-      integral += sigma_bf_slope * integral_nu_cubed_times_thermal_offset;
+      integral += sigma_bf_slope * integrate_nu_cubed_times_thermal_offset_power(1);
     }
     return integral;
   };
@@ -823,13 +808,16 @@ DEVICE_FUNC auto select_continuum_nu(int element, const int lowerion, const int 
   const double deltanu = nu_range / npieces;
   double error{NAN};
 
-  // integral of the energy-weighted emissivity over the whole continuum, i.e. the normalisation of the
-  // distribution that we are sampling a frequency from
-  const auto emissivity_integral_total = integrator<31>(
-      [&](const double nu_minus_nu_edge) {
-        return alpha_sp_E_integrand(nu_minus_nu_edge, nu_threshold, T_e, photoion_xs);
-      },
-      0., nu_range, RATECOEFF_INTEGRAL_ACCURACY, &error);
+  const auto integrate_emissivity_above = [&](const double nu_minus_nu_edge_low) {
+    return integrator<31>(
+        [&](const double nu_minus_nu_edge) {
+          return alpha_sp_E_integrand(nu_minus_nu_edge, nu_threshold, T_e, photoion_xs);
+        },
+        nu_minus_nu_edge_low, nu_range, RATECOEFF_INTEGRAL_ACCURACY, &error);
+  };
+
+  // The integral over the whole continuum normalises the frequency distribution.
+  const auto emissivity_integral_total = integrate_emissivity_above(0.);
 
   assert_testmodeonly(std::isfinite(emissivity_integral_total));
   assert_testmodeonly(emissivity_integral_total > 0.);
@@ -846,13 +834,7 @@ DEVICE_FUNC auto select_continuum_nu(int element, const int lowerion, const int 
   int i = 1;
   for (; i < npieces; i++) {
     emissivity_tailintegral_prev = emissivity_tailintegral;
-    const double nu_minus_nu_edge_low = i * deltanu;
-
-    emissivity_tailintegral = integrator<31>(
-        [&](const double nu_minus_nu_edge) {
-          return alpha_sp_E_integrand(nu_minus_nu_edge, nu_threshold, T_e, photoion_xs);
-        },
-        nu_minus_nu_edge_low, nu_range, RATECOEFF_INTEGRAL_ACCURACY, &error);
+    emissivity_tailintegral = integrate_emissivity_above(i * deltanu);
 
     if (zrand >= emissivity_tailintegral / emissivity_integral_total) {
       break;
@@ -1077,7 +1059,7 @@ DEVICE_FUNC auto get_corrphotoioncoeff(const int element, const int ion, const i
   if (!use_cellcache || gammacorr < 0) {
     if (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() &&
         globals::timestep >= *DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP) {
-      gammacorr = radfield::get_bfrate_estimator(element, ion, level, phixstargetindex, nonemptymgi);
+      gammacorr = radfield::get_bfrate_estimator(allphixstargetindex, nonemptymgi);
       // gammacorr will be -1 if no estimators available
     }
 
