@@ -324,8 +324,8 @@ auto read_text_packets(const std::string& filename) -> std::vector<Packet> {
         (pkt.absorptiontype > 0 && pkt.absorptiontype >= globals::nlines)) {
       fatal_crash(
           "{} has a line index outside the list of {} lines for packet {}. The indices for emission, true "
-          "emission and absorption are {}, {} and {}. Run exspec with the same atomic data files and "
-          "compositiondata.txt as the sn3d that wrote the packet files",
+          "emission and absorption are {}, {} and {}. Build exspec with the same artisoptions.h as the sn3d that "
+          "wrote the packet files. Use the same atomic data files and compositiondata.txt",
           filename, globals::nlines, pkt.number, pkt.emissiontype, pkt.trueemissiontype, pkt.absorptiontype);
     }
   }
