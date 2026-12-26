@@ -48,6 +48,8 @@ namespace {
 constexpr double bins_T_R_min = 500;
 constexpr double bins_T_R_max = 250000;
 
+static_assert(RADFIELDBINCOUNT > 1, "RADFIELDBINCOUNT must be at least 2, because the last bin is the T_e superbin");
+
 static_assert(RADFIELDBINS_T_E_SUPERBIN_NU_MAX >= RADFIELDBINS_NU_MAX,
               "The T_e superbin upper boundary must be greater than or equal to the upper boundary of the other bins");
 
@@ -101,9 +103,9 @@ MPI_shared_array<const int> bfestimindex_of_allphixstargetindex{};
 // J and nuJ are accumulated and then normalised in-place
 // i.e. be sure the normalisation has been applied (exactly once) before using the values here!
 
-std::vector<double> J;  // after normalisation: [ergs/s/sr/cm2/Hz]
+std::vector<double> J;  // after normalisation: [erg/s/sr/cm2]
 
-std::vector<double> nuJ;  // after normalisation: [ergs/s/sr/cm2]
+std::vector<double> nuJ;  // after normalisation: [erg/s/sr/cm2 Hz]
 
 JobFolderOutputFile radfieldfile;
 PaddedMutex radfieldfile_mutex;
@@ -595,7 +597,7 @@ void init() {
     }
 
     const auto bfestimcount = std::ssize(globals::bfestim_nu_edge);
-    // A value of -1 marks a cell without a valid estimator.
+    // A value of -1 marks a cell without a valid estimator. get_corrphotoioncoeff() then uses the integral.
     prev_bfrate_normed = MPI_shared_array<float>(nonempty_npts_model * bfestimcount, -1.F);
     printlnlog("[info] mem_usage: detailed bf estimators for non-empty cells occupy {:.3f} MB (node shared memory)",
                nonempty_npts_model * bfestimcount * sizeof(float) / 1024. / 1024.);

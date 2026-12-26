@@ -172,7 +172,8 @@ The three files have no header, no frequency column, and no time column.
 
 - The files have one row for each frequency bin and each timestep of the model. The rows of all timesteps of the
   first frequency bin come first, then the rows of the second bin. `timesteps.out` gives the number of timesteps.
-  After a partial run, `sn3d` writes zeros for later timesteps. `exspec` includes any packets with later arrival times.
+  After a partial run, `sn3d` writes zeros for later timesteps. The files of `exspec` can hold a small flux in later
+  timesteps, because some packets arrive after they escape (see [exspec](exspec.md)).
 - The unit of the values is the unit of `spec.out`.
 - A column belongs to an ion. Its number, from 0, is the element index times the maximum ion count plus the ion
   index. The element index is the row of the element in `compositiondata.txt`, from 0. The ion index counts from the
@@ -287,9 +288,10 @@ above zero in the cell:
 The number densities are those of the rest frame. With
 [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) true, they are comoving
 densities, also in the nlte files. The number of particles in a cell is then the comoving density times $\gamma$ times
-the volume in the rest frame. [The frame of the density and of the time](methods.md#the-frame-of-the-density-and-of-the-time)
-defines the Lorentz factor $\gamma$ of a cell. The rates in erg/s/cm^3 need no Lorentz factor. A rate coefficient in
-1/s is then a rate for each second of proper time.
+the volume in the rest frame.
+[The frame of the density and of the time](methods.md#the-frame-of-the-density-and-of-the-time) defines the Lorentz
+factor $\gamma$ of a cell. The rates in erg/s/cm^3 need no Lorentz factor. A rate coefficient in 1/s is then a rate for
+each second of proper time.
 
 The first timestep of a resumed job has no thermal balance in the grid update, so its blocks have no `heating:` line
 and no `cooling:` line. The job folder of the earlier job holds these rates for that timestep.
@@ -454,7 +456,8 @@ spectra of the first direction come first.
 - The first row of a block holds a 0, and then the middle of each time bin [days], three times in sequence.
 - Each other row holds the middle frequency of a bin. Then it holds the flux of each time bin for Stokes I, then for
   Stokes Q, and then for Stokes U.
-- The flux has the unit of `spec.out`.
+- The flux has the unit of `spec.out`. The flux of a time bin is the mean over the part of the bin inside the time
+  window of `vpkt.txt`.
 - The time bins and the frequency bins have a logarithmic spacing. `VSPEC_TIMEBINS`, `VSPEC_TIMEMIN`,
   `VSPEC_TIMEMAX`, `VSPEC_NUBINS`, `VSPEC_NUMIN`, and `VSPEC_NUMAX` of `vpkt.h` set them.
 
