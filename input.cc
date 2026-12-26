@@ -217,6 +217,7 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
                 get_atomicnumber(element), get_ionstage(element, lowerion), lowerlevel);
   }
   levelbuilders.phixstargetstart[lowerionlower_uniquelevelindex] = phixstargetstart;
+  const bool upperion_has_single_level = SINGLE_LEVEL_TOP_ION && upperion == get_nions(element) - 1;
   if (upperlevel_in >= 0) {  // file gives photoionisation to a single target state only
     const int upperlevel = upperlevel_in - phixs_groundstate_index_in;
     if (upperlevel < 0) {
@@ -243,6 +244,9 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
         fatal_crash("{} ends after {} of the {} targets of Z={} ionstage {} level {}", phixs_filename, i,
                     in_nphixstargets, atomic_number, lower_ionstage, lowerlevel);
       }
+      if (upperion_has_single_level) {
+        continue;  // the run does not use the target list
+      }
       auto target_line = std::string_view{phixsline}.substr(0, phixsline.find('#'));
       if (!parse_next_token(target_line, upperlevel_in) || upperlevel_in < phixs_groundstate_index_in ||
           !parse_next_token(target_line, phixstargetprobability) || !(phixstargetprobability > 0) ||
@@ -258,31 +262,33 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
       probability_sum += phixstargetprobability;
     }
 
-    // the file must give each target level only once. A repeated target level makes two continua that differ
-    // only in their probabilities. It also hides an error in the atomic data
-    for (int i = 0; i < in_nphixstargets; i++) {
-      for (int j = i + 1; j < in_nphixstargets; j++) {
-        if (tmpallphixstargets[phixstargetstart + i].levelindex ==
-            tmpallphixstargets[phixstargetstart + j].levelindex) {
-          fatal_crash(
-              "{}: Z={} ionstage {} level {}: the photoionisation table gives the level {} as target {} "
-              "and also as target {}. Each target level must occur only once",
-              phixsdata_filenames[phixs_file_version], get_atomicnumber(element), get_ionstage(element, lowerion),
-              lowerlevel, tmpallphixstargets[phixstargetstart + i].levelindex, i, j);
+    if (!upperion_has_single_level) {
+      // the file must give each target level only once. A repeated target level makes two continua that differ
+      // only in their probabilities. It also hides an error in the atomic data
+      for (int i = 0; i < in_nphixstargets; i++) {
+        for (int j = i + 1; j < in_nphixstargets; j++) {
+          if (tmpallphixstargets[phixstargetstart + i].levelindex ==
+              tmpallphixstargets[phixstargetstart + j].levelindex) {
+            fatal_crash(
+                "{}: Z={} ionstage {} level {}: the photoionisation table gives the level {} as target {} "
+                "and also as target {}. Each target level must occur only once",
+                phixsdata_filenames[phixs_file_version], get_atomicnumber(element), get_ionstage(element, lowerion),
+                lowerlevel, tmpallphixstargets[phixstargetstart + i].levelindex, i, j);
+          }
         }
       }
-    }
 
-    if (fabs(probability_sum - 1.0) > 0.01) {
-      fatal_crash(
-          "photoionisation table for Z={} ionstage {} level {} has target probabilities that sum to "
-          "{:g} (expected 1.0 +/- 0.01)",
-          get_atomicnumber(element), get_ionstage(element, lowerion), lowerlevel, probability_sum);
+      if (fabs(probability_sum - 1.0) > 0.01) {
+        fatal_crash(
+            "photoionisation table for Z={} ionstage {} level {} has target probabilities that sum to "
+            "{:g} (expected 1.0 +/- 0.01)",
+            get_atomicnumber(element), get_ionstage(element, lowerion), lowerlevel, probability_sum);
+      }
     }
   }
 
-  // The file must give valid probabilities even if the run keeps only the ground level of the top ion.
-  if (SINGLE_LEVEL_TOP_ION && upperion == get_nions(element) - 1) {
+  // the ground level is the only target in a top ion with a single level
+  if (upperion_has_single_level) {
     tmpallphixstargets.resize(static_cast<size_t>(phixstargetstart) + 1);
     tmpallphixstargets.back() = {.probability = 1., .levelindex = 0};
   }

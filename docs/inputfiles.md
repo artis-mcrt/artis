@@ -504,7 +504,9 @@ Then each table of `phixsdata_v2.txt` has this layout:
 - A negative upper level index, e.g. -1, gives a list of target levels. The probabilities of the target levels must
   sum to 1 within 0.01, and each target level must occur only once. Each probability must be above 0.
 - Each target level must be a level that the run keeps for the upper ion. A target above the level limit of
-  `compositiondata.txt` stops the run. An upper ion with one level from `SINGLE_LEVEL_TOP_ION` is the exception.
+  `compositiondata.txt` stops the run.
+- With `SINGLE_LEVEL_TOP_ION`, the highest ion stage of each element has only its ground level. The run then uses that
+  level as the only target, and `sn3d` does not check the rows of target levels of these tables.
 - With non-thermal ionisation (`NT_SCHEME`), each ion below the highest ion stage of its element must have a table
   for one level or more.
 - `sn3d` reads the threshold energy and does not use it. The threshold comes from the level energies of `adata.txt`.
