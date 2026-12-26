@@ -41,7 +41,6 @@ auto solve_spencerfano(int nonemptymgi, int timestep, int iteration, bool lte_fa
 [[nodiscard]] DEVICE_FUNC auto nt_ionisation_maxupperion(int element, int lowerion) -> int;
 [[nodiscard]] DEVICE_FUNC auto nt_random_upperion(int nonemptymgi, int element, int lowerion,
                                                   bool weight_by_ionisation_energy, rngstate_type& rngstate) -> int;
-auto set_axelrod_solution(ptrdiff_t nonemptymgi) -> bool;
 void calculate_deposition_rate_density(int nonemptymgi, HeatingCoolingRates& heatingcoolingrates,
                                        const decay::AnaEmissionPowerPerMass& emission_power_per_mass);
 // deposition rate density [erg/s/cm3] of the non-thermal leptons handled by the Spencer-Fano solver, i.e.

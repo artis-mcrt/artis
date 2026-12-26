@@ -912,14 +912,6 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
       // stale NLTE level populations. The charge transfer reactions must not read the stored ion
       // ranges of the last NLTE solve.
       nltepop_reset_cell(nonemptymgi);
-      if constexpr (NT_SCHEME == NonThermalScheme::NT_SPENCERFANO) {
-        if (nonthermal::set_axelrod_solution(nonemptymgi)) {
-          printlnlog(
-              "cell {} timestep {}: the cell uses LTE populations, so the Axelrod fractions replace its Spencer-Fano "
-              "solution",
-              grid::get_mgi_of_nonemptymgi(nonemptymgi), nts);
-        }
-      }
       for (int element = 0; element < get_nelements(); element++) {
         calculate_cellpartfuncts(nonemptymgi, element);
       }
