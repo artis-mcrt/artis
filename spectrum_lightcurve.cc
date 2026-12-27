@@ -89,6 +89,7 @@ auto get_proccount() -> int { return (2 * get_nelements() * get_max_nions()) + 1
 auto columnindex_from_emissiontype(const int et) -> int {
   if (et >= 0) {
     // bb-emission
+    assert_always(et < globals::nlines);
     const int element = globals::linelist.elementindex[et];
     const int ion = globals::linelist.ionindex[et];
     return (element * get_max_nions()) + ion;
@@ -460,6 +461,7 @@ void add_packet_to_spectra(const Packet& pkt, const int dirbin, Spectra& spectra
         const int at = pkt.absorptiontype;
         if (at >= 0) {
           // bb-absorption
+          assert_always(at < globals::nlines);
           const int element = globals::linelist.elementindex[at];
           const int ion = globals::linelist.ionindex[at];
           const auto absindex = get_absorption_spectrum_index(nts, nnu_abs) + (element * get_max_nions()) + ion;
