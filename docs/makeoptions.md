@@ -6,16 +6,13 @@ An unknown name on the command line, e.g. `TESTMOD=ON`, stops `make`. The comman
 command `CXX`, which is `mpicxx` by default. Export the variables of other programs, e.g. `OMPI_CXX` and
 `PKG_CONFIG_PATH`, in the environment.
 
-To add compiler flags or linker flags, export `CXXFLAGS` or `LDFLAGS` in the environment. The Makefile adds its flags
-after these values, so a flag of the Makefile wins over a conflicting flag, e.g. `-O3` over `-O2`. The name of the build
-folder does not show these values. Run `make clean` after you change them.
+To add preprocessor flags, compiler flags, or linker flags, export `CPPFLAGS`, `CXXFLAGS`, or `LDFLAGS` in the
+environment. The Makefile adds its flags after these values, so a flag of the Makefile wins over a conflicting flag,
+e.g. `-O3` over `-O2`. The name of the build folder does not show these values. Run `make clean` after you change them.
+The probe for libzstd takes `CPPFLAGS` and `LDFLAGS`, but not `CXXFLAGS`.
 
 Do not set `CXXFLAGS` or `LDFLAGS` on the command line. A value on the command line replaces all the flags of the
 Makefile, e.g. `-O3` and `-lzstd`.
-
-To add preprocessor flags, e.g. `-I` or `-D`, set `CPPFLAGS` in the environment or on the command line. The Makefile
-gives these flags to the probe for libzstd and to each compile command, before the flags of `CXXFLAGS`. The name of the
-build folder then holds `_cppflags` and a checksum of the value, so a change of `CPPFLAGS` needs no `make clean`.
 
 The compiler packages of conda can export `CPPFLAGS` with `-D_FORTIFY_SOURCE=2`. A build with `OPTIMIZE=OFF` can then
 stop with the message "_FORTIFY_SOURCE requires compiling with optimization". Run `unset CPPFLAGS` before such a build.
