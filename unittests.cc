@@ -2055,7 +2055,7 @@ void test_anderson_accelerator() {
   // iterate the map from x until g is within 1e-8 of the fixed point, and return the count and the iterate
   const auto iterate = [](const std::size_t depth, const auto& map, std::array<double, 2> x,
                           const std::array<double, 2>& fixedpoint) {
-    AndersonAccelerator<2> acc(depth);
+    AndersonAccelerator<2> acc(depth, 2);
     int iterations = 0;
     constexpr int max_iterations = 1000;
     for (; iterations < max_iterations; iterations++) {
@@ -2090,7 +2090,7 @@ void test_anderson_accelerator() {
   check(iterations_cycle < 10, "Anderson acceleration solves a cycle of length two");
 
   // Supply three states of the cycle. The two residual differences have opposite signs and equal magnitudes.
-  AndersonAccelerator<2> cycle_acc(2);
+  AndersonAccelerator<2> cycle_acc(2, 2);
   check(cycle_acc.next(cycle_start, cycle_end) == cycle_end, "the first step follows the cycle");
   const auto midpoint = cycle_acc.next(cycle_end, cycle_start);
   const auto midpoint_after_fallback = cycle_acc.next(cycle_start, cycle_end);
@@ -2099,7 +2099,7 @@ void test_anderson_accelerator() {
     check_close(result[1], 1., 1e-12, "the step at depth one gives the second coordinate of the midpoint");
   }
 
-  AndersonAccelerator<2> acc(2);
+  AndersonAccelerator<2> acc(2, 2);
   const std::array<double, 2> xa{1., 1.};
   const auto ga = linear_map(xa);
   check(acc.next(xa, ga) == ga, "the first Anderson step returns the map output");
@@ -2117,7 +2117,7 @@ void test_anderson_accelerator() {
   AndersonAccelerator<4> acc_dyn(4, 2);
   check(acc_dyn.get_dimension() == 2, "the accelerator keeps the dimension of the constructor");
   std::array<double, 4> x_dyn{};
-  AndersonAccelerator<2> acc_ref(2);
+  AndersonAccelerator<2> acc_ref(2, 2);
   std::array<double, 2> x_ref{0., 0.};
   // The two accelerators do the same arithmetic on the leading entries, but the sums run over arrays
   // of a different size. A build with fast math can group the two sizes differently, and the
@@ -2635,7 +2635,6 @@ void test_zstd_input_stream() {
 void test_zstd_output_stream() {
   std::println("zstd compressed output file...");
   const std::string filename = "unittests_zstd_output.txt";
-  const auto zstfilename = output_filepath(filename);
   std::string text;
   {
     auto outfile = open_output_file(filename);
@@ -2654,7 +2653,6 @@ void test_zstd_output_stream() {
   }
 
   check(read_all_text(filename) == text, "the compressed output file reads back as the written text");
-  std::filesystem::remove(zstfilename);
 }
 
 // A per-rank estimator file has an empty header. Its first flush must write a frame, so that the file is a valid
@@ -2675,7 +2673,6 @@ void test_zstd_output_empty_first_flush() {
     outfile.close();
   }
   check(read_all_text(filename) == "timestep 0 modelgridindex 0\n", "the text after the empty frame reads back");
-  std::filesystem::remove(zstfilename);
 }
 
 // The combined estimator file starts with one empty zstd frame, and then holds one frame from each rank with
@@ -2701,7 +2698,6 @@ void test_zstd_frame_sequence() {
   }
 
   check(read_all_text(filename) == text, "the sequence of frames reads back as the texts in their order");
-  std::filesystem::remove(zstfilename);
 }
 #endif
 

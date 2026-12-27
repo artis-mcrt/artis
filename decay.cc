@@ -13,8 +13,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
-#include <cstring>
 #include <format>
 #include <functional>
 #include <iostream>
@@ -177,12 +175,13 @@ std::vector<bool> alldecaytypes_is_used;
 
 [[nodiscard]] auto nucmass(int nucindex) -> double { return get_nuc_a(nucindex) * AMU; }
 
-// get the nuclide array index from the atomic number and mass number
 [[nodiscard]] auto get_nucindex_or_neg_one(const int z, const int a) -> int {
   assert_testmodeonly(std::ssize(nuclides) > 0);
   const auto it = std::ranges::find_if(nuclides, [z, a](const auto& nuc) { return nuc.z == z && nuc.a == a; });
   return it != nuclides.end() ? static_cast<int>(std::ranges::distance(nuclides.begin(), it)) : -1;
 }
+
+[[nodiscard]] auto nuc_exists(const int z, const int a) -> bool { return get_nucindex_or_neg_one(z, a) >= 0; }
 
 [[nodiscard]] auto get_meanlife(const int nucindex) -> double {
   assert_testmodeonly(nucindex >= 0);
@@ -361,8 +360,7 @@ void extend_lastdecaypath(std::vector<DecayPath>& localdecaypaths) {
   }
 }
 
-auto find_decaypaths(const std::span<const int> custom_zlist, const std::span<const int> custom_alist,
-                     const std::vector<Nuclide>& standard_nuclides) -> std::vector<DecayPath> {
+auto find_decaypaths(const std::set<std::tuple<int, int>>& standard_and_custom_nuclides) -> std::vector<DecayPath> {
   std::vector<DecayPath> localdecaypaths;
   for (int startnucindex = 0; startnucindex < std::ssize(nuclides); startnucindex++) {
     if (get_meanlife(startnucindex) <= 0.) {
@@ -370,23 +368,14 @@ auto find_decaypaths(const std::span<const int> custom_zlist, const std::span<co
     }
     const int z = get_nuc_z(startnucindex);
     const int a = get_nuc_a(startnucindex);
+    // skip path if it doesn't start from a nuclide in the custom or standard input lists
+    // i.e. the first nuclide will have zero initial abundance anyway
+    if (!standard_and_custom_nuclides.contains({z, a})) {
+      continue;
+    }
 
     for (const auto decaytype : all_decaytypes) {
       if (get_nuc_decaybranchprob(startnucindex, decaytype) == 0.) {
-        continue;
-      }
-      bool is_custom_nuclide = false;
-      for (auto i = 0Z; i < std::ssize(custom_zlist); i++) {
-        if ((z == custom_zlist[i]) && (a == custom_alist[i])) {
-          is_custom_nuclide = true;
-          break;
-        }
-      }
-      // skip path if it doesn't start from a nuclide in the custom or standard input lists
-      // i.e. the first nuclide will have zero initial abundance anyway
-      if (!is_custom_nuclide && !std::ranges::any_of(standard_nuclides, [z, a](const auto& stdnuc) {
-            return (z == stdnuc.z) && (a == stdnuc.a);
-          })) {
         continue;
       }
 
@@ -456,24 +445,15 @@ auto find_decaypaths(const std::span<const int> custom_zlist, const std::span<co
 }
 
 // remove nuclides that are not a standard or custom input-specified nuclide, or connected to these by decays
-void filter_unused_nuclides(const std::span<const int> custom_zlist, const std::span<const int> custom_alist,
-                            const std::vector<Nuclide>& standard_nuclides) {
+void filter_unused_nuclides(const std::set<std::tuple<int, int>>& standard_and_custom_nuclides) {
   const bool keep_he4 = decaypaths_produce_he4();
   std::erase_if(nuclides, [&](const auto& nuc) {
     // keep He4 if the decay paths produce it, because it is in no decay path itself
     if (keep_he4 && nuc.z == 2 && nuc.a == 4) {
       return false;
     }
-    // keep nucleus if it is in the standard list
-    if (std::ranges::any_of(standard_nuclides,
-                            [&](const auto& stdnuc) { return (stdnuc.z == nuc.z) && (stdnuc.a == nuc.a); })) {
+    if (standard_and_custom_nuclides.contains({nuc.z, nuc.a})) {
       return false;
-    }
-    // keep nucleus if it is in the custom list
-    for (const auto [z, a] : std::views::zip(custom_zlist, custom_alist)) {
-      if ((z == nuc.z) && (a == nuc.a)) {
-        return false;
-      }
     }
 
     const bool in_any_decaypath = std::ranges::any_of(decaypaths, [&nuc](const auto& decaypath) {
@@ -666,9 +646,6 @@ auto sample_decaytime(const SampledDecayPath& sampled_decaypath, const double td
 // handled separately)
 [[nodiscard]] auto get_decaypath_power_per_ejectamass(const int decaypathindex, const int nonemptymgi,
                                                       const double time) -> double {
-  // only the decays of the last decaying nuclide, fed by the initial abundance of the chain-top nuclide, are
-  // counted. For a path with one decay, both are the same nuclide.
-
   const auto& decaypath = decaypaths[decaypathindex];
   const int nucindex_top = decaypath.nucindex[0];
   const int modelgridindex = grid::get_mgi_of_nonemptymgi(nonemptymgi);
@@ -744,7 +721,6 @@ auto write_nuclides_list() {
   return nuclides[nucindex].a;
 }
 
-// get the nuclide array index from the atomic number and mass number
 [[nodiscard]] auto get_nucindex(const int z, const int a) -> int {
   const int nucindex = get_nucindex_or_neg_one(z, a);
   if (nucindex >= 0) {
@@ -752,9 +728,6 @@ auto write_nuclides_list() {
   }
   fatal_crash("nuclide Z={} A={} not found in nuclide list", z, a);
 }
-
-// check if nuclide exists in the simulation
-[[nodiscard]] auto nuc_exists(const int z, const int a) -> bool { return get_nucindex_or_neg_one(z, a) >= 0; }
 
 // average energy per decay in the form of gamma rays [erg]
 [[nodiscard]] auto nucdecayenergygamma(const int nucindex) -> double { return nuclides[nucindex].endecay_gamma; }
@@ -766,69 +739,51 @@ void set_nucdecayenergygamma(const int nucindex, const double value) { nuclides[
 // The neutron (Z = 0) is not an element, thus only the mass number 1 separates it from nitrogen: n1 and N1 are the
 // neutron, and each other mass number gives nitrogen, e.g. n14 and N14.
 auto get_nucstring_z(const std::string& strnuc) -> int {
-  const auto to_lowercase = [](const std::string_view text) {
-    std::string lowercase_text;
-    for (const unsigned char c : text) {
-      lowercase_text.push_back(static_cast<char>(std::tolower(c)));
-    }
-    return lowercase_text;
-  };
-
-  std::string elsymbol_lowercase = to_lowercase(strnuc);
-  std::erase_if(elsymbol_lowercase, [](const unsigned char c) { return std::isdigit(c) != 0; });
-
   const int a = get_nucstring_a(strnuc);
-  if (elsymbol_lowercase == "n" && a == 1) {
+  const auto elsymbol = std::string_view{strnuc}.substr(0, strnuc.find_first_of("0123456789"));
+  if (a == 1 && (elsymbol == "n" || elsymbol == "N")) {
     return 0;
   }
 
-  for (int z = 1; z <= Z_MAX; z++) {
-    if (elsymbol_lowercase == to_lowercase(elsymbols.at(z))) {
-      if (a < z) {
-        fatal_crash("the nuclide string '{}' has the mass number {}, which is below its atomic number {}", strnuc, a,
-                    z);
-      }
-      return z;
-    }
+  const int z = get_atomic_number_of_elsymbol(elsymbol);
+  if (z < 0) {
+    fatal_crash("Could not match the nuclide string '{}' to an element", strnuc);
   }
-  fatal_crash("Could not match the nuclide string '{}' to an element", strnuc);
+  if (a < z) {
+    fatal_crash("the nuclide string '{}' has the mass number {}, which is below its atomic number {}", strnuc, a, z);
+  }
+  return z;
 }
 
-// convert something like Ni56 to integer 56
+// convert something like Ni56 to integer 56. The mass number must be the only text after the element symbol.
 auto get_nucstring_a(const std::string& strnuc) -> int {
-  // find first digit character
-  auto i = 0ZU;
-  for (; i < strnuc.length(); i++) {
-    if (std::isdigit(static_cast<unsigned char>(strnuc[i])) != 0) {
-      break;
-    }
-  }
-
-  // remove the non-digit charts
-  const std::string strmassnum = strnuc.substr(i);
-
-  const int a = std::atoi(strmassnum.c_str());
-  if (a <= 0) {
-    fatal_crash("the nuclide string '{}' must end with a positive mass number", strnuc);
+  const auto elsymbol_length = std::min(strnuc.find_first_of("0123456789"), strnuc.size());
+  auto mass_number_text = std::string_view{strnuc}.substr(elsymbol_length);
+  int a = 0;
+  if (!parse_next_token(mass_number_text, a) || a <= 0) {
+    fatal_crash("the nuclide string '{}' must have an element symbol and then a positive mass number", strnuc);
   }
   return a;
 }
 
 namespace {
 
+// Set the data of a nuclide that decays by beta-plus decay and by electron capture. q_ec is the Q value of the electron
+// capture [erg], and the branch probability of the electron capture is 1 - branchprob_betaplus.
+void set_betaplus_branchprob_and_q_ec(Nuclide& nuc, const double branchprob_betaplus, const double q_ec) {
+  nuc.branchprobs[DECAYTYPE_BETAPLUS] = branchprob_betaplus;
+  nuc.branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - branchprob_betaplus;
+  nuc.endecay_q[DECAYTYPE_ELECTRONCAPTURE] = q_ec;
+  // Q_EC is the Q value of the beta-plus decay plus the annihilation energy 2 m_e c^2 of the positron
+  nuc.endecay_q[DECAYTYPE_BETAPLUS] = q_ec;
+}
+
 // add the standard set of nuclides for the classical double-decay chains (56Ni, 57Ni, 48Cr,
 // and 52Fe parents) with hardcoded decay data
 void add_standard_nuclides() {
   // Ni57
-  nuclides.push_back({.z = 28, .a = 57, .meanlife = 51.36 * HOUR});
-  nuclides.back().endecay_positron = 0.354 * MEV;
-  nuclides.back().branchprobs[DECAYTYPE_BETAPLUS] = 0.436;
-  nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - 0.436;
-  const double ni57_q_ec = 3.261697 * MEV;
-  nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = ni57_q_ec;
-  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
-  // energy 2 m_e c^2 of the positron
-  nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = ni57_q_ec;
+  nuclides.push_back({.z = 28, .a = 57, .meanlife = 51.36 * HOUR, .endecay_positron = 0.354 * MEV});
+  set_betaplus_branchprob_and_q_ec(nuclides.back(), 0.436, 3.261697 * MEV);
 
   // Ni56: the half-life 6.075 d gives the mean life 8.7644 d. The half-lives of Ni56 and Co56 are from the
   // evaluation for A = 56 of Huo Junde, Huo Su & Yang Dong (2011), Nucl. Data Sheets, 112, 1513-1645,
@@ -838,15 +793,8 @@ void add_standard_nuclides() {
   nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = 2.132869 * MEV;
 
   // Co56: the half-life 77.236 d gives the mean life 111.428 d
-  nuclides.push_back({.z = 27, .a = 56, .meanlife = 111.428 * DAY});
-  nuclides.back().endecay_positron = 0.63 * MEV;
-  nuclides.back().branchprobs[DECAYTYPE_BETAPLUS] = 0.19;
-  nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1 - 0.19;
-  const double co56_q_ec = 4.566645 * MEV;
-  nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = co56_q_ec;
-  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
-  // energy 2 m_e c^2 of the positron
-  nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = co56_q_ec;
+  nuclides.push_back({.z = 27, .a = 56, .meanlife = 111.428 * DAY, .endecay_positron = 0.63 * MEV});
+  set_betaplus_branchprob_and_q_ec(nuclides.back(), 0.19, 4.566645 * MEV);
 
   // Cr48
   nuclides.push_back({.z = 24, .a = 48, .meanlife = 1.29602 * DAY});
@@ -854,15 +802,8 @@ void add_standard_nuclides() {
   nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = 1.656692 * MEV;
 
   // V48
-  nuclides.push_back({.z = 23, .a = 48, .meanlife = 23.0442 * DAY});
-  nuclides.back().branchprobs[DECAYTYPE_BETAPLUS] = 0.499;
-  nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - 0.499;
-  nuclides.back().endecay_positron = 0.290 * MEV;
-  const double v48_q_ec = 4.014947 * MEV;
-  nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = v48_q_ec;
-  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
-  // energy 2 m_e c^2 of the positron
-  nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = v48_q_ec;
+  nuclides.push_back({.z = 23, .a = 48, .meanlife = 23.0442 * DAY, .endecay_positron = 0.290 * MEV});
+  set_betaplus_branchprob_and_q_ec(nuclides.back(), 0.499, 4.014947 * MEV);
 
   // Co57
   nuclides.push_back({.z = 27, .a = 57, .meanlife = 392.03 * DAY});
@@ -873,27 +814,13 @@ void add_standard_nuclides() {
   // evaluation for A = 52 of Yang Dong & Huo Junde (2015), Nucl. Data Sheets, 128, 185-314,
   // doi:10.1016/j.nds.2015.08.003. These data are the beta-plus shares, the mean positron energies, and the lines of
   // data/gamma_fe52.txt and data/gamma_mn52.txt.
-  nuclides.push_back({.z = 26, .a = 52, .meanlife = 0.497429 * DAY});
-  nuclides.back().endecay_positron = 0.340 * MEV;
-  nuclides.back().branchprobs[DECAYTYPE_BETAPLUS] = 0.5549;
-  nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - 0.5549;
-  const double fe52_q_ec = 2.001543 * MEV;
-  nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = fe52_q_ec;
-  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
-  // energy 2 m_e c^2 of the positron
-  nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = fe52_q_ec;
+  nuclides.push_back({.z = 26, .a = 52, .meanlife = 0.497429 * DAY, .endecay_positron = 0.340 * MEV});
+  set_betaplus_branchprob_and_q_ec(nuclides.back(), 0.5549, 2.001543 * MEV);
 
   // Mn52: the 21.1 min state. Its isomeric transition (1.78%) counts as an electron capture, and the gamma-ray table
   // holds its 377.7 keV line.
-  nuclides.push_back({.z = 25, .a = 52, .meanlife = 0.0211395 * DAY});
-  nuclides.back().endecay_positron = 1.1723 * MEV;
-  nuclides.back().branchprobs[DECAYTYPE_BETAPLUS] = 0.9661;
-  nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - 0.9661;
-  const double mn52_q_ec = 5.085870 * MEV;
-  nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = mn52_q_ec;
-  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
-  // energy 2 m_e c^2 of the positron
-  nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = mn52_q_ec;
+  nuclides.push_back({.z = 25, .a = 52, .meanlife = 0.0211395 * DAY, .endecay_positron = 1.1723 * MEV});
+  set_betaplus_branchprob_and_q_ec(nuclides.back(), 0.9661, 5.085870 * MEV);
 }
 
 // add the electron capture and beta-plus emitters that no decay data file has. They are not standard nuclides, which
@@ -901,15 +828,9 @@ void add_standard_nuclides() {
 void add_electroncapture_betaplus_nuclides() {
   // Sc44: the half-life 4.0420 h. The values are from the evaluation of Chen & Singh (2023), Nucl. Data Sheets, 190,
   // 1-318, doi:10.1016/j.nds.2023.06.001.
-  nuclides.push_back({.z = 21, .a = 44, .meanlife = 4.0420 * HOUR / std::numbers::ln2});
-  nuclides.back().endecay_positron = 0.6302 * MEV;
-  nuclides.back().branchprobs[DECAYTYPE_BETAPLUS] = 0.94278;
-  nuclides.back().branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - 0.94278;
-  const double sc44_q_ec = 3.652695 * MEV;
-  nuclides.back().endecay_q[DECAYTYPE_ELECTRONCAPTURE] = sc44_q_ec;
-  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
-  // energy 2 m_e c^2 of the positron
-  nuclides.back().endecay_q[DECAYTYPE_BETAPLUS] = sc44_q_ec;
+  nuclides.push_back(
+      {.z = 21, .a = 44, .meanlife = 4.0420 * HOUR / std::numbers::ln2, .endecay_positron = 0.6302 * MEV});
+  set_betaplus_branchprob_and_q_ec(nuclides.back(), 0.94278, 3.652695 * MEV);
 }
 
 // add the nuclides with beta-minus decay data from betaminusdecays.txt
@@ -1055,8 +976,8 @@ void read_spontfission_decaydata() {
       fatal_crash("fissiondecays.txt: the nuclide Z={} A={} already has decay data", z_in, a_in);
     }
     nuclides.push_back({.z = z_in, .a = a_in, .meanlife = tau_sec});
+    // read_fissionproduct_data() sets the Q value of the decay
     nuclides.back().branchprobs[DECAYTYPE_SPONTFISSION] = 1.;
-    nuclides.back().endecay_q[DECAYTYPE_SPONTFISSION] = q_fission_mev * MEV;
     // only the kinetic energy carried by the two fragments is deposited locally. The Q column of
     // this file happens to hold almost the same value, but E1 and E2 are the quantity itself.
     nuclides.back().endecay_fission = (e_1_mev + e_2_mev) * MEV;
@@ -1222,9 +1143,7 @@ void check_nuclide_data() {
       // and it cannot exceed the Q value either, since the alpha and the recoil are all the decay
       // has to give. The highest real row is Fr-221 at 1.0025, which is the precision of the
       // four-significant-figure energies, so 1% is the tolerance. This catches an E_alpha
-      // normalised to a different branching ratio than the one in the branch column: Ac-227 was
-      // tabulated against 1.419% rather than the 1.38% beside it, which left its alpha carrying
-      // 5.09 MeV out of a 5.04 MeV decay.
+      // normalised to a different branching ratio than the one in the branch column.
       assert_always((nuc.endecay_alpha * static_cast<double>(nuc.a) / (nuc.a - 4)) <
                     (1.01 * nuc.endecay_q[DECAYTYPE_ALPHA]));
     }
@@ -1247,9 +1166,15 @@ void init_nuclides(const std::span<const int> custom_zlist, const std::span<cons
 
   add_standard_nuclides();
 
-  // deliberately a copy, not a reference: the decay-data readers below add further nuclides
-  // cppcheck-suppress redundantCopyLocalConst
-  const auto standard_nuclides = nuclides;
+  // the nuclides that can have an initial abundance. Fill this set here, because the functions below add nuclides that
+  // are not standard nuclides.
+  std::set<std::tuple<int, int>> standard_and_custom_nuclides{};
+  for (const auto& nuc : nuclides) {
+    standard_and_custom_nuclides.insert({nuc.z, nuc.a});
+  }
+  for (const auto [z, a] : std::views::zip(custom_zlist, custom_alist)) {
+    standard_and_custom_nuclides.insert({z, a});
+  }
 
   add_electroncapture_betaplus_nuclides();
 
@@ -1263,9 +1188,9 @@ void init_nuclides(const std::span<const int> custom_zlist, const std::span<cons
   check_nuclide_data();
 
   printlnlog("Number of nuclides before filtering: {}", std::ssize(nuclides));
-  decaypaths = find_decaypaths(custom_zlist, custom_alist, standard_nuclides);
+  decaypaths = find_decaypaths(standard_and_custom_nuclides);
   abort_if_decaypath_has_duplicate_lambdas();
-  filter_unused_nuclides(custom_zlist, custom_alist, standard_nuclides);
+  filter_unused_nuclides(standard_and_custom_nuclides);
 
   // cache the chain-top and chain-end nuclide index of every decaypath, the He4 nuclide index, and the isotope
   // lists per atomic number (only after filter_unused_nuclides, which remaps the nuclide indices)

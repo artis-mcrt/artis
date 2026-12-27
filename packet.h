@@ -127,14 +127,10 @@ struct RpktEmissionSample {
   float absorptionfreq{0.};  // Packet::absorptionfreq at the sampled emission [Hz]
   std::array<float, 3> em_pos{NAN, NAN, NAN};  // Packet::em_pos of the sampled emission [cm]
   float em_time{-1.};  // Packet::em_time of the sampled emission [s]
-
-  auto operator<=>(const RpktEmissionSample& rhs) const = default;
 };
 
 // The empty type of Packet::rpkt_emission_sample if SAMPLE_RPKT_EMISSION is false
-struct NoRpktEmissionSample {
-  auto operator<=>(const NoRpktEmissionSample& rhs) const = default;
-};
+struct NoRpktEmissionSample {};
 
 #include "random.h"
 
@@ -196,8 +192,6 @@ struct Packet {
   // print_rpkt_emission_sample(). Every build thus compiles the code for the two types.
   [[no_unique_address]] std::conditional_t<SAMPLE_RPKT_EMISSION, RpktEmissionSample, NoRpktEmissionSample>
       rpkt_emission_sample{};
-
-  auto operator<=>(const Packet& rhs) const = default;
 };
 
 #ifdef GPU_ON

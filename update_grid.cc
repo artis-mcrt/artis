@@ -9,7 +9,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
-#include <cstdlib>
 #include <limits>
 #include <ostream>
 #include <print>
@@ -113,7 +112,7 @@ void set_ionpops_from_log_state(const int nonemptymgi, const std::vector<Signifi
     }
     // a failure leaves the element as it was, and the read-back of the caller then holds the
     // populations that the cell really has
-    static_cast<void>(nltepop_scale_ion_pops(nonemptymgi, element, ion_factors));
+    nltepop_scale_ion_pops(nonemptymgi, element, ion_factors);
     i = i_end;
   }
 }
@@ -229,29 +228,26 @@ void write_to_estimators_file(std::ostream& estimators_file, const int nonemptym
     }
 
     if (USE_LUT_PHOTOION && globals::nbfcontinua_ground > 0) {
-      std::print(estimators_file, "corrphotoionrenorm Z={:2d}", get_atomicnumber(element));
-      for (int ion = 0; ion < nions - 1; ion++) {
-        if (get_groundcontindex(element, ion) >= 0) {
-          std::print(estimators_file, "  {}: {:9.3e}", get_ionstage(element, ion),
-                     globals::corrphotoionrenorm[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) +
-                                                 get_groundcontindex(element, ion)]);
+      // write one line with the value of each ion that has a ground-level continuum
+      const auto print_groundcont_line = [&](const std::string_view label, const auto& values_groundcont_allcells) {
+        std::print(estimators_file, "{:<18} Z={:2d}", label, get_atomicnumber(element));
+        for (int ion = 0; ion < nions - 1; ion++) {
+          const int groundcontindex = get_groundcontindex(element, ion);
+          if (groundcontindex >= 0) {
+            std::print(estimators_file, "  {}: {:9.3e}", get_ionstage(element, ion),
+                       values_groundcont_allcells[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) +
+                                                  groundcontindex]);
+          }
         }
-      }
-      std::println(estimators_file);
+        std::println(estimators_file);
+      };
+      print_groundcont_line("corrphotoionrenorm", globals::corrphotoionrenorm);
       // This line keeps its label for artistools. In a cell with a thermal balance, an element with NLTE levels or
       // with FORCE_SAHA_ION_BALANCE keeps the normalised Monte Carlo estimator here. For each other element, the grid
       // update replaces it with calculate_iongamma_per_gspop(), the analytic radiative and collisional ionisation rate
       // per ground level population. That rate includes corrphotoionrenorm (see iongamma_is_zero() in ratecoeff.cc).
       // In an LTE timestep and in a grey cell, every element keeps the normalised Monte Carlo estimator.
-      std::print(estimators_file, "gammaestimator     Z={:2d}", get_atomicnumber(element));
-      for (int ion = 0; ion < nions - 1; ion++) {
-        if (get_groundcontindex(element, ion) >= 0) {
-          std::print(estimators_file, "  {}: {:9.3e}", get_ionstage(element, ion),
-                     globals::gammaestimator[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) +
-                                             get_groundcontindex(element, ion)]);
-        }
-      }
-      std::println(estimators_file);
+      print_groundcont_line("gammaestimator", globals::gammaestimator);
     }
   }
 
@@ -846,7 +842,6 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
 
   const auto tmid = globals::timesteps[nts].mid;
 
-  // Update clumping factors
   if constexpr (USE_MICROCLUMPING) {
     const double rad_vel = grid::get_modelcell_mean_radial_pos_tmin(mgi) / globals::tmin;
     const float clumpfactor = MICROCLUMPING_FACTOR(tmid, rad_vel);
@@ -877,7 +872,6 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
     // we have to calculate the electron density
     // and all the level populations
     // Normalise estimators and make sure that they are finite. Then update T_R and W using the estimators.
-    // (This could in principle also be done for empty cells)
 
     const auto sys_time_start_temperature_corrections = std::chrono::steady_clock::now();
 

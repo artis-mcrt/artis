@@ -10,8 +10,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <format>
 #include <functional>
@@ -1334,7 +1332,6 @@ void read_phixs_data() {
   };
 
   // read in photoionisation cross sections
-  phixs_file_version_exists[0] = false;
   phixs_file_version_exists[1] = inputfile_exists(phixsdata_filenames[1]);
   phixs_file_version_exists[2] = inputfile_exists(phixsdata_filenames[2]);
 
@@ -1343,11 +1340,6 @@ void read_phixs_data() {
   if (!phixs_file_version_exists[1] && !phixs_file_version_exists[2]) {
     fatal_crash("the photoionisation data needs {} or {}. Put one of these files in the model folder.",
                 phixsdata_filenames[1], phixsdata_filenames[2]);
-  }
-  if (phixs_file_version_exists[1] && phixs_file_version_exists[2]) {
-    printlnlog(
-        "Reading two phixs files: Reading phixsdata_v2.txt first so we use NPHIXSPOINTS and NPHIXSNUINCREMENT from "
-        "phixsdata_v2.txt to interpolate the phixsdata.txt data");
   }
 
   // per phixs file version: lowest level of each included ion that the file supplies a cross-section table for,
@@ -1981,13 +1973,10 @@ void read_atomicdata_files() {
 
   sort_temp_linelist(temp_linelist);
 
-  // create a shared level list and copy data across, freeing the local copy
   create_shared_levellist(temp_alllevels);
 
-  // create a linelist shared on node and then copy data across, freeing the local copy
   create_shared_linelist(temp_linelist);
 
-  // create the shared transitions list and point each transition at the sorted linelist
   create_shared_alltranslist(temp_alltranslist);
 
   for (int element = 0; element < get_nelements(); element++) {
@@ -2090,13 +2079,11 @@ void setup_nlte_levels() {
               get_atomicnumber(element), get_ionstage(element, ion), nlevels);
         }
 
-        // use the same definition as ion_has_superlevel(): autoionising levels get their own
-        // NLTE-solver slots, so they must not count towards needing a superlevel
+        // autoionising levels have their own NLTE-solver slots, so they do not count towards a superlevel
         const bool has_superlevel = ion_has_superlevel(element, ion);
         if (has_superlevel) {
-          // If there are more levels that the ground state + the number of NLTE levels then we need an extra
-          // slot to store data for the "superlevel", which is a representation of all the other levels that
-          // are not treated in detail.
+          // the extra slot holds the superlevel, which represents all levels that are not the ground level, not NLTE,
+          // and not autoionising
           globals::total_nlte_levels++;
           n_super_levels++;
         }
@@ -2192,7 +2179,6 @@ void read_parameterfile(std::span<Packet> packets) {
 #endif
     // half of the range keeps the sum with the rank offset below inside the 32-bit range of the seed
     pre_zseed = get_rng_random_seed() / 2;
-    // broadcast randomly-generated seed from rank 0 to all ranks
     MPI_Bcast_safe(pre_zseed, 0, MPI_COMM_WORLD);
     printlnlog("randomly-generated random number seed is {}", pre_zseed);
   }
@@ -2637,11 +2623,7 @@ auto calculate_timesteps(const TimeStepSizeMethod method, const double tmin, con
   return timesteps;
 }
 
-// initialise the timesteps
 void setup_timesteps() {
-  // t=globals::tmin is the start of the calculation. t=globals::tmax is the end of the calculation.
-  // globals::ntimesteps is the number of timesteps
-
   globals::timesteps = calculate_timesteps(TIMESTEP_SIZE_METHOD, globals::tmin, globals::tmax, globals::ntimesteps,
                                            TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS, TIMESTEP_SIZE_TRANSITION_TIME_DAYS);
 
