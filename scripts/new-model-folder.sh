@@ -58,8 +58,8 @@ cat << EOF
 
 The model folder '$model_folder' is ready. The next steps:
 $build_step
-  2. Put model.txt, abundances.txt (only for a model.txt of format version 1), and an atomic database into
-     '$model_folder'.
+  2. Use artistools to write the model files (model.txt and abundances.txt) into '$model_folder'.
+     Put an atomic database there too.
   3. In '$model_folder/input.txt', set the lines with the labels 1 to 3, 18, and 19 for your model.
      They hold the timesteps, the times, and the LTE and grey timesteps.
 EOF
