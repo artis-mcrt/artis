@@ -127,6 +127,12 @@ it lists the elements of the model that have no ion in `compositiondata.txt`.
 
 All models need `model.txt` for the grid, the density of each cell, and the nuclide mass fractions.
 
+Always use [artistools](https://github.com/artis-mcrt/artistools) to write the model files. Do not write them by hand or
+with your own code. `artistools inputmodel` has converters for the output of other codes, e.g. CMFGEN. The function
+`save_modeldata()` writes a model from your own profile. [Make your own model](ownmodel.md) gives the procedure.
+
+artistools writes one of two format versions:
+
 - Format version 1 requires `abundances.txt` for the element mass fractions. If the opacity needs the electron fraction,
   supply a `Ye` column in `model.txt` or a `Ye.txt` file.
 - [Format version 2](inputfiles.md#format-version-2) gives the element mass fractions in `model.txt`. Supply the
@@ -137,9 +143,6 @@ Some runs also use `recombrates.txt` for the recombination rate coefficients, e.
 artistools also writes `gridcontributions.txt` for a kilonova model, but `sn3d` does not read that file.
 
 The `tests/*_inputfiles` folders hold small models of each type: 1D spherical, 2D cylindrical, 3D Cartesian, 2D
-spherical, and 3D spherical. They are the quickest examples of the format.
+spherical, and 3D spherical.
 
-[artistools](https://github.com/artis-mcrt/artistools) makes an ARTIS model from the output of a hydrodynamic
-simulation or of a nuclear network. `artistools inputmodel` lists the converters, e.g. from CMFGEN, from the tracer
-particles of an end-to-end kilonova simulation, and from a single trajectory. `artistools inputmodel describe` gives
-the mass, the velocity structure, and the abundances of a model.
+`artistools inputmodel describe` gives the mass, the velocity structure, and the abundances of a model.

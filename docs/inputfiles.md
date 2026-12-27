@@ -89,8 +89,13 @@ The [input check](running.md#check-the-input-before-a-job) reads the same parame
 
 ## model.txt
 
-`model.txt` holds the grid, the density of each cell, and the mass fractions of the nuclides. The file has two format
-versions:
+`model.txt` holds the grid, the density of each cell, and the mass fractions of the nuclides.
+
+Use artistools to write `model.txt` and `abundances.txt`, and do not write them by hand or with your own code.
+[Make your own model](ownmodel.md) gives the procedure. Use the layouts below to read a file or to
+examine an error message of `sn3d`.
+
+The file has two format versions:
 
 - Format version 1 has a header of numbers, and `sn3d` finds the coordinates of the grid from the first lines of the
   file. Such a file holds a 1D spherical, a 2D cylindrical, or a 3D Cartesian model. This section gives its layout.
@@ -350,8 +355,9 @@ element in `X_<element>_otherstable` does not decay, and `sn3d` puts no decay en
 ## abundances.txt
 
 `abundances.txt` holds the mass fractions of the elements of each cell. These include the elements whose nuclide mass
-fractions are not in `model.txt`. The file can have comment lines. Only a model with a `model.txt` of format version
-1 has this file. A `model.txt` of [format version 2](#the-element-mass-fractions) gives the element mass fractions.
+fractions are not in `model.txt`. artistools writes this file together with [model.txt](#modeltxt). The file can have
+comment lines. Only a model with a `model.txt` of format version 1 has this file. A `model.txt` of
+[format version 2](#the-element-mass-fractions) gives the element mass fractions.
 
 The file has one row for each cell of `model.txt`, also for an empty cell, in the same sequence:
 
