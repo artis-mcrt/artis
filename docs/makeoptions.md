@@ -8,7 +8,8 @@ command `CXX`, which is `mpicxx` by default. Export the variables of other progr
 
 To add compiler flags or linker flags, export `CXXFLAGS` or `LDFLAGS` in the environment. The Makefile adds its flags
 after these values, so a flag of the Makefile wins over a conflicting flag, e.g. `-O3` over `-O2`. The name of the build
-folder does not show these values. Run `make clean` after you change them.
+folder does not show these values. Run `make clean` after you change them. The Makefile does not read `CPPFLAGS`, so put
+preprocessor flags, e.g. `-I` and `-D`, into `CXXFLAGS`.
 
 Do not set `CXXFLAGS` or `LDFLAGS` on the command line. A value on the command line replaces all the flags of the
 Makefile, e.g. `-O3` and `-lzstd`.
