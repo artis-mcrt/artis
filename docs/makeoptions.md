@@ -40,9 +40,9 @@ you change its value. `PGO=GENERATE` and `PGO=USE` share one build folder, and a
 of that folder.
 
 The name of the build folder holds `_options` and a checksum of the content of `artisoptions.h`, so the builds of
-different {term}`presets <preset>` coexist too. A change of the preset or of an option value compiles every object in a new build
-folder, and a change back to an earlier content compiles nothing again. Each edit of an option keeps the build folder
-of the old value, so run `make clean` when `build/` becomes large.
+different {term}`presets <preset>` coexist too. A change of the preset or of an option value compiles every object in a
+new build folder, and a change back to an earlier content compiles nothing again. Each edit of an option keeps the build
+folder of the old value, so run `make clean` when `build/` becomes large.
 
 `make` also makes a symlink in the repository root to each program that it builds. Each symlink points to the most
 recent build of any configuration. Look at the symlink before you copy a binary, and copy it with `cp -L` from the
@@ -54,6 +54,7 @@ repository root.
 - `make unittests` builds the unit tests (see [Testing](testing.md)).
 - `make check` runs clang-tidy over all three programs.
 - `make compile_commands.json` writes the compilation database for the clang tools.
-- `make sn3dwhole` builds `sn3d` with one compiler command over all the sources, in place of one object file for each source. The `sn3d` symlink then points at that binary.
+- `make sn3dwhole` builds `sn3d` with one compiler command over all the sources, in place of one object file for each
+  source. The `sn3d` symlink then points at that binary.
 - `make clean` removes all build folders and the three program symlinks.
 - `make help` prints one line for each target and each option. It needs no `artisoptions.h` and no compiler.

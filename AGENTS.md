@@ -233,8 +233,9 @@ important for a change of the code:
 - If the merge queue has other checksums than the pull request, merge `main` and
   get new checksums.
 - CI reads output files of each test with artistools (see "Input and output
-  files"). `tests/artistools_requirement.txt` can name a branch of artistools,
-  but the merge queue accepts only a release.
+  files"). `tests/artistools_requirement.txt` of a pull request can name a branch
+  of artistools. Change it to a release before the merge, because the CI of `main`
+  accepts only a release.
 
 These points are important for a change of a workflow:
 
