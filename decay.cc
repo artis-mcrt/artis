@@ -781,15 +781,13 @@ auto get_nucstring_z(const std::string& strnuc) -> int {
   return z;
 }
 
+// convert something like Ni56 to integer 56. The mass number must be the only text after the element symbol.
 auto get_nucstring_a(const std::string& strnuc) -> int {
-  const auto first_digit = strnuc.find_first_of("0123456789");
-  if (first_digit == 0 || first_digit == std::string::npos) {
-    fatal_crash("The nuclide '{}' must have an element symbol and a mass number.", strnuc);
-  }
-  auto mass_number = std::string_view{strnuc}.substr(first_digit);
+  const auto elsymbol_length = std::min(strnuc.find_first_of("0123456789"), strnuc.size());
+  auto mass_number_text = std::string_view{strnuc}.substr(elsymbol_length);
   int a = 0;
-  if (!parse_next_token(mass_number, a) || !mass_number.empty() || a <= 0) {
-    fatal_crash("the nuclide string '{}' must end with a positive mass number", strnuc);
+  if (!parse_next_token(mass_number_text, a) || a <= 0) {
+    fatal_crash("the nuclide string '{}' must have an element symbol and then a positive mass number", strnuc);
   }
   return a;
 }

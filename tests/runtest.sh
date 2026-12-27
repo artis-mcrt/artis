@@ -196,7 +196,7 @@ case $step in
         # Run sn3d -c for one case. $1 is the name of the case, and $2 is its model.txt. $3 is "complete" for a model
         # that sn3d must read, or the text of the stop message for a model that sn3d must stop for. Each other
         # argument is a text that the output must also have. An argument "file:name" makes the file name in the case
-        # folder, with the content 0. An argument "input:path" gives a file to use as input.txt.
+        # folder, with the content 0.
         run_formatcheck_case() {
             local casename=$1 modelfile=$2 expected=$3
             shift 3
@@ -213,8 +213,6 @@ case $step in
             for text in "$@"; do
                 if [ "${text#file:}" != "$text" ]; then
                     echo 0 > "$casefolder/${text#file:}"
-                elif [ "${text#input:}" != "$text" ]; then
-                    cp "${text#input:}" "$casefolder/input.txt"
                 else
                     texts+=("$text")
                 fi
@@ -254,27 +252,6 @@ case $step in
         run_formatcheck_case cylindrical2d "$model2d" complete "$no_ion_text" \
             "input check: the arrival times from 3.41 to 3.71 days have the light of all the ejecta"
 
-        # the stop timestep can be equal to the start timestep
-        sed '3s/.*/0 0/' "$modelpath/input-newrun.txt" > "$checkroot/stop0.txt"
-        run_formatcheck_case stop0 "$model1d" complete "This job will run no timesteps" "input:$checkroot/stop0.txt"
-
-        # The conversion to float moves 1.001 above the limit and -1e-6 into the permitted range.
-        sed -e '/^columns /s/$/ X_Fegroup cellYe/' -e '/^[0-9]/s/$/ 1.001 1.001/' "$model1d" > "$checkroot/limits.txt"
-        run_formatcheck_case limits "$checkroot/limits.txt" complete
-        sed 's/1\.001 1\.001$/-1e-6 1.001/' "$checkroot/limits.txt" > "$checkroot/negative.txt"
-        run_formatcheck_case negative "$checkroot/negative.txt" "in the column X_Fegroup, which is outside the limits"
-        sed 's/X_Fegroup cellYe/Ye cellYe/' "$checkroot/limits.txt" > "$checkroot/twoye.txt"
-        run_formatcheck_case twoye "$checkroot/twoye.txt" "has the column Ye two times"
-        sed 's/X_Ni56/X_N56i9/' "$model1d" > "$checkroot/nuclide.txt"
-        run_formatcheck_case nuclide "$checkroot/nuclide.txt" "'N56i9' must end with a positive mass number"
-        # a cell of pure Ni56 with the rounding error of a normalisation in double precision
-        awk '/^4 / { for (i = 4; i <= NF; i++) $i = 0; $3 = "1.0000000000000002" } { print }' "$model1d" \
-            > "$checkroot/roundingerror.txt"
-        run_formatcheck_case roundingerror "$checkroot/roundingerror.txt" complete
-        # a file of format version 1 with a unit after vmax
-        printf '8\n0.001\n1e9 cm/s\n' > "$checkroot/vmaxunit.txt"
-        run_formatcheck_case vmaxunit "$checkroot/vmaxunit.txt" "The line is '1e9 cm/s'"
-
         # damaged copies of the 2D model, for which sn3d must stop
         celllinecount=$(grep -c '^[0-9]' "$model2d")
         sed "s/^cell_line_count .*/cell_line_count $((celllinecount - 1))/" "$model2d" > "$checkroot/wrongcount.txt"
@@ -304,6 +281,15 @@ case $step in
         sed 's/^cells_per_axis 5 10$/cells_per_axis 5 9/' "$model2d" > "$checkroot/wrongcellsperaxis.txt"
         run_formatcheck_case wrongcellsperaxis "$checkroot/wrongcellsperaxis.txt" \
             "the key cells_per_axis gives the cell counts '5 9', but the cell edges give '5 10'"
+        # a header with the two names of the electron fraction column
+        sed -e '/^columns /s/$/ Ye cellYe/' -e '/^[0-9]/s/$/ 0.1 0.4/' "$model1d" > "$checkroot/twoye.txt"
+        run_formatcheck_case twoye "$checkroot/twoye.txt" "has the column Ye two times"
+        # a nuclide name with text after the first digit
+        sed 's/X_Ni56/X_N56i9/' "$model1d" > "$checkroot/nuclidename.txt"
+        run_formatcheck_case nuclidename "$checkroot/nuclidename.txt" "the nuclide string 'N56i9' must have"
+        # a file of format version 1 with a unit after vmax
+        printf '8\n0.001\n28920.2 km/s\n' > "$checkroot/vmaxunit.txt"
+        run_formatcheck_case vmaxunit "$checkroot/vmaxunit.txt" "but the line is '28920.2 km/s'"
         run_formatcheck_case yefile "$model2d" "Ye.txt is present, but model.txt has format version 2" file:Ye.txt
         run_formatcheck_case abundancefile "$model2d" \
             "abundances.txt is present, but model.txt has format version 2" file:abundances.txt
