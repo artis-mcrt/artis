@@ -281,6 +281,15 @@ case $step in
         sed 's/^cells_per_axis 5 10$/cells_per_axis 5 9/' "$model2d" > "$checkroot/wrongcellsperaxis.txt"
         run_formatcheck_case wrongcellsperaxis "$checkroot/wrongcellsperaxis.txt" \
             "the key cells_per_axis gives the cell counts '5 9', but the cell edges give '5 10'"
+        # a header with the two names of the electron fraction column
+        sed -e '/^columns /s/$/ Ye cellYe/' -e '/^[0-9]/s/$/ 0.1 0.4/' "$model1d" > "$checkroot/twoye.txt"
+        run_formatcheck_case twoye "$checkroot/twoye.txt" "has the column Ye two times"
+        # a nuclide name with text after the first digit
+        sed 's/X_Ni56/X_N56i9/' "$model1d" > "$checkroot/nuclidename.txt"
+        run_formatcheck_case nuclidename "$checkroot/nuclidename.txt" "the nuclide string 'N56i9' must have"
+        # a file of format version 1 with a unit after vmax
+        printf '8\n0.001\n28920.2 km/s\n' > "$checkroot/vmaxunit.txt"
+        run_formatcheck_case vmaxunit "$checkroot/vmaxunit.txt" "but the line is '28920.2 km/s'"
         run_formatcheck_case yefile "$model2d" "Ye.txt is present, but model.txt has format version 2" file:Ye.txt
         run_formatcheck_case abundancefile "$model2d" \
             "abundances.txt is present, but model.txt has format version 2" file:abundances.txt
