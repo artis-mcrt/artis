@@ -1091,26 +1091,30 @@ void set_element_pops_lte(const int nonemptymgi, const int element) {
 // row-major so that the rate matrix assembled in a flat std::vector can be mapped without a copy
 using RowMajorMatrixXd = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
 
-// The normalisation row can move a zero pivot to a different column from that of an isolated level.
-[[nodiscard]] auto lumatrix_is_singular(const RowMajorMatrixXd& lumatrix, const int element, const int first_ion_used,
-                                        const int nions_used) -> bool {
+// Report whether the LU decomposition of the NLTE rate matrix has a zero or non-finite pivot. The position of the pivot
+// does not identify the level that causes it. A level without rates has a zero row, and the elimination can move this
+// row to the end. The zero pivot is then at the last level. The log thus names each level with a zero diagonal element
+// in the rate matrix, which is a level with no rate to another level.
+[[nodiscard]] auto nlte_matrix_is_singular(const Eigen::Ref<const RowMajorMatrixXd>& rate_matrix,
+                                           const RowMajorMatrixXd& lumatrix, const int element,
+                                           const int first_ion_used, const int nions_used) -> bool {
   bool is_singular = false;
   for (Eigen::Index i = 0; i < lumatrix.rows(); i++) {
-    const double matrixelement = lumatrix(i, i);
-    if (matrixelement == 0. || !std::isfinite(matrixelement)) {
-      if (!is_singular) {
-        printlog("  [error] cell {} ts {}: NLTE matrix is singular for element Z={} (", nltelog.modelgridindex,
-                 nltelog.timestep, get_atomicnumber(element));
-      }
-      printlog("{}pivot {:g} in column {} for", is_singular ? ", " : "", matrixelement, i);
+    const double pivot = lumatrix(i, i);
+    is_singular = is_singular || pivot == 0. || !std::isfinite(pivot);
+  }
+  if (!is_singular) {
+    return false;
+  }
+  printlog("  [error] cell {} ts {}: NLTE matrix is singular for element Z={} (levels with no rate to another level:",
+           nltelog.modelgridindex, nltelog.timestep, get_atomicnumber(element));
+  for (Eigen::Index i = 0; i < rate_matrix.rows(); i++) {
+    if (rate_matrix(i, i) == 0.) {
       printlog_nlte_vector_index(i, element, first_ion_used, nions_used);
-      is_singular = true;
     }
   }
-  if (is_singular) {
-    printlnlog(")");
-  }
-  return is_singular;
+  printlnlog(")");
+  return true;
 }
 
 // The non-finite detection in this solver relies on std::isfinite and NaN comparisons keeping their IEEE semantics,
@@ -1199,7 +1203,8 @@ constexpr double RELATIVE_RESIDUAL_WARN_TOLERANCE = 1e-8;
   THREADLOCALONHOST Eigen::PartialPivLU<RowMajorMatrixXd> eigen_rate_matrix_lu;
 
   eigen_rate_matrix_lu.compute(eigen_rate_matrix);
-  if (lumatrix_is_singular(eigen_rate_matrix_lu.matrixLU(), element, first_ion_used, nions_used)) {
+  if (nlte_matrix_is_singular(eigen_rate_matrix, eigen_rate_matrix_lu.matrixLU(), element, first_ion_used,
+                              nions_used)) {
     return false;
   }
 
@@ -1690,9 +1695,6 @@ void nltepop_apply_solution(const int element, const int nonemptymgi, const int 
   if (print_detailed_level_stats) {
     const int ionstage = 2;
     const int ion = ionstage - get_ionstage(element, 0);
-    if (ion < first_ion_used || ion >= first_ion_used + nions_used - 1) {
-      return;
-    }
 
     const int nlevels = get_nlevels_excited_nlte(element, ion) + (ion_has_superlevel(element, ion) ? 1 : 0);
     for (int level = 0; level <= nlevels; level++) {
