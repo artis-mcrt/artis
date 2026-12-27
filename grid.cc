@@ -62,6 +62,8 @@ std::vector<double> totmassnuclide{};  // total mass of each nuclide in the ejec
 // blanks. The nuclide-mass rescale in init_grid() adds this to the mapped total. The rescale then
 // corrects only the discretisation error, and the blanked mass stays removed.
 std::vector<double> totmassnuclide_blanked{};
+double tot_initenergyq_input = 0.;  // the energy of the q column of the input model at tmin [erg]
+double tot_initenergyq_blanked = 0.;  // the part in the cells that FORCE_SPHERICAL_ESCAPE_SURFACE blanked [erg]
 
 MPI_shared_array<float> initmassfracuntrackedstable_allcells{};
 MPI_shared_array<int> elements_uppermost_ion_allcells{};  // Highest ion index that has a significant population
@@ -171,6 +173,7 @@ void allocate_nonemptymodelcells() {
   const bool track_blanked_mass = FORCE_SPHERICAL_ESCAPE_SURFACE && (get_modelgridtype() != get_propgridtype());
   std::vector<double> blanked_assocvolume(track_blanked_mass ? get_npts_model() : 0, 0.);
   totmassnuclide_blanked.assign(decay::get_num_nuclides(), 0.);
+  tot_initenergyq_blanked = 0.;
 
   if constexpr (FORCE_SPHERICAL_ESCAPE_SURFACE) {
     reserve_resize(propcell_outside_escape_surface, ngrid);
@@ -229,6 +232,7 @@ void allocate_nonemptymodelcells() {
         for (int nucindex = 0; nucindex < decay::get_num_nuclides(); nucindex++) {
           totmassnuclide_blanked[nucindex] += mass_blanked * get_modelinitnucmassfrac(mgi, nucindex);
         }
+        tot_initenergyq_blanked += mass_blanked * get_initenergyq(mgi);
       }
     }
   }
@@ -344,6 +348,19 @@ void allocate_nonemptymodelcells() {
       static_cast<ptrdiff_t>(get_nonempty_npts_model()) * globals::total_nlte_levels * sizeof(double) / 1024. / 1024.);
 }
 
+// Return the midpoint of a cell of the Cartesian grid at tmin. In a mirrored model, a cell with z < 0 uses the z values
+// of its mirror cell. Rounding then cannot give the two cells different model cells.
+[[nodiscard]] auto get_cartesian_cell_midpoint_tmin(const int cellindex) -> Vec3d {
+  const int index_z = get_cellcoordindex(cellindex, 2);
+  const int index_z_upper = model_mirror_z ? std::max(index_z, ncoordgrid[2] - 1 - index_z) : index_z;
+  const int cellindex_upper_z = cellindex + ((index_z_upper - index_z) * ncoordgrid[0] * ncoordgrid[1]);
+  return Vec3d{
+      (get_cellcoordmin(cellindex, 0) + get_cellcoordmax(cellindex, 0)) / 2,
+      (get_cellcoordmin(cellindex, 1) + get_cellcoordmax(cellindex, 1)) / 2,
+      (get_cellcoordmin(cellindex_upper_z, 2) + get_cellcoordmax(cellindex_upper_z, 2)) / 2,
+  };
+}
+
 // Map 1D spherical model grid onto 3D Cartesian propagation grid
 void map_1dmodelto3dgrid() {
   for (int cellindex = 0; cellindex < ngrid; cellindex++) {
@@ -364,21 +381,15 @@ void map_1dmodelto3dgrid() {
 // Map 2D cylindrical model onto 3D Cartesian propagation grid
 void map_2dmodelto3dgrid() {
   for (int cellindex = 0; cellindex < ngrid; cellindex++) {
-    // map to 3D Cartesian grid
-    const auto pos_mid = Vec3d{
-        (get_cellcoordmin(cellindex, 0) + get_cellcoordmax(cellindex, 0)) / 2,
-        (get_cellcoordmin(cellindex, 1) + get_cellcoordmax(cellindex, 1)) / 2,
-        (get_cellcoordmin(cellindex, 2) + get_cellcoordmax(cellindex, 2)) / 2,
-    };
+    const auto pos_mid = get_cartesian_cell_midpoint_tmin(cellindex);
 
     const double rcylindrical = std::sqrt(pow2(pos_mid[0]) + pow2(pos_mid[1]));
 
     // 2D grid is uniform so rcyl and z indices can be calculated with no lookup
     const int n_rcyl = static_cast<int>(rcylindrical / globals::tmin / globals::vmax * ncoord_model[0]);
-    // the z axis of a mirrored model starts at the plane z = 0, and a cell with z < 0 takes its mirror cell
     const int n_z =
         model_mirror_z
-            ? static_cast<int>(std::abs(pos_mid[2]) / globals::tmin / globals::vmax * ncoord_model[1])
+            ? static_cast<int>(pos_mid[2] / globals::tmin / globals::vmax * ncoord_model[1])
             : static_cast<int>(((pos_mid[2] / globals::tmin) + globals::vmax) / (2 * globals::vmax) * ncoord_model[1]);
 
     if (n_rcyl >= 0 && n_rcyl < ncoord_model[0] && n_z >= 0 && n_z < ncoord_model[1]) {
@@ -399,11 +410,7 @@ void map_2dmodelto3dgrid() {
 // model cell that holds its midpoint.
 void map_sphericalmodelto3dgrid() {
   for (int cellindex = 0; cellindex < ngrid; cellindex++) {
-    const auto pos_mid = Vec3d{
-        (get_cellcoordmin(cellindex, 0) + get_cellcoordmax(cellindex, 0)) / 2,
-        (get_cellcoordmin(cellindex, 1) + get_cellcoordmax(cellindex, 1)) / 2,
-        (get_cellcoordmin(cellindex, 2) + get_cellcoordmax(cellindex, 2)) / 2,
-    };
+    const auto pos_mid = get_cartesian_cell_midpoint_tmin(cellindex);
     const int mgi = get_spherical_model_mgi_from_pos_tmin(pos_mid);
     // the corner cells outside the outermost shell are empty, and so is a cell of a model cell with zero density
     set_propcell_modelgridindex(cellindex, (mgi >= 0 && modelgrid_input[mgi].rhoinit > 0) ? mgi : -1);
@@ -751,6 +758,7 @@ void set_rho_tmin(const int modelgridindex, const float x) { modelgrid_input[mod
 void calc_modelinit_totmassnuclides() {
   mtot_input = 0.;
   mfegroup = 0.;
+  tot_initenergyq_input = 0.;
 
   totmassnuclide.assign(decay::get_num_nuclides(), 0.);
 
@@ -764,6 +772,7 @@ void calc_modelinit_totmassnuclides() {
       }
 
       mfegroup += mass_in_shell * get_ffegrp(mgi);
+      tot_initenergyq_input += mass_in_shell * get_initenergyq(mgi);
     }
   }
 }
@@ -1028,6 +1037,15 @@ void do_MPI_Bcast_nlte_solution_ranges(const ptrdiff_t nstart_nonempty, const pt
                  root_node_id, globals::mpi_comm_internode);
 }
 
+[[nodiscard]] auto get_kappagrey_from_Ye(const float Ye) -> double {
+  // Each upper limit includes equality. Use the precision of the electron fraction in the model.
+  constexpr auto kappa_table = std::to_array<std::pair<float, double>>(
+      {{0.10F, 19.5}, {0.15F, 32.2}, {0.20F, 22.3}, {0.25F, 5.6}, {0.30F, 5.36}, {0.35F, 3.3}});
+  const auto* const entry =
+      std::ranges::find_if(kappa_table, [Ye](const auto& ye_kappa) { return Ye <= ye_kappa.first; });
+  return (entry != kappa_table.end()) ? entry->second : 0.96;
+}
+
 [[nodiscard]] auto calculate_cell_kappagrey(const int nonemptymgi) -> float {
   const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
   if (get_rho_tmin(mgi) <= 0.) {
@@ -1053,12 +1071,7 @@ void do_MPI_Bcast_nlte_solution_ranges(const ptrdiff_t nstart_nonempty, const pt
             mgi);
       }
 
-      // pairs of (upper Ye limit, kappa [cm^2/g])
-      constexpr auto kappa_table = std::to_array<std::pair<double, double>>(
-          {{0.1, 19.5}, {0.15, 32.2}, {0.20, 22.3}, {0.25, 5.6}, {0.30, 5.36}, {0.35, 3.3}});
-      const auto* const entry =
-          std::ranges::find_if(kappa_table, [Ye](const auto& ye_kappa) { return Ye <= ye_kappa.first; });
-      kappa = (entry != kappa_table.end()) ? entry->second : 0.96;
+      kappa = get_kappagrey_from_Ye(Ye);
       break;
     }
 
@@ -1071,7 +1084,8 @@ void do_MPI_Bcast_nlte_solution_ranges(const ptrdiff_t nstart_nonempty, const pt
       double X_lan = 0.;
       for (int element = 0; element < get_nelements(); element++) {
         const int z = get_atomicnumber(element);
-        if (z >= 57 && z <= 71) {
+        // the lanthanide fraction of Just et al. (2022) holds the lanthanides and the actinides
+        if ((z >= 57 && z <= 71) || (z >= 89 && z <= 103)) {
           X_lan += get_elem_massfrac(nonemptymgi, element);
         }
       }
@@ -1324,6 +1338,29 @@ void init_grid() {
             "init_grid: the mapping to the propagation grid gives no cell with Z={} A={}, which has mass in the "
             "model. Use a finer grid.",
             decay::get_nuc_z(nucindex), decay::get_nuc_a(nucindex));
+      }
+    }
+
+    if constexpr (INITIAL_PACKETS_ON) {
+      // the trapped radiation energy has the same volume error
+      double tot_initenergyq_mapped = tot_initenergyq_blanked;
+      for (int nonemptymgi = 0; nonemptymgi < get_nonempty_npts_model(); nonemptymgi++) {
+        const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
+        tot_initenergyq_mapped += get_initenergyq(mgi) * get_rho_tmin(mgi) * get_modelcell_assocvolume_tmin(mgi);
+      }
+      if (tot_initenergyq_mapped > 0.) {
+        const double ratio = tot_initenergyq_input / tot_initenergyq_mapped;
+        printlnlog("The mapping multiplies the q energy of each cell by {:g} to keep the total of the model {:g} [erg]",
+                   ratio, tot_initenergyq_input);
+        for (int nonemptymgi = 0; nonemptymgi < get_nonempty_npts_model(); nonemptymgi++) {
+          const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
+          modelgrid_input[mgi].initenergyq = static_cast<float>(get_initenergyq(mgi) * ratio);
+        }
+      } else if (tot_initenergyq_input > 0.) {
+        fatal_crash(
+            "init_grid: the mapping to the propagation grid gives no cell with q energy, but the model has {:g} [erg]. "
+            "Use a finer grid.",
+            tot_initenergyq_input);
       }
     }
   }

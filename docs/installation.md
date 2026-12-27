@@ -18,7 +18,9 @@ The [end-to-end tests](testing.md#the-end-to-end-tests) also need these programs
 - Python 3.11 or later as `python3`. The `exspec` step calls `scripts/mergeangleres.py` even for a 1D model.
 - The commands `zstd`, `zstdcat`, `md5sum`, `curl`, `tar`, `xz`, `perl`, and `rsync`.
 
-[uv](https://docs.astral.sh/uv/) is separate from the build. It gives artistools and runs the Python helper scripts of `scripts/`. On an HPC cluster, a module or a spack command gives the compiler and the MPI library. For the clusters that we use, the top of the Slurm script in `scripts/artis-*.sh` holds the commands that work.
+[uv](https://docs.astral.sh/uv/) is separate from the build. It gives artistools and runs the Python helper scripts of
+`scripts/`. On an HPC cluster, a module or a spack command gives the compiler and the MPI library. For the clusters that
+we use, the top of the Slurm script in `scripts/artis-*.sh` holds the commands that work.
 
 With Open MPI, select the compiler with an environment variable:
 
@@ -50,7 +52,8 @@ The homebrew LLVM gives clang, clang-format, clang-tidy, and the clangd language
 
 - The MPI library must come from the system, e.g. from a module on a cluster.
 - To use the gcc of pixi for the commands below, start `pixi shell` first.
-- If the link stops with undefined references from the MPI library, export `LDFLAGS` with `-Wl,-rpath-link`. Give it the folders of the libraries that the MPI library needs. The job scripts for Leonardo and Virgo show examples.
+- If the link stops with undefined references from the MPI library, export `LDFLAGS` with `-Wl,-rpath-link`. Give it the
+  folders of the libraries that the MPI library needs. The job scripts for Leonardo and Virgo show examples.
   [Build in a login shell on Virgo](clusters.md#build-in-a-login-shell-on-virgo) explains the lines for Virgo.
 
 ## Parallel builds
@@ -63,15 +66,18 @@ export MAKEFLAGS="--jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
 
 ## Select a preset and build
 
-The build needs an `artisoptions.h` in the repository root. That file is gitignored. Symlink one of the {term}`presets <preset>` to it:
+The build needs an `artisoptions.h` in the repository root. That file is gitignored. Symlink one of the
+{term}`presets <preset>` to it:
 
 ```sh
 ln -s artisoptions_classic.h artisoptions.h
 make
 ```
 
-[Option presets](presets.md) says what each preset is for and why it is a symlink, and [Compile-time options](options.md) describes every option.
+[Option presets](presets.md) says what each preset is for and why it is a symlink, and
+[Compile-time options](options.md) describes every option.
 
-`make` builds `sn3d` and `exspec`, and it makes a symlink in the repository root to each program. Each set of make options and each content of `artisoptions.h` has its own build folder (see [Make options](makeoptions.md)).
+`make` builds `sn3d` and `exspec`, and it makes a symlink in the repository root to each program. Each set of make
+options and each content of `artisoptions.h` has its own build folder (see [Make options](makeoptions.md)).
 
 `make help` prints one line for each target and each option of `make`.
