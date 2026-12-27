@@ -5,7 +5,6 @@
 #define ATOMIC_H
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <span>
@@ -26,10 +25,23 @@ inline int includedions = 0;
 // number of levels of all elements combined
 inline int includedlevels = 0;
 
-// last photoion cross section point as a factor of nu_edge = last_phixs_nuovernuedge
+// The upper limit of the photoionisation integrals in units of nu_edge.
 inline double last_phixs_nuovernuedge;
+inline int phixs_interval_count;
 
-// return the number of levels of all elements combined
+inline void set_phixs_integration_range(const bool use_v2_grid) {
+  if (use_v2_grid) {
+    // A small step can cause large errors if we derive the count from the rounded frequency ratio.
+    phixs_interval_count = globals::NPHIXSPOINTS - 1;
+    last_phixs_nuovernuedge = 1. + (globals::NPHIXSNUINCREMENT * phixs_interval_count);
+  } else {
+    // Without phixsdata_v2.txt, the integrals stop at 10 * nu_edge before the last table point.
+    last_phixs_nuovernuedge = 10.;
+    phixs_interval_count = static_cast<int>(std::round((last_phixs_nuovernuedge - 1.) / globals::NPHIXSNUINCREMENT));
+  }
+  assert_always(phixs_interval_count >= 0 && phixs_interval_count < globals::NPHIXSPOINTS);
+}
+
 [[gnu::pure]] inline auto get_includedlevels() -> int { return includedlevels; }
 
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC inline auto get_nelements() -> int {
@@ -256,9 +268,6 @@ DEVICE_FUNC inline auto get_nphixstargets(const int element, const int ion, cons
   for (int element = 0; element < get_nelements(); element++) {
     const int nions = get_nions(element);
     for (int ion = 0; ion < nions; ion++) {
-      if (get_nlevels(element, ion) == 0) {
-        continue;
-      }
       const int level = uniquelevelindex - get_ionuniquelevelindexstart(element, ion);
       if (level >= 0 && level < get_nlevels(element, ion)) {
         assert_testmodeonly(get_uniquelevelindex(element, ion, level) == uniquelevelindex);
@@ -359,7 +368,6 @@ inline void update_includedionslevels_maxnions() {
   return globals::elements[element].ions[ion].nlevels_excited_nlte;
 }
 
-// Get the number of autoionising levels for an ion
 [[gnu::pure]] [[nodiscard]] inline auto get_nlevels_autoion(const int element, const int ion) -> int {
   testmodeassert_valid_ion(element, ion);
   return globals::elements[element].ions[ion].nlevels_autoion;

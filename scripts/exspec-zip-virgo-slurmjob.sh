@@ -26,9 +26,6 @@ if [ ! -x "$PIXI_HOME/envs/gxx/bin/g++" ]; then
 fi
 
 eval `spack load --first --sh openmpi%gcc`
-# ARTIS no longer uses GSL. An older version needs both of these lines.
-#eval `spack load --first --sh gsl%gcc`
-#export LD_LIBRARY_PATH=$(gsl-config --prefix)/lib/:$LD_LIBRARY_PATH
 
 # the line of the CPU type below uses this compiler
 export OMPI_CXX="$PIXI_HOME/envs/gxx/bin/g++"
@@ -41,11 +38,11 @@ cd "${SLURM_SUBMIT_DIR:?}" || exit 1
 echo "CPU type: $("$OMPI_CXX" -march=native -Q --help=target | grep -- '-march=  ' | cut -f3)"
 
 source ./artis/scripts/corehours-before.sh
-echo "$(date): before exspec"
+echo "$(LC_ALL=C date): before exspec"
 
 source ./artis/scripts/run-exspec-if-needed.sh
 
 source ./artis/scripts/exspec-after.sh
 
-echo "$(date): after exspec finished"
+echo "$(LC_ALL=C date): after exspec finished"
 source ./artis/scripts/corehours-after.sh

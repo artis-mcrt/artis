@@ -20,7 +20,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
-#include <cstdlib>
 #include <functional>
 #include <map>
 #include <numeric>
@@ -92,10 +91,7 @@ struct ShellParams {
   // the average kinetic energy released in Auger electrons after making a hole in this shell
   float en_auger_ev{NAN};
 
-  ShellParams() {
-    std::ranges::fill(prob_num_auger, 0.);
-    prob_num_auger[0] = 1.;
-  }
+  ShellParams() { prob_num_auger[0] = 1.; }
 };
 
 std::vector<ShellParams> colliondata;
@@ -416,7 +412,7 @@ void read_auger_data() {
 
     const int element = get_elementindex(Z);
 
-    if (element >= 0 && get_ionstage(element, 0) <= ionstage &&
+    if (element >= 0 && get_nions(element) > 0 && get_ionstage(element, 0) <= ionstage &&
         ionstage < (get_ionstage(element, 0) + get_nions(element))) {
       float ionpot_ev = -1;
       float en_auger_ev_total_nocorrection = -1;
@@ -440,7 +436,6 @@ void read_auger_data() {
         std::array<char, 6> strprob{"00000"};
         assert_always(sscanf(strline.substr(linepos).c_str(), "%5c%n", strprob.data(), &offset) == 1);
         assert_always(offset == 5);
-        strprob[5] = '\0';
 
         int probnaugerelece4 = -1;
         assert_always(sscanf(strprob.data(), "%d", &probnaugerelece4) == 1);
@@ -585,7 +580,7 @@ void read_collion_data() {
     collionrow.ionstage = collionrow.Z - nelec + 1;
 
     const int element = get_elementindex(collionrow.Z);
-    if (element < 0 || collionrow.ionstage < get_ionstage(element, 0) ||
+    if (element < 0 || get_nions(element) == 0 || collionrow.ionstage < get_ionstage(element, 0) ||
         collionrow.ionstage > get_ionstage(element, get_nions(element) - 1)) {
       continue;
     }
@@ -688,32 +683,6 @@ auto get_possible_nt_excitation_count() -> int {
     }
   }
   return ntexcitationcount;
-}
-
-// Set the cell to the Axelrod fractions and to no effective ion potentials. These values apply until the
-// first Spencer-Fano solution of the cell.
-void set_axelrod_solution(const ptrdiff_t nonemptymgi) {
-  nt_solution[nonemptymgi].frac_heating = 0.97;
-  nt_solution[nonemptymgi].frac_ionisation = 0.03;
-
-  nt_solution[nonemptymgi].nneperion_when_solved = -1.;
-  nt_solution[nonemptymgi].timestep_last_solved = -1;
-
-  nt_solution[nonemptymgi].excitations_list_count = 0;
-  nt_solution[nonemptymgi].frac_excitation_of_stored_list = 0.;
-
-  for (int uniqueionindex = 0; uniqueionindex < get_includedions(); uniqueionindex++) {
-    auto& celliondata = get_cell_allions_data(nonemptymgi)[uniqueionindex];
-    celliondata.eff_ionpot = 0.;
-
-    std::ranges::fill(celliondata.prob_num_auger, 0.);
-    celliondata.prob_num_auger[0] = 1.;
-    std::ranges::fill(celliondata.frac_deposition_ionisation_by_numaugerelec, 0.);
-
-    const auto [element, ion] = get_ionfromuniqueionindex(uniqueionindex);
-    assert_always(fabs(get_auger_probability(nonemptymgi, element, ion, 0) - 1.0) < 1e-3);
-  }
-  check_auger_probabilities(nonemptymgi);
 }
 
 // Find the lowest energy point >= energy_ev
@@ -1085,8 +1054,6 @@ auto calculate_nt_frac_ionisation_shell(const int nonemptymgi, const int element
 // non-thermal ionisation rate coefficient (multiply by population to get rate)
 auto nt_ionisation_ratecoeff_wfapprox(const int nonemptymgi, const int element, const int ion) -> double {
   const double deposition_rate_density = get_ntlepton_deposition_rate_density(nonemptymgi);
-  // the rate coefficient is the deposition rate density divided by the total ion density and by the work per
-  // ion pair
   return deposition_rate_density / get_nnion_tot(nonemptymgi) * get_oneoverw_approx_axelrod(element, ion, nonemptymgi);
 }
 
@@ -1324,8 +1291,6 @@ void xs_excitation_for_each(const int alltransindex, const double statweight_low
   const int en_startindex = get_energyindex_ev_gteq(epsilon_trans_ev - (0.5 * DELTA_E));
 
   // U = en / epsilon
-  // g_bar = mewe_D * std::log(U) + mewe_A
-  // xs = constantfactor * g_bar / engrid_mid(j)
   const double logepsilon = std::log(epsilon_trans_ev);
   for (int j = en_startindex; j < SFPTS; j++) {
     const double logU = logengrid_mid[j] - logepsilon;
@@ -1752,8 +1717,6 @@ struct ExcitationBand {
 // (a std::map keyed by band width keeps the iteration order deterministic for reproducible builds)
 void sfmatrix_accumulate_excitation(std::map<int, ExcitationBand>& excitationbands, const int nonemptymgi,
                                     const int element, const int ion) {
-  // excitation terms
-
   const int nlevels_all = get_nlevels(element, ion);
   const int nlevels = (nlevels_all > NTEXCITATION_MAXNLEVELS_LOWER) ? NTEXCITATION_MAXNLEVELS_LOWER : nlevels_all;
 
@@ -2193,18 +2156,45 @@ auto sfmatrix_solve(const std::span<const double> sfmatrixuppertri) -> std::arra
   }
 
   assert_always(error_best >= 0.);
-  std::ranges::copy(yvec_best, yvec_arr.begin());
 
   if (error_best > acceptable_residual) {
     printlnlog("  SF solver iterative refinement: best solution vector has a max residual of {:g}", error_best);
   }
 
-  assert_always(std::ranges::all_of(yvec_arr, [](double y) { return y >= 0.; }));
+  assert_always(std::ranges::all_of(yvec_best, [](double y) { return y >= 0.; }));
 
-  return yvec_arr;
+  return yvec_best;
 }
 
 }  // anonymous namespace
+
+// Set the cell to the Axelrod fractions and to no effective ion potentials. These values apply until the
+// next Spencer-Fano solution of the cell. Return true if the cell had a Spencer-Fano solution.
+auto set_axelrod_solution(const ptrdiff_t nonemptymgi) -> bool {
+  const bool had_spencerfano_solution = nt_solution[nonemptymgi].timestep_last_solved >= 0;
+  nt_solution[nonemptymgi].frac_heating = 0.97;
+  nt_solution[nonemptymgi].frac_ionisation = 0.03;
+
+  nt_solution[nonemptymgi].nneperion_when_solved = -1.;
+  nt_solution[nonemptymgi].timestep_last_solved = -1;
+
+  nt_solution[nonemptymgi].excitations_list_count = 0;
+  nt_solution[nonemptymgi].frac_excitation_of_stored_list = 0.;
+
+  for (int uniqueionindex = 0; uniqueionindex < get_includedions(); uniqueionindex++) {
+    auto& celliondata = get_cell_allions_data(nonemptymgi)[uniqueionindex];
+    celliondata.eff_ionpot = 0.;
+
+    std::ranges::fill(celliondata.prob_num_auger, 0.);
+    celliondata.prob_num_auger[0] = 1.;
+    std::ranges::fill(celliondata.frac_deposition_ionisation_by_numaugerelec, 0.);
+
+    const auto [element, ion] = get_ionfromuniqueionindex(uniqueionindex);
+    assert_always(fabs(get_auger_probability(nonemptymgi, element, ion, 0) - 1.0) < 1e-3);
+  }
+  check_auger_probabilities(nonemptymgi);
+  return had_spencerfano_solution;
+}
 
 // Solve U * x = b for x, where U is the compacted upper triangular matrix (indexed via uppertriangular()).
 // The loop structure is frozen. Back substitution bottom-up over row panels, with one in-order dot product per
@@ -2251,11 +2241,7 @@ void solve_upper_triangular(const std::span<const double> sfmatrixuppertri, cons
 void init() {
   const ptrdiff_t nonempty_npts_model = grid::get_nonempty_npts_model();
 
-  ntlepton_deposition_rate_density_all_cells = MPI_shared_array<double>(nonempty_npts_model);
-
-  if (globals::rank_in_node == 0) {
-    std::ranges::fill(ntlepton_deposition_rate_density_all_cells, -1.);
-  }
+  ntlepton_deposition_rate_density_all_cells = MPI_shared_array<double>(nonempty_npts_model, -1.);
 
   if (NT_SCHEME == NonThermalScheme::NT_OFF) {
     return;
@@ -2766,9 +2752,9 @@ void reset_stats() { nt_energy_deposited = 0.; }
 void print_stats(const double modelvolume, const double deltat) {
   const double deposition_rate_density_montecarlo = nt_energy_deposited / EV / modelvolume / deltat;
 
-  // nt_energy_deposited includes the gamma, lepton, alpha, and fission deposition. modelvolume includes the
-  // empty cells.
-  printlnlog("mean non-thermal deposition rate density over the model volume = {:g} [eV/s/cm^3]",
+  // nt_energy_deposited includes the gamma, lepton, alpha, and fission deposition. modelvolume holds only the
+  // non-empty cells.
+  printlnlog("mean non-thermal deposition rate density over the volume of the non-empty cells = {:g} [eV/s/cm^3]",
              deposition_rate_density_montecarlo);
 }
 

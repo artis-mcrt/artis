@@ -94,14 +94,7 @@ The model folder also holds the following files.
 
   The level indices start at 0 in each ion. Each later row is one line, in the order of the line index that the
   emission and absorption codes of the packets use. Only the first job of a simulation writes this file.
-- the reference tables of the setup, which rank 0 writes:
-    - `timesteps.out`: each timestep, with its start, its midpoint, and its width in days;
-    - `grid.out`: each {term}`propagation cell` that holds matter, with its model cell;
-    - `modelgridrankassignments.out`: the first model cell and the cell count of each rank;
-    - `nuclides.out`: each nuclide of the decay network, with its atomic number and its mass number;
-    - `gammalinelist.out`: each gamma line of each nuclide, with its energy in MeV and its number of photons for
-      each decay;
-    - `bflist.out`: each bound-free continuum, with its ion, its lower level, and its upper level.
+- the [reference tables](#the-reference-tables) of the setup, which rank 0 writes;
 - `artis.pid`: the process id of rank 0 and the path of the model folder. `sn3d` and `exspec` stop when this file
   names a process that still runs in the same folder, and each program removes the file at the end.
 - `gridsave_ts*.tmp` and `packets_*_ts*.tmp`: restart files that hold the state at the start of a timestep, after its
@@ -172,7 +165,8 @@ The three files have no header, no frequency column, and no time column.
 
 - The files have one row for each frequency bin and each timestep of the model. The rows of all timesteps of the
   first frequency bin come first, then the rows of the second bin. `timesteps.out` gives the number of timesteps.
-  After a partial run, `sn3d` writes zeros for later timesteps. `exspec` includes any packets with later arrival times.
+  After a partial run, `sn3d` writes zeros for later timesteps. The files of `exspec` can hold a small flux in later
+  timesteps, because some packets arrive after they escape (see [exspec](exspec.md)).
 - The unit of the values is the unit of `spec.out`.
 - A column belongs to an ion. Its number, from 0, is the element index times the maximum ion count plus the ion
   index. The element index is the row of the element in `compositiondata.txt`, from 0. The ion index counts from the
@@ -456,7 +450,8 @@ spectra of the first direction come first.
 - The first row of a block holds a 0, and then the middle of each time bin [days], three times in sequence.
 - Each other row holds the middle frequency of a bin. Then it holds the flux of each time bin for Stokes I, then for
   Stokes Q, and then for Stokes U.
-- The flux has the unit of `spec.out`.
+- The flux has the unit of `spec.out`. The flux of a time bin is the mean over the part of the bin inside the time
+  window of `vpkt.txt`.
 - The time bins and the frequency bins have a logarithmic spacing. `VSPEC_TIMEBINS`, `VSPEC_TIMEMIN`,
   `VSPEC_TIMEMAX`, `VSPEC_NUBINS`, `VSPEC_NUMIN`, and `VSPEC_NUMAX` of `vpkt.h` set them.
 
@@ -555,17 +550,8 @@ and folder whose name starts with a dot.
 
 ## Plotting and analysis
 
-[artistools](https://github.com/artis-mcrt/artistools) reads these files. Some commands for a first look:
-
-```sh
-artistools inputmodel describe <model folder>
-artistools check <model folder>
-artistools plotlightcurves <model folder>
-artistools plotspectra -t <days> <model folder>
-artistools plotestimators <model folder>
-```
-
-[Analyse the results](analysis.md) gives the commands for each task.
+[artistools](https://github.com/artis-mcrt/artistools) reads these files. [Analyse the results](analysis.md) gives the
+commands for each task.
 
 `artistools filterpackets` removes each packet except the escaped {term}`r-packets <r-packet>` from the packet files,
 which makes the files smaller. `artistools corehours` sums the core hours of the jobs from the `output_0-0.txt` log of

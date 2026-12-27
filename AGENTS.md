@@ -225,16 +225,15 @@ important for a change of the code:
 
 - CI compiles the code with gcc, clang, nvc++, hipcc, and Apple Clang, and also
   with `GPU=ON`. Your code must compile with each of them.
-- A new compile-time option must go into every `artisoptions_*.h` preset,
-  because CI finds the presets with a glob.
 - `cislowtestmode.yml` runs the tests with `TESTMODE=ON` and does not enforce the
   checksums. The `OPENMP=ON` and `STDPAR=ON` jobs compare no checksums (see
   "Reproducible results").
 - If the merge queue has other checksums than the pull request, merge `main` and
   get new checksums.
 - CI reads output files of each test with artistools (see "Input and output
-  files"). `tests/artistools_requirement.txt` can name a branch of artistools,
-  but the merge queue accepts only a release.
+  files"). `tests/artistools_requirement.txt` of a pull request can name a branch
+  of artistools. Change it to a release before the merge, because the CI of `main`
+  accepts only a release.
 
 These points are important for a change of a workflow:
 
@@ -563,12 +562,6 @@ These rules apply to an automated review of a pull request, e.g. by Codex.
 
 - Make one pull request for one work item. Do not combine an unrelated fix
   with a feature.
-- Commit and push early. CI is the test bed for the compilers and the
-  checksums that a local build does not cover.
-- Say in the commit message and in the pull request when you expect the
-  numerical results to change. Otherwise the checksums must stay identical.
-- After a change of the results, regenerate the checksums yourself with
-  `updatechecksums.yml` (see "Tests").
 - If a pull request changes `docs/` or `artisoptions_doc.md`, start its text
   with this line and put the number of the pull request in both places. Read
   the Docs builds this preview for each pull request.

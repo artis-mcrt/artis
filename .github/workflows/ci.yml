@@ -85,7 +85,6 @@ jobs:
     # The results of two pull requests that change the results do not add, so the combined code needs new checksums.
     # This job fails in seconds for such a merge group. The other jobs do not wait for it.
     # The merge queue removes the pull request only if this job is a required check.
-    # The job also stops a merge group whose tests/artistools_requirement.txt names no release of artistools.
     queue_checksums_base:
         if: github.event_name == 'merge_group'
         runs-on: ubuntu-26.04-arm
@@ -123,14 +122,23 @@ jobs:
                   echo "::error::Pull request ${pr_number} has checksums from an older main branch. Merge main into the branch. Let CI complete. Then run updatechecksums.yml."
                   exit 1
 
-            - name: Accept only a release of artistools in the merge group
+    # A pull request can name a branch of artistools, but main must name a release.
+    artistools_release:
+        if: github.event_name == 'merge_group' || github.ref == 'refs/heads/main'
+        runs-on: ubuntu-26.04-arm
+        timeout-minutes: 5
+        name: main names a release of artistools
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Accept only a release of artistools
               run: |
                   artistools_requirement=$(grep -v -e '^#' -e '^$' tests/artistools_requirement.txt)
                   if [[ ! "$artistools_requirement" =~ ^artistools(@latest|@[0-9][0-9A-Za-z.]*|==[0-9][0-9A-Za-z.]*)?$ ]]; then
                       echo "::error::tests/artistools_requirement.txt names '${artistools_requirement}', which is not a release of artistools. Release artistools. Then change the file to artistools@latest."
                       exit 1
                   fi
-                  echo "The merge group installs the artistools release '${artistools_requirement}'."
+                  echo "CI installs the artistools release '${artistools_requirement}'."
 
     testmodels:
         needs: text_only_change
@@ -189,7 +197,6 @@ jobs:
             - name: Install Open MPI and set compiler to g++-16
               if: env.TEXT_ONLY_CHANGE != 'true'
               run: |
-                  echo "CXX=g++-16" >> $GITHUB_ENV
                   echo "OMPI_CXX=g++-16" >> $GITHUB_ENV
                   sudo .github/apt_install.sh g++-16 openmpi-bin libopenmpi-dev libzstd-dev zstd
 
@@ -202,7 +209,6 @@ jobs:
             - name: Cache test atomic data
               if: ${{ !startsWith(matrix.testname, 'classicmode') && !startsWith(matrix.testname, 'nltephotospheric') && matrix.testname != 'kilonova_1d_timedepnlte' && env.TEXT_ONLY_CHANGE != 'true' }}
               uses: actions/cache@v6
-              id: cache-testatomicdata
               with:
                   path: tests/atomicdata_feconi.tar.xz
                   # atomic_data_release.txt names the release of the archives, so a new release gives a new cache.
@@ -212,7 +218,6 @@ jobs:
             - name: Cache test atomic data classic
               if: ${{ startsWith(matrix.testname, 'classicmode') && env.TEXT_ONLY_CHANGE != 'true' }}
               uses: actions/cache@v6
-              id: cache-testatomicdata-classic
               with:
                   path: tests/atomicdata_classic.tar.xz
                   key: atomicdata_classic-${{ hashFiles('tests/atomic_data_release.txt') }}
@@ -220,7 +225,6 @@ jobs:
             - name: Cache test atomic data nltephotospheric
               if: ${{ startsWith(matrix.testname, 'nltephotospheric') && env.TEXT_ONLY_CHANGE != 'true' }}
               uses: actions/cache@v6
-              id: cache-testatomicdata-nltephotospheric
               with:
                   path: tests/atomicdata_hefeconi_fe_i_to_vii.tar.xz
                   key: atomicdata_hefeconi_fe_i_to_vii-${{ hashFiles('tests/atomic_data_release.txt') }}
@@ -228,7 +232,6 @@ jobs:
             - name: Cache test atomic data kilonova_1d_timedepnlte
               if: ${{ startsWith(matrix.testname, 'kilonova_1d_timedepnlte') && env.TEXT_ONLY_CHANGE != 'true' }}
               uses: actions/cache@v6
-              id: cache-testatomicdata-sryzrlace
               with:
                   path: tests/atomicdata_sryzrlace.tar.zst
                   key: atomicdata_sryzrlace-${{ hashFiles('tests/atomic_data_release.txt') }}
@@ -362,11 +365,8 @@ jobs:
                   rm -f ./*.tmp
                   mpirun -np 2 --oversubscribe --mca osc ^ucx ./exspec
                   python3 ../../scripts/mergeangleres.py
-                  shopt -s nullglob
                   for folder in ${{ matrix.testname }}_testrun ${{ matrix.testname }}_onejob; do
-                      (cd "../${folder}" && for zstfile in *.out.zst packets/*.out.zst vpackets/*.out.zst vspecpol/*.out.zst vpkt_grid/*.out.zst speclc_angle_res/*.zst; do
-                          zstdcat "$zstfile" | md5sum | sed "s|  -$|  ${zstfile%.zst}|"
-                      done) > "$RUNNER_TEMP/md5_${folder}.txt"
+                      (cd "../${folder}" && ../outputchecksums.sh) > "$RUNNER_TEMP/md5_${folder}.txt"
                   done
                   diff "$RUNNER_TEMP/md5_${{ matrix.testname }}_testrun.txt" "$RUNNER_TEMP/md5_${{ matrix.testname }}_onejob.txt"
                   # Both jobs write the timestep of the restart, and artistools keeps the text of the first job for that
@@ -420,7 +420,6 @@ jobs:
             - name: Setup uv
               uses: astral-sh/setup-uv@v10.4.2
               if: always() && inputs.testmode != 'ON' && env.TEXT_ONLY_CHANGE != 'true'
-              id: setup-uv
               with:
                 enable-cache: "false"
 
@@ -537,13 +536,11 @@ jobs:
 
             - name: Install Open MPI and set compiler to g++-16
               run: |
-                  echo "CXX=g++-16" >> $GITHUB_ENV
                   echo "OMPI_CXX=g++-16" >> $GITHUB_ENV
                   sudo .github/apt_install.sh g++-16 openmpi-bin libopenmpi-dev libzstd-dev zstd
 
             - name: Cache test atomic data
               uses: actions/cache@v6
-              id: cache-testatomicdata
               with:
                   path: tests/atomicdata_feconi.tar.xz
                   key: atomicdata_feconi-${{ hashFiles('tests/atomic_data_release.txt') }}
@@ -597,13 +594,11 @@ jobs:
 
             - name: Install Open MPI and TBB and set compiler to g++-16
               run: |
-                  echo "CXX=g++-16" >> $GITHUB_ENV
                   echo "OMPI_CXX=g++-16" >> $GITHUB_ENV
                   sudo .github/apt_install.sh g++-16 openmpi-bin libopenmpi-dev libtbb-dev libzstd-dev
 
             - name: Cache test atomic data
               uses: actions/cache@v6
-              id: cache-testatomicdata
               with:
                   path: tests/atomicdata_feconi.tar.xz
                   key: atomicdata_feconi-${{ hashFiles('tests/atomic_data_release.txt') }}

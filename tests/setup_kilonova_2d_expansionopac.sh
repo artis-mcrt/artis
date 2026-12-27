@@ -4,23 +4,9 @@ set -x
 
 source ./setupfuncs.sh
 
-modelpath=kilonova_2d_expansionopac_testrun
-
-getatomicdata atomicdata_feconi.tar.xz
-
-mkdir -p $modelpath
-
-cd $modelpath
-
-tar -xf ../atomicdata_feconi.tar.xz --directory ./
-
-# same input files as the other test run
-rsync -av ../kilonova_2d_inputfiles/ ./
-
-# the phixsdata_v2.txt of this test, and the checksum files
-rsync -av --ignore-times ../kilonova_2d_expansionopac_inputfiles/ ./
-
-ln -s ../../ artis
+# same input files as the test kilonova_2d, and then the phixsdata_v2.txt of this test, and the checksum files
+make_model_folder kilonova_2d_expansionopac_testrun atomicdata_feconi.tar.xz \
+    kilonova_2d_inputfiles kilonova_2d_expansionopac_inputfiles
 
 copypreset artisoptions_kilonova_lte.h
 

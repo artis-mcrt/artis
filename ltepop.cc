@@ -9,7 +9,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <limits>
 #include <span>
 #include <tuple>
@@ -208,7 +207,6 @@ auto calculate_levelpop_nominpop(const int nonemptymgi, const int element, const
   return {calculate_levelpop_boltzmann(nonemptymgi, element, ion, level), false};
 }
 
-// Calculate the partition function of an ion in the cell nonemptymgi
 auto calculate_partfunct(const int element, const int ion, const int nonemptymgi) -> float {
   testmodeassert_valid_ion(element, ion);
   double pop_store{NAN};
@@ -501,7 +499,6 @@ void set_groundlevelpops(const int nonemptymgi, const int element, const float n
     return;
   }
 
-  // calculate number density of the current element (derived from mass fraction)
   const double nnelement = grid::get_elem_numberdens(nonemptymgi, element);
 
   const bool use_phi_saha = force_saha || FORCE_SAHA_ION_BALANCE(get_atomicnumber(element));
@@ -517,7 +514,6 @@ void set_groundlevelpops(const int nonemptymgi, const int element, const float n
   // unsigned wraparound to a huge positive value.
   const int uppermost_ion = static_cast<int>(ionfractions.size()) - 1;
 
-  // Use ion fractions to calculate the groundlevel populations
   for (int ion = 0; ion < nions; ion++) {
     double nnion{NAN};
     if (nnelement <= 0) {

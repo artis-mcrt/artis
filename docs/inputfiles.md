@@ -77,7 +77,9 @@ The {term}`LTE` timesteps and the grey cells:
 - With the Spencer-Fano solver (`NT_SCHEME`), the first solution comes at the timestep `num_lte_timesteps` + 1.
 - `sn3d` estimates the grey optical depth of each cell as its grey opacity, times its density, times the distance from
   the cell to the outer boundary of the model. A cell with a depth of `optical_depth_is_thick` or more gets the
-  {term}`grey opacity` treatment. This applies to each timestep before the timestep `num_grey_timesteps`.
+  {term}`grey opacity` treatment. This applies to each timestep before the timestep `num_grey_timesteps`. The cell then
+  uses LTE populations at the next timestep.
+- An element with NLTE levels also uses LTE populations in a cell where T_e is `MINTEMP`.
 
 At the start of a new simulation, `sn3d` writes the rank count and the standard comments to `input.txt`.
 It saves a copy in `input-newrun.txt`. At each restart point, it updates only `input.txt`.
@@ -85,13 +87,17 @@ It saves a copy in `input-newrun.txt`. At each restart point, it updates only `i
 If the search for `input.txt` and `input.txt.zst` finds neither file, both programs look for a plain
 `input-newrun.txt` in the model folder. If they find it, they restore it to `input.txt`. The search covers the same
 folders as for the other input files, so they also find `data/input.txt.zst`.
-A plain `input.txt` takes priority over `input.txt.zst`.
 The [input check](running.md#check-the-input-before-a-job) reads the same parameters without restoring the file.
 
 ## model.txt
 
-`model.txt` holds the grid, the density of each cell, and the mass fractions of the nuclides. The file has two format
-versions:
+`model.txt` holds the grid, the density of each cell, and the mass fractions of the nuclides.
+
+Use artistools to write `model.txt` and `abundances.txt`, and do not write them by hand or with your own code.
+[Make your own model](ownmodel.md) gives the procedure. Use the layouts below to read a file or to
+examine an error message of `sn3d`.
+
+The file has two format versions:
 
 - Format version 1 has a header of numbers, and `sn3d` finds the coordinates of the grid from the first lines of the
   file. Such a file holds a 1D spherical, a 2D cylindrical, or a 3D Cartesian model. This section gives its layout.
@@ -139,7 +145,7 @@ The lines before the cells:
   apply at this time.
 - `vmax` is the velocity of the outer boundary of the grid. Put this line directly after the line of `t_model`. A 1D
   model has no such line, and its `vmax` is the outer velocity of the last cell. `vmax` must be above 0 and
-  less than the speed of light.
+  less than the speed of light. Give the value in cm/s and without a unit.
 - The corners of a 2D or a 3D grid move faster than `vmax`. The corner velocity is `vmax` times the square root of 2
   for a cylindrical grid, and `vmax` times the square root of 3 for a Cartesian grid. `sn3d` stops if that velocity
   is not less than the speed of light, unless the run has `FORCE_SPHERICAL_ESCAPE_SURFACE`. With that option, `sn3d`
@@ -163,8 +169,8 @@ The columns of each cell:
 | `pos_x_min`, `pos_y_min`, `pos_z_min` | 3D | The corner of the cell with the lowest coordinates [cm] at `t_model`. |
 | `rho` | 2D, 3D | The density [g/cm^3] at `t_model`. A value of zero gives an empty cell. A negative value stops the run, and also a value that is too large for a 32-bit float. |
 | `X_Fegroup` | all | The mass fraction of the iron-group elements. The value must not be above 1.001, which permits a rounding error. `sn3d` treats a negative value as it treats a negative `X_<nuclide>` value. |
-| `X_<nuclide>` | all | The mass fraction of one nuclide at `t_model`, e.g. `X_Ni56`. The name has the element symbol and the mass number, and its case has no effect. `X_n1` is the mass fraction of the free neutrons. `sn3d` does not decay the free neutrons, thus it does not use this column, and the log names the column as ignored. Each other mass number after `n` gives nitrogen, e.g. `X_N14`. A mass number below the atomic number stops the run. Two columns that give the same nuclide also stop the run, e.g. `X_Ni56` and `X_ni56`. The value must be in the range from 0 to 1. `sn3d` sets a negative value above -1e-6 to 0, and a value at or below that limit stops the run. |
-| `Ye` or `cellYe` | all | The electron fraction, which is the number of electrons per baryon. In neutral matter, it is equal to the number of protons per baryon. The grey opacity method `TANAKA2020_ELECTRONFRAC` needs a positive value in each cell with matter. |
+| `X_<nuclide>` | all | The mass fraction of one nuclide at `t_model`, e.g. `X_Ni56`. The name has the element symbol and the mass number, and its case has no effect. `X_n1` is the mass fraction of the free neutrons. `sn3d` does not decay the free neutrons, thus it does not use this column, and the log names the column as ignored. Each other mass number after `n` gives nitrogen, e.g. `X_N14`. A nuclide without decay data in `sn3d` does not decay, and the log names each such nuclide. A mass number below the atomic number stops the run. Two columns that give the same nuclide also stop the run, e.g. `X_Ni56` and `X_ni56`. The value must be in the range from 0 to 1. `sn3d` sets a negative value above -1e-6 to 0, and a value at or below that limit stops the run. |
+| `Ye` or `cellYe` | all | The electron fraction, which is the number of electrons per baryon. A file can have only one of these two columns. In neutral matter, it is equal to the number of protons per baryon. The grey opacity method `TANAKA2020_ELECTRONFRAC` needs a positive value in each cell with matter. |
 | `q` | all | The trapped radiation energy per mass [erg/g] at `t_model`. The value must not be negative. |
 
 More rules for the cells:
@@ -297,8 +303,6 @@ The cells:
   for a cell that is not empty, and it must have one cell line or more.
 - `sn3d` calculates the number of cells as the product of the numbers of cells on the axes. `sn3d` stops if a cell id
   is equal to or larger than this number, or if the file has more cell lines than this number.
-- A model of format version 2 has no `Ye.txt`, and `sn3d` stops if that file is present. The column `Ye` gives the
-  electron fraction.
 - The columns `rho`, `X_Fegroup`, `X_<nuclide>`, `Ye`, and `q` have the meaning of the table above. Each model of
   format version 2 holds `rho`, and no model holds `logrho`.
 - Each column after `rho` is optional and has no fixed place. A nuclide with no column has the mass fraction 0, also
@@ -334,8 +338,7 @@ both cells, and the output files give the model cells of the file. With
 [GRID_TYPE_OVERRIDE](options.md#grid_type_override), each Cartesian cell with z < 0 takes the model cell of its mirror
 position.
 
-A version of `sn3d` without this key gives a warning for the unknown key and stops at the edge rules above, because
-it needs a z axis from -`vmax` and a polar axis to pi. Format version 1 has no mirror symmetry.
+Format version 1 has no mirror symmetry.
 
 ### The element mass fractions
 
@@ -355,8 +358,9 @@ element in `X_<element>_otherstable` does not decay, and `sn3d` puts no decay en
 ## abundances.txt
 
 `abundances.txt` holds the mass fractions of the elements of each cell. These include the elements whose nuclide mass
-fractions are not in `model.txt`. The file can have comment lines. Only a model with a `model.txt` of format version
-1 has this file. A `model.txt` of [format version 2](#the-element-mass-fractions) gives the element mass fractions.
+fractions are not in `model.txt`. artistools writes this file together with [model.txt](#modeltxt). The file can have
+comment lines. Only a model with a `model.txt` of format version 1 has this file. A `model.txt` of
+[format version 2](#the-element-mass-fractions) gives the element mass fractions.
 
 The file has one row for each cell of `model.txt`, also for an empty cell, in the same sequence:
 
@@ -391,7 +395,7 @@ files. The file can have comment lines, and the code ignores the text to the rig
 ```
 
 The number of elements must be 1 or more. The second value and the third value are unused and must be 0. Then the
-file has one row for each element:
+file has one row for each element. Two rows with the same `Z` stop the run:
 
 | Column | Meaning |
 | --- | --- |
@@ -505,6 +509,8 @@ Then each table of `phixsdata_v2.txt` has this layout:
   sum to 1 within 0.01, and each target level must occur only once. Each probability must be above 0.
 - Each target level must be a level that the run keeps for the upper ion. A target above the level limit of
   `compositiondata.txt` stops the run. An upper ion with one level from `SINGLE_LEVEL_TOP_ION` is the exception.
+- With non-thermal ionisation (`NT_SCHEME`), each ion below the highest ion stage of its element must have a table
+  for one level or more.
 - `sn3d` reads the threshold energy and does not use it. The threshold comes from the level energies of `adata.txt`.
 
 Each table of `phixsdata.txt` has this layout:
@@ -546,7 +552,7 @@ lines.
 | 4 | flag, and optional values | With the flag 1, the number of spectra for each observer follows, and then one opacity value for each spectrum. The number must be 1 or more. With a different flag, each observer gets one spectrum with the full opacity. |
 | 5 | `flag tmin_days tmax_days` | With the flag 1, the virtual packets must arrive between these two times in days. With a different flag, the range is from `VSPEC_TIMEMIN` to `VSPEC_TIMEMAX` of `vpkt.h`, but the two values must stay. |
 | 6 | flag, and optional values | With the flag 1, the number of wavelength ranges follows, and then the lowest and the highest wavelength of each range in Angstroms. The number must be 1 or more. With a different flag, the range is from `VSPEC_NUMIN` to `VSPEC_NUMAX` of `vpkt.h`. |
-| 7 | `flag optical_depth_is_thick_vpkt` | With the flag 1, a cell with a grey optical depth above this value sends no virtual packets. With a different flag, the value of `input.txt` applies, but the value must stay. With the flag 1, the value must be above 0. |
+| 7 | `flag optical_depth_is_thick_vpkt` | With the flag 1, a cell with a grey optical depth above this value sends no virtual packets. With a different flag, the value of `input.txt` applies, but the value must stay. The value that applies must be above 0. |
 | 8 | `tau_max_vpkt` | The code stops a virtual packet when its optical depth is larger than this value in every spectrum. The value must be above 0. |
 | 9 | flag | A value that is not 0 switches on the velocity grid map. |
 | 10 | `tmin_grid_days tmax_grid_days` | Only with the velocity grid map: the time range of the map in days. |
@@ -724,7 +730,7 @@ three files, they also say how the values come from the source.
 | --- | --- |
 | `betaminusdecays.txt` | A, Z, the Q value [MeV], the mean gamma-ray energy [MeV], the mean electron energy [MeV], the mean neutrino energy [MeV], and the mean life [s]. `sn3d` does not use the neutrino energy. |
 | `alphadecays.txt` | A, Z, the branching ratio of the alpha decay, the branching ratio of the beta-minus decay, the half-life [s], the Q value of the alpha decay [MeV], the Q value of the beta-minus decay [MeV], the mean alpha energy [MeV], the mean gamma-ray energy [MeV], and the mean beta energy [MeV] |
-| `fissiondecays.txt` | A, Z, the Q value [MeV], the gamma-ray energy [MeV], the kinetic energies of the two fragments [MeV], the masses of the two fragments, the atomic numbers of the two fragments, and the mean life [s]. `sn3d` uses A, Z, the Q value, the two kinetic energies, and the mean life. |
+| `fissiondecays.txt` | A, Z, the Q value [MeV], the gamma-ray energy [MeV], the kinetic energies of the two fragments [MeV], the masses of the two fragments, the atomic numbers of the two fragments, and the mean life [s]. `sn3d` uses A, Z, the two kinetic energies, and the mean life. |
 
 - The energies are means for one decay of the parent nuclide, summed over its decay branches.
 - `alphadecays.txt` must have a maximum of one row for each nuclide. For a nuclide that both files hold, `sn3d` keeps
@@ -742,7 +748,7 @@ nuclide:
 
 The third line occurs once for each product, and the yields are in percent for each fission. `sn3d` uses the last yield
 of each row. It stops if the yields of a parent that `fissiondecays.txt` holds do not sum to between 190 and 210
-percent. That range is approximately two nuclei for each fission. The Q value of this file replaces the Q value of
+percent. That range is approximately two nuclei for each fission. `sn3d` takes the Q value from this file, and not from
 `fissiondecays.txt`.
 
 ### The data files of the non-thermal solver

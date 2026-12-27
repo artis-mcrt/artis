@@ -4,19 +4,7 @@ set -x
 
 source ./setupfuncs.sh
 
-modelpath=classicmode_1d_3dgrid_testrun
-
-getatomicdata atomicdata_classic.tar.xz
-
-mkdir -p $modelpath
-
-cd $modelpath
-
-tar -xf ../atomicdata_classic.tar.xz --directory ./
-
-rsync -av ../classicmode_1d_3dgrid_inputfiles/ ./
-
-ln -s ../../ artis
+make_model_folder classicmode_1d_3dgrid_testrun atomicdata_classic.tar.xz classicmode_1d_3dgrid_inputfiles
 
 copypreset artisoptions_classic.h
 

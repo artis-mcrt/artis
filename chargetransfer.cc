@@ -85,7 +85,7 @@ constexpr double LZ_RX_MIN_BOHR = 0.5;
 constexpr double LZ_RX_MAX_BOHR = 40.;
 
 // rate floor [cm3/s] from radiative charge transfer, which operates for every exoergic reaction
-// (Butler, Guberman & Dalgarno 1977, Phys. Rev. A, 16, 500-502, doi:10.1103/PhysRevA.16.500; adopted as a floor
+// (Butler, Guberman & Dalgarno 1977, Phys. Rev. A, 16, 500-507, doi:10.1103/PhysRevA.16.500; adopted as a floor
 // by Sterling & Stancil 2011)
 constexpr double RADIATIVE_CT_FLOOR = 1e-14;
 
@@ -245,13 +245,12 @@ auto sigma_lz_sorted_channels(const std::span<const LZChannel> channels, const d
         p_entrance *= p;
       }
 
-      // outbound: the same crossings in reverse order mix the entrance channel with each capture channel
+      // outbound: the same crossings in reverse order mix the entrance channel with each capture channel. This is the
+      // last crossing of each capture channel, so only the entrance channel needs its new probability.
       for (std::size_t k = 0; k < ncrossed; k++) {
         const std::size_t j = ncrossed - 1 - k;
         const double p = p_pass[j];
-        const double p_entrance_new = (p_entrance * p) + (captured[j] * (1. - p));
-        captured[j] = (captured[j] * p) + (p_entrance * (1. - p));
-        p_entrance = p_entrance_new;
+        p_entrance = (p_entrance * p) + (captured[j] * (1. - p));
       }
 
       integral_au2 += (1. - p_entrance) * rx_outer_au * rx_outer_au * std::sin(incidence_angle) *

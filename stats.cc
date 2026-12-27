@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdlib>
 #include <utility>
 
 #include "artisoptions.h"
@@ -39,7 +38,6 @@ void pkt_action_counters_reset() {
   nonthermal::reset_stats();
 }
 
-// Return the current value of a global event counter.
 auto get_counter(const Counter i) -> ptrdiff_t { return eventstats[std::to_underlying(i)].count; }
 
 // Log all packet-interaction statistics (macroatom/kpkt/non-thermal transitions, scatterings, cell crossings, ...)
@@ -52,8 +50,9 @@ void pkt_action_counters_printout(const int nts) {
 
   const double deltat = globals::timesteps[nts].width;
   double modelvolume = 0.;
-  for (int mgi = 0; mgi < grid::get_npts_model(); mgi++) {
-    modelvolume += grid::get_modelcell_assocvolume_tmin(mgi) * pow3(globals::timesteps[nts].mid / globals::tmin);
+  for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
+    modelvolume += grid::get_modelcell_assocvolume_tmin(grid::get_mgi_of_nonemptymgi(nonemptymgi)) *
+                   pow3(globals::timesteps[nts].mid / globals::tmin);
   }
 
   printlnlog("timestep {}: ma_stat_activation: collexc {} collion {} ntcollexc {} ntcollion {} bb {} bf {}", nts,

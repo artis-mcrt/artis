@@ -4,25 +4,12 @@ set -x
 
 source ./setupfuncs.sh
 
-modelpath=classicmode_1d_3dgrid_thermalinput_testrun
+# same input files as the test classicmode_1d_3dgrid, and then the energydistribution.txt and the energyrate.txt of this
+# test, and the checksum files
+make_model_folder classicmode_1d_3dgrid_thermalinput_testrun atomicdata_classic.tar.xz \
+    classicmode_1d_3dgrid_inputfiles classicmode_1d_3dgrid_thermalinput_inputfiles
 
-getatomicdata atomicdata_classic.tar.xz
-
-mkdir -p $modelpath
-
-cd $modelpath
-
-tar -xf ../atomicdata_classic.tar.xz --directory ./
-
-# same input files as the other test run
-rsync -av ../classicmode_1d_3dgrid_inputfiles/ ./
-
-# energydistribution.txt and energyrate.txt of this test, and the checksum files
-rsync -av --ignore-times ../classicmode_1d_3dgrid_thermalinput_inputfiles/ ./
-
-ln -s ../../ artis
-
-cp artis/artisoptions_classic.h artisoptions.h
+copypreset artisoptions_classic.h
 
 setoption NUM_PACKETS '6e4'
 

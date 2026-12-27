@@ -32,7 +32,6 @@ static_assert(!NLTE_TIME_DEPENDENT_FIRST_TIMESTEP.has_value() || *NLTE_TIME_DEPE
 void nltepop_allocate_time_dependent_arrays();
 void nltepop_store_previous_state(int nonemptymgi);
 void nltepop_update_solution_time(int nonemptymgi, int nts);
-void nltepop_clear_solution_time(int nonemptymgi);
 [[nodiscard]] auto get_time_dependent_dt(int nonemptymgi, int nts) -> std::optional<double>;
 [[nodiscard]] auto get_nne_prev(int nonemptymgi) -> double;
 
@@ -60,7 +59,7 @@ static_assert(NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION.valu
 // Give each ion of the element the factor of ion_factors, and hold the element population at its
 // abundance value with a common factor. The outer iteration uses this to inject the ion populations
 // that its accelerator gives (see the definition in nltepop.cc for the full contract).
-[[nodiscard]] auto nltepop_scale_ion_pops(int nonemptymgi, int element, std::span<const double> ion_factors) -> bool;
+void nltepop_scale_ion_pops(int nonemptymgi, int element, std::span<const double> ion_factors);
 // GTH solve for the stationary distribution of the NLTE rate matrix, exposed here so that unittests.cc can test
 // it (see the definition in nltepop.cc for the full contract)
 [[nodiscard]] auto gth_stationary_distribution(std::span<double> rate_matrix, std::span<double> vec_x)

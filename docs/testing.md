@@ -137,7 +137,8 @@ field files of the tests that write them. It also plots the light curves, and th
 the format of these files fails CI there.
 
 CI installs the artistools requirement of `tests/artistools_requirement.txt`. A pull request can set it to a branch of
-artistools, but the merge queue accepts only a release.
+artistools. The CI of `main` and of the merge queue accepts only a release, so change the file to a release before the
+merge.
 
 After the `kilonova_1d` test, CI runs `scripts/check_docs.py --quickstart-testrun tests/kilonova_1d_testrun`. This
 check compares the values that the [Quickstart](quickstart.md) and [Plan a simulation](planning.md) quote for that test
@@ -146,10 +147,6 @@ curve. Correct the text of the page when this check fails after an intended chan
 changes one of these two pages runs the simulations, because this check reads them.
 
 Once each week, a separate workflow builds the site with the `linkcheck` builder of Sphinx and tests every link.
-
-A change that must not alter the numerical results has to give identical checksums. For such a change, a mismatch is an
-error in the change. A change that alters the results for a good reason needs new reference checksums, which the
-"Update checksums" workflow writes.
 
 ## New reference checksums
 
@@ -190,29 +187,31 @@ A new test needs these parts:
 - a folder `tests/<name>_inputfiles/` with the input files of the model, e.g. `input-newrun.txt` and
   `input-resume.txt`, or with only the files that are different from the folder of another test;
 - the entry `<name>` in the `testname` matrix of `.github/workflows/ci.yml`;
+- the checks of the test in the required status checks of the ruleset of `main`, which are a setting of the repository
+  on GitHub;
 - the atomic data archive in the release that `tests/atomic_data_release.txt` names;
 - a row in the table of the models and the methods on this page;
 - a row in the table of the presets on this page, if no row there names the test.
 
 The setup script does these steps:
 
-1. It gets the atomic data archive with `getatomicdata`.
-2. It makes the model folder `tests/<name>_testrun`.
-3. In the model folder, it extracts the archive and copies the input files.
-4. It makes the symlink `artis` to the repository folder. `sn3d` finds the files of `data/` through this symlink.
-5. It copies a preset from `artis/` to `artisoptions.h` with `copypreset`. The function also makes the symlink
+1. It makes the model folder `tests/<name>_testrun` with `make_model_folder`. The function extracts the atomic data
+   archive, copies the input files, and makes the symlink `artis` to the repository folder. `sn3d` finds the files of
+   `data/` through this symlink.
+2. It copies a preset from `artis/` to `artisoptions.h` with `copypreset`. The function also makes the symlink
    `artisoptions_base.h` to the preset, so the log can compare the options with the committed preset.
-6. It changes some options with `setoption`.
+3. It changes some options with `setoption`.
 
 `tests/setupfuncs.sh` holds these functions of the setup scripts:
 
 - `getatomicdata` gets an atomic data archive;
+- `make_model_folder` makes the model folder from an atomic data archive and one or more input folders;
 - `copypreset` copies a preset and makes the symlink `artisoptions_base.h`;
 - `setoption` changes the value of an option in `artisoptions.h`;
 - `setnlevelsmax` sets the maximum number of levels of each ion in `compositiondata.txt`.
 
-The setup script of a variant first copies the input folder of the other test. Then it copies its own input folder
-with `rsync --ignore-times`. The input folder must hold at least one file. Git keeps no empty folder.
+The setup script of a variant gives `make_model_folder` the input folder of the other test and then its own input
+folder. The input folder must hold at least one file. Git keeps no empty folder.
 
 `ci.yml` keeps each archive in a cache. Each cache step selects the tests with an `if` condition on their names. The
 step of `atomicdata_feconi.tar.xz` takes each name that the other steps do not select. Make sure that these conditions

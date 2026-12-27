@@ -125,14 +125,11 @@ $(error gcc $(COMPILER_VERSION_NUMBER) is older than the minimum version $(MIN_G
 		endif
 	endif
 	CXXFLAGS += -Wno-psabi -Wno-interference-size
-# 	CXXFLAGS += -Wsuggest-attribute=pure -Wsuggest-attribute=const
 	CPU_ARCH := $(shell $(CXX) $(ARCH_FLAGS) -Q --help=target  | grep -- '-mtune=  ' | cut -f3)
 
 else ifneq '' '$(findstring nvc++,$(COMPILER_VERSION))'
 	COMPILER_NAME := nvhpc
 	CXXFLAGS += -Minfo=accel
-	# to use the pixi installed libstdc++
-# 	CXXFLAGS += --gcc-toolchain=$(PWD)/.pixi/envs/default -Wl,-rpath,$(PWD)/.pixi/envs/default/lib
 
 	ifneq ($(GCCTOOLCHAIN),)
 		CXXFLAGS += --gcc-toolchain=$(GCCTOOLCHAIN)
@@ -144,7 +141,6 @@ else ifneq '' '$(findstring nvc++,$(COMPILER_VERSION))'
 	CPU_ARCH := $(shell g++ -march=native -Q --help=target | grep -- '-march=  ' | cut -f3)
 else
 $(warning Unknown compiler)
-	COMPILER_NAME := unknown
 endif
 
 # -Werror must not make these two warnings an error: ARTIS controls neither the gcc installations
@@ -180,8 +176,6 @@ ifeq ($(REPRODUCIBLE),ON)
 	BUILD_DIR := $(BUILD_DIR)_reproducible
 	override FASTMATH := OFF
 endif
-
-# CXXFLAGS += -DUSE_SIMPSON_INTEGRATOR
 
 ifeq ($(GPU),ON)
 	ifeq ($(filter ON,$(STDPAR) $(OPENMP)),)
@@ -234,9 +228,6 @@ ifeq ($(STDPAR),ON)
 		endif
 	else ifeq ($(COMPILER_NAME),clang)
 		CXXFLAGS += -fexperimental-library
-		# LDFLAGS += -ltbb
-		# LDFLAGS += -Xlinker -debug_snapshot
-
 	else ifeq ($(COMPILER_NAME),gcc)
 		LDFLAGS += -ltbb
 	endif
@@ -254,8 +245,6 @@ ifeq ($(COMPILER_NAME),nvhpc)
 				BUILD_DIR := $(BUILD_DIR)_cc$(GPUARCH)
 			endif
 			CXXFLAGS += -Minfo=stdpar,accel
-# 			CXXFLAGS += -gpu=debug -g
-# 			CXXFLAGS += -gpu=maxregcount:64
 $(info to debug, run mpirun -np 1 compute-sanitizer --tool memcheck ./artis/sn3d)
 	endif
 endif
@@ -263,12 +252,6 @@ endif
 ifeq ($(shell uname -s),Darwin)
 # 	macOS
 	CXXFLAGS += -fno-omit-frame-pointer -g
-	# gcc
-	# CXXFLAGS += -fopt-info-vec-missed
-	# clang
-	# CXXFLAGS += -Rpass=loop-vectorize
-	# CXXFLAGS += -Rpass-missed=loop-vectorize
-	# CXXFLAGS += -Rpass-analysis=loop-vectorize
 endif
 
 # libzstd is optional. With it, the programs read a compressed input file, e.g. model.txt.zst, when the
@@ -315,10 +298,6 @@ TESTMODE_CXXFLAGS := -DTESTMODE=true
 TESTMODE_CXXFLAGS += -fno-omit-frame-pointer -g
 
 TESTMODE_CXXFLAGS += -D_GLIBCXX_ASSERTIONS
-# TESTMODE_CXXFLAGS += -D_GLIBCXX_DEBUG
-# TESTMODE_CXXFLAGS += -D_GLIBCXX_DEBUG_BACKTRACE
-
-# TESTMODE_CXXFLAGS += -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST
 TESTMODE_CXXFLAGS += -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE -DEIGEN_MAX_ALIGN_BYTES=0
 
 TESTMODE_CXXFLAGS += -fsanitize=undefined,address
@@ -361,9 +340,8 @@ BUILD_DIR := $(BUILD_DIR)_options$(ARTISOPTIONS_CHECKSUM)
 # profile-guided optimisation (gcc and clang):
 #   1. build with 'make PGO=GENERATE', then run a representative simulation to collect profile data
 #      (written into the build directory)
-#   2. clang only: merge the raw profiles with
-#      llvm-profdata merge -output=<build dir>/default.profdata <build dir>/*.profraw
-#   3. rebuild with 'make PGO=USE' (switching phase automatically discards the instrumented objects)
+#   2. rebuild with 'make PGO=USE' (switching phase automatically discards the instrumented objects). With clang, make
+#      merges the raw profiles with llvm-profdata
 ifneq ($(PGO),)
   ifeq ($(filter $(PGO),GENERATE USE),)
     $(error bad value for PGO option. Should be GENERATE or USE)
@@ -384,7 +362,6 @@ ifneq ($(PGO),)
     ifeq ($(COMPILER_NAME),clang)
       $(shell llvm-profdata merge -output="$(PGO_PROFDIR)/default.profdata" "$(PGO_PROFDIR)/"*.profraw)
       CXXFLAGS += -fprofile-use="$(PGO_PROFDIR)/default.profdata"
-#       CXXFLAGS += -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date
     else
       CXXFLAGS += -fprofile-use="$(PGO_PROFDIR)" -fprofile-correction
     endif
