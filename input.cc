@@ -748,6 +748,18 @@ void read_ion_transitions(std::istream& ftransitiondata, const int ion_transitio
   }
 }
 
+// skip the lines of the transition table of one ion
+void skip_ion_transitions(std::istream& ftransitiondata, const int ion_transition_count_in_file, const int atomicnumber,
+                          const int ionstage) {
+  std::string line;
+  for (int i = 0; i < ion_transition_count_in_file; i++) {
+    if (!getline(ftransitiondata, line)) {
+      fatal_crash("transitiondata.txt ends after {} of the {} transitions of Z={} ionstage {}", i,
+                  ion_transition_count_in_file, atomicnumber, ionstage);
+    }
+  }
+}
+
 void add_transitions_to_unsorted_linelist(const int element, const int ion,
                                           const std::span<const IonTransitionsInput> iontransitiontable,
                                           std::vector<TempLineTransitionInput>& temp_linelist,
@@ -788,9 +800,6 @@ void add_transitions_to_unsorted_linelist(const int element, const int ion,
       const int upperlevel = transition.upper;
       const int lowerlevel = transition.lower;
 
-      if ((lowerlevel >= nlevels) || (upperlevel >= nlevels)) {
-        continue;
-      }
       const double nu_trans = (ion_levels[upperlevel].epsilon - ion_levels[lowerlevel].epsilon) / H;
       if (!(nu_trans > 0)) {
         continue;
@@ -1126,16 +1135,11 @@ void read_autoion_data() {
 
   std::vector<globals::LevelAutoion> temp_allautoion;
 
-  // only the node leaders parse the file, counting transitions into rank-local arrays and publishing them to the
-  // node-shared arrays below
-  std::vector<int> temp_nautoiondowntrans;
-  std::vector<int> temp_allautoion_start;
   ptrdiff_t nautoion_stored = 0;  // for the collective node-shared allocation below
 
+  // only the node leaders parse the file. They write the start index and the transition count of each level into the
+  // node-shared arrays
   if (have_autoion_file && globals::rank_in_node == 0) {
-    temp_nautoiondowntrans.assign(uniquelevelcount, 0);
-    temp_allautoion_start.assign(uniquelevelcount, -1);
-
     printlnlog("Reading autoion.txt for autoionisation data.");
     auto autoionfile = istream_required("autoion.txt");
     std::string autoionline;
@@ -1234,11 +1238,12 @@ void read_autoion_data() {
 
       const auto lower_uniquelevelindex = get_uniquelevelindex(element, lowerion, lowerlevel);
 
-      if (temp_allautoion_start[lower_uniquelevelindex] < 0) {
+      auto& allautoion_start = alllevels_allautoion_start[lower_uniquelevelindex];
+      auto& nautoiondowntrans = alllevels_nautoiondowntrans[lower_uniquelevelindex];
+      if (allautoion_start < 0) {
         //  this is the first autoionizing transition for this level, so set the start index
-        temp_allautoion_start[lower_uniquelevelindex] = static_cast<int>(temp_allautoion.size());
-      } else if (temp_allautoion_start[lower_uniquelevelindex] + temp_nautoiondowntrans[lower_uniquelevelindex] !=
-                 std::ssize(temp_allautoion)) {
+        allautoion_start = static_cast<int>(temp_allautoion.size());
+      } else if (allautoion_start + nautoiondowntrans != std::ssize(temp_allautoion)) {
         // the readers of allautoion take the transitions of a level as one block from its start index
         fatal_crash(
             "autoion.txt: Z={} ionstage {} level {} has a transition after the transitions of a different "
@@ -1246,7 +1251,7 @@ void read_autoion_data() {
             get_atomicnumber(element), get_ionstage(element, lowerion), lowerlevel);
       }
 
-      temp_nautoiondowntrans[lower_uniquelevelindex] += 1;
+      nautoiondowntrans++;
 
       temp_allautoion.push_back({
           .autoion_A = static_cast<float>(transition_in.autoion_A),
@@ -1271,8 +1276,6 @@ void read_autoion_data() {
   globals::allautoion = MPI_shared_array<globals::LevelAutoion>(nautoion_stored);
   if (globals::rank_in_node == 0) {
     std::ranges::copy(temp_allautoion, globals::allautoion.begin());
-    std::ranges::copy(temp_nautoiondowntrans, alllevels_nautoiondowntrans.begin());
-    std::ranges::copy(temp_allautoion_start, alllevels_allautoion_start.begin());
   }
   MPI_Barrier_node();
   globals::alllevels.allautoion_start = std::move(alllevels_allautoion_start);
@@ -1679,13 +1682,7 @@ void read_levels_and_transitions(std::vector<TempEnergyLevel>& temp_alllevels,
       int transdata_ionstage_in = -1;
       int ion_transition_count_in_file = 0;
       while (transdata_Z_in != atomicnumber || transdata_ionstage_in != ionstage) {
-        // skip over table
-        for (int i = 0; i < ion_transition_count_in_file; i++) {
-          if (!getline(ftransitiondata, line)) {
-            fatal_crash("transitiondata.txt ends after {} of the {} transitions of Z={} ionstage {}", i,
-                        ion_transition_count_in_file, transdata_Z_in, transdata_ionstage_in);
-          }
-        }
+        skip_ion_transitions(ftransitiondata, ion_transition_count_in_file, transdata_Z_in, transdata_ionstage_in);
         // get_noncommentline to skip over blank lines
         if (!get_noncommentline(ftransitiondata, line)) {
           fatal_crash(
@@ -1711,12 +1708,7 @@ void read_levels_and_transitions(std::vector<TempEnergyLevel>& temp_alllevels,
       // load transition table for the current ion to temporary memory
       if (nlevelskept <= 1) {
         // we will not read in any transitions, just skip past these lines in the file
-        for (int i = 0; i < ion_transition_count_in_file; i++) {
-          if (!getline(ftransitiondata, line)) {
-            fatal_crash("transitiondata.txt ends after {} of the {} transitions of Z={} ionstage {}", i,
-                        ion_transition_count_in_file, atomicnumber, ionstage);
-          }
-        }
+        skip_ion_transitions(ftransitiondata, ion_transition_count_in_file, atomicnumber, ionstage);
       } else {
         // first nlevels_requiretransitions levels will be fully connected with higher levels
         // by addition of forbidden collisional transitions for any missing transitions

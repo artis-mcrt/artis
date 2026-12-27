@@ -385,6 +385,17 @@ struct AngularBoundaryCrossing {
   return first_crossing;
 }
 
+// Sample the distance [cm] from the origin at tmin for a random position in a cell of a spherical grid (SPHERICAL1D,
+// SPHERICAL2D, or SPHERICAL3D). Axis 0 of these grids is the spherical radius r. The volume element has the factor
+// r^2 dr, thus r^3 has a uniform distribution between the two cell edges. In a thin cell, the result can round to the
+// outer edge, which belongs to the next cell. The upper limit keeps the radius inside the cell.
+auto sample_spherical_radius_tmin(const int cellindex, rngstate_type& rngstate) -> double {
+  const double r_inner = get_cellcoordmin(cellindex, 0);
+  const double r_outer = get_cellcoordmax(cellindex, 0);
+  return std::min(std::cbrt(std::lerp(pow3(r_outer), pow3(r_inner), rng_uniform_pos(rngstate))),
+                  std::nextafter(r_outer, r_inner));
+}
+
 }  // anonymous namespace
 
 [[gnu::pure]] DEVICE_FUNC auto get_propgridtype() -> GridType {
@@ -726,13 +737,7 @@ void setup_grid_spherical() {
 [[nodiscard]] auto get_propcell_random_xyz_position_tmin(int cellindex, rngstate_type& rngstate) -> Vec3d {
   switch (get_propgridtype()) {
     case GridType::SPHERICAL1D: {
-      const double r_inner = get_cellcoordmin(cellindex, 0);
-      const double r_outer = get_cellcoordmax(cellindex, 0);
-      // use equal volume probability distribution to select radius. A small draw of a thin shell can round to the
-      // outer radius, which is the exclusive boundary of the next shell, thus the radius stays below it
-      const double radius = std::min(std::cbrt(std::lerp(pow3(r_outer), pow3(r_inner), rng_uniform_pos(rngstate))),
-                                     std::nextafter(r_outer, r_inner));
-
+      const double radius = sample_spherical_radius_tmin(cellindex, rngstate);
       return vec_scale(get_rand_isotropic_unitvec(rngstate), radius);
     }
 
@@ -761,10 +766,7 @@ void setup_grid_spherical() {
       // The volume element is r^2 dr dcos(theta) dphi, thus r^3, cos(theta), and phi have uniform distributions. A
       // draw near the upper edge of a thin cell can round to that edge, which is the exclusive boundary of the next
       // cell, thus each coordinate stays inside the cell
-      const double r_inner = get_cellcoordmin(cellindex, 0);
-      const double r_outer = get_cellcoordmax(cellindex, 0);
-      const double radius = std::min(std::cbrt(std::lerp(pow3(r_outer), pow3(r_inner), rng_uniform_pos(rngstate))),
-                                     std::nextafter(r_outer, r_inner));
+      const double radius = sample_spherical_radius_tmin(cellindex, rngstate);
       const double costheta_lower = get_cellcoordmin(cellindex, 1);
       const double costheta_upper = get_cellcoordmax(cellindex, 1);
       const double costheta = std::min(std::lerp(costheta_upper, costheta_lower, rng_uniform_pos(rngstate)),
