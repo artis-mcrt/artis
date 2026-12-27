@@ -96,22 +96,8 @@ void setup_cellcache() {
   assert_always(globals::nbfcontinua >= 0);
   const auto nbfcontinua = static_cast<size_t>(globals::nbfcontinua);
 
-  auto allphixstargetcount = 0ZU;
-  auto chtransblocksize = 0ZU;
-  for (int element = 0; element < get_nelements(); element++) {
-    const int nions = get_nions(element);
-    for (int ion = 0; ion < nions; ion++) {
-      const int nlevels = get_nlevels(element, ion);
-
-      for (int level = 0; level < nlevels; level++) {
-        allphixstargetcount += get_nphixstargets(element, ion, level);
-
-        const int ndowntrans = get_ndowntrans(element, ion, level);
-        const int nuptrans = get_nuptrans(element, ion, level);
-        chtransblocksize += ((2 * ndowntrans) + nuptrans);
-      }
-    }
-  }
+  // The macro-atom stores two rates for the downward transition and one rate for the upward transition of each line.
+  const auto chtransblocksize = 3 * static_cast<size_t>(globals::nlines);
   assert_always(chtransblocksize <= std::numeric_limits<int>::max());
 
   const auto nslots = static_cast<size_t>(num_cellcache_slots);
@@ -129,7 +115,7 @@ void setup_cellcache() {
   const auto nkeepwords = static_cast<size_t>(get_allcont_keepwordcount());
   backing.allcont_keepbits.allocate(static_cast<ptrdiff_t>(nkeepwords * nslots));
   backing.chi_ff_nnionpart.allocate(static_cast<ptrdiff_t>(nslots));
-  backing.allphixstargets_corrphotoioncoeff.allocate(static_cast<ptrdiff_t>(allphixstargetcount * nslots));
+  backing.allphixstargets_corrphotoioncoeff.allocate(static_cast<ptrdiff_t>(nbfcontinua * nslots));
 
   auto mem_usage_cellcache = 0ZU;
   for (int cellcachenum = 0; cellcachenum < num_cellcache_slots; cellcachenum++) {
@@ -153,7 +139,7 @@ void setup_cellcache() {
     cacheslot.allcont_keepbits = backing.allcont_keepbits.subspan(s * nkeepwords, nkeepwords);
     cacheslot.chi_ff_nnionpart = backing.chi_ff_nnionpart.subspan(s, 1);
     cacheslot.allphixstargets_corrphotoioncoeff =
-        backing.allphixstargets_corrphotoioncoeff.subspan(s * allphixstargetcount, allphixstargetcount);
+        backing.allphixstargets_corrphotoioncoeff.subspan(s * nbfcontinua, nbfcontinua);
 
     if (cellcache_singleslot && cellcachenum == globals::rank_in_node) {
       // the lazy mutex-guarded rate calculation is only used in single-slot mode, and each rank only
@@ -520,8 +506,6 @@ void write_timestep_file() {
 }
 
 void mpi_communicate_grid_properties() {
-  const int nincludedions = get_includedions();
-  const auto nelements = get_nelements();
   for (int root = 0; root < globals::nprocs; root++) {
     MPI_Barrier_allranks();
 
@@ -551,42 +535,37 @@ void mpi_communicate_grid_properties() {
 
     MPI_Barrier_allranks();
     if (globals::rank_in_node == 0) {
-      MPI_Bcast_safe(grid::rho_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::Te_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::TJ_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::TR_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::W_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::nne_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::nnetot_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::kappagrey_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::grey_depth_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::thick_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
+      // The size of each array is a multiple of the number of non-empty cells.
+      const auto broadcast_cells_of_root = [&](auto& values_allcells) {
+        const ptrdiff_t nonempty_npts_model = grid::get_nonempty_npts_model();
+        assert_always(values_allcells.ssize() % nonempty_npts_model == 0);
+        const auto values_per_cell = values_allcells.ssize() / nonempty_npts_model;
+        MPI_Bcast_safe(
+            values_allcells.subspan(root_nstart_nonempty * values_per_cell, root_ndo_nonempty * values_per_cell),
+            root_node_id, globals::mpi_comm_internode);
+      };
+
+      broadcast_cells_of_root(grid::rho_allcells);
+      broadcast_cells_of_root(grid::Te_allcells);
+      broadcast_cells_of_root(grid::TJ_allcells);
+      broadcast_cells_of_root(grid::TR_allcells);
+      broadcast_cells_of_root(grid::W_allcells);
+      broadcast_cells_of_root(grid::nne_allcells);
+      broadcast_cells_of_root(grid::nnetot_allcells);
+      broadcast_cells_of_root(grid::kappagrey_allcells);
+      broadcast_cells_of_root(grid::grey_depth_allcells);
+      broadcast_cells_of_root(grid::thick_allcells);
       if constexpr (USE_MICROCLUMPING) {
-        MPI_Bcast_safe(grid::clumpfactor_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                       globals::mpi_comm_internode);
+        broadcast_cells_of_root(grid::clumpfactor_allcells);
       }
 
       if (USE_LUT_PHOTOION && globals::nbfcontinua_ground > 0) {
         assert_always(globals::corrphotoionrenorm.data() != nullptr);
-        MPI_Bcast_safe(globals::corrphotoionrenorm.subspan(root_nstart_nonempty * globals::nbfcontinua_ground,
-                                                           root_ndo_nonempty * globals::nbfcontinua_ground),
-                       root_node_id, globals::mpi_comm_internode);
+        broadcast_cells_of_root(globals::corrphotoionrenorm);
       }
 
       if (globals::total_nlte_levels > 0) {
-        MPI_Bcast_safe(nltepops_allcells.subspan(root_nstart_nonempty * globals::total_nlte_levels,
-                                                 root_ndo_nonempty * globals::total_nlte_levels),
-                       root_node_id, globals::mpi_comm_internode);
+        broadcast_cells_of_root(nltepops_allcells);
       }
 
       if constexpr (grid::NLTE_TRACK_SOLUTION_RANGES) {
@@ -596,33 +575,17 @@ void mpi_communicate_grid_properties() {
 
       if constexpr (NLTE_TIME_DEPENDENT_FIRST_TIMESTEP.has_value()) {
         // rank 0 writes the solution times of every cell into the restart file
-        MPI_Bcast_safe(solution_time_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                       globals::mpi_comm_internode);
+        broadcast_cells_of_root(solution_time_allcells);
       }
 
       // the packets of every node read the k-packet energy factor of every cell
-      MPI_Bcast_safe(kpkt::radiative_energy_factor_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty),
-                     root_node_id, globals::mpi_comm_internode);
+      broadcast_cells_of_root(kpkt::radiative_energy_factor_allcells);
 
-      MPI_Bcast_safe(
-          grid::elem_meanweight_allcells.subspan(root_nstart_nonempty * nelements, root_ndo_nonempty * nelements),
-          root_node_id, globals::mpi_comm_internode);
-
-      MPI_Bcast_safe(
-          grid::elem_massfracs_allcells.subspan(root_nstart_nonempty * nelements, root_ndo_nonempty * nelements),
-          root_node_id, globals::mpi_comm_internode);
-
-      MPI_Bcast_safe(grid::ion_groundlevelpops_allcells.subspan(root_nstart_nonempty * nincludedions,
-                                                                root_ndo_nonempty * nincludedions),
-                     root_node_id, globals::mpi_comm_internode);
-
-      MPI_Bcast_safe(grid::ion_partfuncts_allcells.subspan(root_nstart_nonempty * nincludedions,
-                                                           root_ndo_nonempty * nincludedions),
-                     root_node_id, globals::mpi_comm_internode);
-
-      MPI_Bcast_safe(kpkt::ion_cooling_contribs_allcells.subspan(root_nstart_nonempty * nincludedions,
-                                                                 root_ndo_nonempty * nincludedions),
-                     root_node_id, globals::mpi_comm_internode);
+      broadcast_cells_of_root(grid::elem_meanweight_allcells);
+      broadcast_cells_of_root(grid::elem_massfracs_allcells);
+      broadcast_cells_of_root(grid::ion_groundlevelpops_allcells);
+      broadcast_cells_of_root(grid::ion_partfuncts_allcells);
+      broadcast_cells_of_root(kpkt::ion_cooling_contribs_allcells);
     }
 
     MPI_Barrier_allranks();
@@ -738,6 +701,10 @@ auto walltime_sufficient_for_timestep(const int nts, const int nts_prev, const i
 
     // communicate whatever decision the rank 0 process decided, just in case they differ
     MPI_Bcast_safe(enough_walltime_for_timestep, 0, MPI_COMM_WORLD);
+    if (globals::my_rank != 0) {
+      // the times of this rank can disagree with the decision of rank 0, so only rank 0 logs the comparison
+      return enough_walltime_for_timestep;
+    }
     if (enough_walltime_for_timestep) {
       printlnlog(
           "TIMED_RESTARTS: sn3d continues. The remaining time {} s is at least 1.5 times the time {:.1f} s of "
