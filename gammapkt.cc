@@ -743,39 +743,27 @@ void transport_gamma(Packet& pkt, const double t2) {
 
   assert_always(tdist >= 0);
 
+  // move to the nearest of the three events, and update the deposition estimator at the midpoint of the path
+  const double distance = std::min({boundarydist, tdist, edist});
+  move_pkt_withtime(pkt, distance / 2.);
+  if (chi_tot > 0) {
+    update_gamma_dep(pkt, nonemptymgi, distance);
+  }
+  move_pkt_withtime(pkt, distance / 2.);
+
   // boundarydist can be zero when rounding error has put the packet just past a cell
   // boundary that it is moving towards (an immediate crossing). This cannot repeat
   // endlessly: the just-crossed face is excluded by the velocity conditions in the new
   // cell, so at most ndim consecutive zero-distance crossings can occur (e.g. at a corner)
   if ((boundarydist <= tdist) && (boundarydist <= edist)) {
-    move_pkt_withtime(pkt, boundarydist / 2.);
-
     // Move it into the new cell.
-    if (chi_tot > 0) {
-      update_gamma_dep(pkt, nonemptymgi, boundarydist);
-    }
-
-    move_pkt_withtime(pkt, boundarydist / 2.);
-
     if (next_cellindex != pkt.cellindex) {
       grid::change_cell_or_escape(pkt, next_cellindex);
     }
   } else if ((tdist < boundarydist) && (tdist <= edist)) {
     // Doesn't reach boundary.
-    move_pkt_withtime(pkt, tdist / 2.);
-
-    if (chi_tot > 0) {
-      update_gamma_dep(pkt, nonemptymgi, tdist);
-    }
-    move_pkt_withtime(pkt, tdist / 2.);
     pkt.prop_time = t2;  // prevent roundoff error
   } else if ((edist < boundarydist) && (edist <= tdist)) {
-    move_pkt_withtime(pkt, edist / 2.);
-    if (chi_tot > 0) {
-      update_gamma_dep(pkt, nonemptymgi, edist);
-    }
-    move_pkt_withtime(pkt, edist / 2.);
-
     // event occurs. Choose which event and call the appropriate subroutine.
     const double chi_rnd = rng_uniform(get_rngstate(pkt)) * chi_tot;
     if (chi_compton > chi_rnd) {

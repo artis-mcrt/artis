@@ -2504,9 +2504,7 @@ DEVICE_FUNC void do_ntlepton_deposit(Packet& pkt) {
 
         stats::increment(stats::Counter::MA_STAT_ACTIVATION_NTCOLLION);
         stats::increment(stats::Counter::INTERACTIONS);
-        pkt.trueemissiontype = EMTYPE_NOTSET;
-        pkt.trueem_pos = {NAN, NAN, NAN};
-        pkt.trueem_time = -1.;
+        reset_last_thermal_emission(pkt);
 
         stats::increment(stats::Counter::NT_STAT_TO_IONISATION);
 
@@ -2539,9 +2537,7 @@ DEVICE_FUNC void do_ntlepton_deposit(Packet& pkt) {
 
           stats::increment(stats::Counter::MA_STAT_ACTIVATION_NTCOLLEXC);
           stats::increment(stats::Counter::INTERACTIONS);
-          pkt.trueemissiontype = EMTYPE_NOTSET;
-          pkt.trueem_pos = {NAN, NAN, NAN};
-          pkt.trueem_time = -1.;
+          reset_last_thermal_emission(pkt);
 
           stats::increment(stats::Counter::NT_STAT_TO_EXCITATION);
 
