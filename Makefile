@@ -46,7 +46,7 @@ MAKE_OPTION_NAMES := TESTMODE OPTIMIZE FASTMATH REPRODUCIBLE OPENMP STDPAR GPU G
 # bash-completion sets __BASH_MAKE_COMPLETION__ when it reads the targets.
 ifeq ($(MAKELEVEL),0)
   COMMAND_LINE_VARIABLES := $(foreach variable,$(.VARIABLES),$(if $(findstring command line,$(origin $(variable))),$(variable)))
-  UNKNOWN_COMMAND_LINE_VARIABLES := $(filter-out $(MAKE_OPTION_NAMES) CXX CXXFLAGS CPPFLAGS LDFLAGS __BASH_MAKE_COMPLETION__,\
+  UNKNOWN_COMMAND_LINE_VARIABLES := $(filter-out $(MAKE_OPTION_NAMES) CXX CXXFLAGS LDFLAGS __BASH_MAKE_COMPLETION__,\
     $(COMMAND_LINE_VARIABLES))
   ifneq ($(UNKNOWN_COMMAND_LINE_VARIABLES),)
     $(error make has no option $(UNKNOWN_COMMAND_LINE_VARIABLES). 'make help' lists the options. Use 'export' for a variable of another program, e.g. OMPI_CXX)
@@ -81,9 +81,6 @@ endif
 COMPILER_VERSION_NUMBER := $(shell $(CXX) -dumpfullversion -dumpversion | head -n1)
 $(info $(COMPILER_VERSION))
 CXX_STD := c++26
-
-# The probe for libzstd takes CPPFLAGS, so each compile command must have the same flags.
-CXXFLAGS += $(CPPFLAGS)
 
 ifeq ($(shell uname -m),arm64)
 	ARCH_FLAGS = -mcpu=native -mtune=native
@@ -280,7 +277,8 @@ endif
 # library outside the default paths, e.g. from Homebrew, and a plain -lzstd is the fallback. The probe
 # compiles and links a small program that calls the API of zstd 1.4.0, which the code needs. The
 # octal escape \043 is the # of the include line, because make reads a # as a comment. The probe
-# takes LDFLAGS, because some hosts need e.g. -rpath-link for the MPI library.
+# takes LDFLAGS, because some hosts need e.g. -rpath-link for the MPI library. The probe takes CXXFLAGS, so
+# that it finds zstd.h only if the compile commands find it. -MD and -g would leave more files in build/.
 ifneq ($(ZSTD),OFF)
 	ZSTD_CXXFLAGS := $(patsubst -I%,-isystem%,$(shell pkg-config --cflags libzstd 2>/dev/null))
 	ZSTD_LDFLAGS := $(shell pkg-config --libs libzstd 2>/dev/null)
@@ -291,7 +289,7 @@ ifneq ($(ZSTD),OFF)
 	ZSTD_PROBE_SRC := $(BUILD_DIR)/zstdprobe_$(shell echo $$PPID).cc
 $(shell mkdir -p $(BUILD_DIR))
 $(shell printf '\043include <zstd.h>\nint main() { ZSTD_CCtx* cctx = ZSTD_createCCtx(); ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, 3); ZSTD_inBuffer in = {nullptr, 0, 0}; ZSTD_outBuffer out = {nullptr, 0, 0}; return ZSTD_compressStream2(cctx, &out, &in, ZSTD_e_end) == 0; }\n' > $(ZSTD_PROBE_SRC))
-	ZSTD_FOUND := $(shell $(CXX) $(CPPFLAGS) $(ZSTD_CXXFLAGS) $(ZSTD_PROBE_SRC) $(LDFLAGS) $(ZSTD_LDFLAGS) -o $(ZSTD_PROBE_SRC).out > /dev/null 2>&1 && echo true)
+	ZSTD_FOUND := $(shell $(CXX) $(filter-out -MD -MP -g,$(CXXFLAGS)) $(ZSTD_CXXFLAGS) $(ZSTD_PROBE_SRC) $(LDFLAGS) $(ZSTD_LDFLAGS) -o $(ZSTD_PROBE_SRC).out > /dev/null 2>&1 && echo true)
 $(shell rm -f $(ZSTD_PROBE_SRC) $(ZSTD_PROBE_SRC).out)
 	ifeq ($(ZSTD_FOUND),true)
 		CXXFLAGS += -DUSE_ZSTD $(ZSTD_CXXFLAGS)
@@ -572,7 +570,7 @@ ifeq ($(CDB_PYTHON),)
 else ifeq ($(CDB_CXX),)
 	@echo '$@: "$(CXX) -show" does not name the compiler, so make writes no compilation database'
 else
-	@CDB_CXX='$(CDB_CXX)' CDB_FLAGS='$(subst ','"'"',$(CDB_INCFLAGS) $(CDB_CXXFLAGS))' CDB_SRC='$(CDB_SRC)' \
+	@CDB_CXX='$(CDB_CXX)' CDB_FLAGS='$(CDB_INCFLAGS) $(CDB_CXXFLAGS)' CDB_SRC='$(CDB_SRC)' \
 		$(CDB_PYTHON) -c 'import json,os,shlex,sys; args=[os.environ["CDB_CXX"],*shlex.split(os.environ["CDB_FLAGS"])]; json.dump([{"directory":os.getcwd(),"arguments":[*args,"-c",src],"file":src} for src in os.environ["CDB_SRC"].split()],sys.stdout,indent=1)' > $@.tmp || exit 1
 	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; echo '$@: $(words $(CDB_SRC)) entries for $(CDB_CXX)'; fi
 endif
