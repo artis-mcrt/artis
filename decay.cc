@@ -803,8 +803,7 @@ void set_betaplus_branchprob_and_q_ec(Nuclide& nuc, const double branchprob_beta
   nuc.branchprobs[DECAYTYPE_BETAPLUS] = branchprob_betaplus;
   nuc.branchprobs[DECAYTYPE_ELECTRONCAPTURE] = 1. - branchprob_betaplus;
   nuc.endecay_q[DECAYTYPE_ELECTRONCAPTURE] = q_ec;
-  // the beta-plus decay releases Q_EC in total: the kinetic energy Q_EC - 2 m_e c^2 and the annihilation
-  // energy 2 m_e c^2 of the positron
+  // Q_EC is the Q value of the beta-plus decay plus the annihilation energy 2 m_e c^2 of the positron
   nuc.endecay_q[DECAYTYPE_BETAPLUS] = q_ec;
 }
 
