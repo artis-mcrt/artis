@@ -441,12 +441,9 @@ void read_phixs_file(const int phixs_file_version, const int phixs_groundstate_i
     printlnlog(
         "using NPHIXSPOINTS = {} and NPHIXSNUINCREMENT = {:g} from phixsdata_v2.txt to interpolate phixsdata.txt data",
         globals::NPHIXSPOINTS, globals::NPHIXSNUINCREMENT);
-    last_phixs_nuovernuedge = (1.0 + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1)));
   } else if (phixs_file_version == 1) {
     globals::NPHIXSPOINTS = 100;
     globals::NPHIXSNUINCREMENT = .1;
-    // not exactly where the last point is, but classic integrals go from nu_edge to 10*nu_edge
-    last_phixs_nuovernuedge = 10;
     printlnlog("using NPHIXSPOINTS = {} and NPHIXSNUINCREMENT = {:g} set in input.cc", globals::NPHIXSPOINTS,
                globals::NPHIXSNUINCREMENT);
   } else {
@@ -461,7 +458,6 @@ void read_phixs_file(const int phixs_file_version, const int phixs_groundstate_i
           "NPHIXSNUINCREMENT, but the values are {} and {:g}",
           globals::NPHIXSPOINTS, globals::NPHIXSNUINCREMENT);
     }
-    last_phixs_nuovernuedge = (1.0 + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1)));
   }
 
   int Z = -1;
@@ -895,7 +891,7 @@ auto calculate_nlevels_groundterm(const int element, const int ion) -> int {
 
 // Return the index of the ground-level continuum whose edge is closest to nu_edge of an excited level, or -1 if
 // nu_edge is redder than the reddest ground-level continuum. groundcont_nu_edge is in ascending order (red to blue).
-auto search_groundphixslist(const double nu_edge, const int element_in, const int ion_in, const int level_in) -> int {
+auto search_groundphixslist(const double nu_edge) -> int {
   // an atomic dataset where no ground level has a photoionisation table leaves this list empty,
   // which the rest of the code allows for, so do not index into it before checking
   if (globals::nbfcontinua_ground <= 0) {
@@ -909,13 +905,7 @@ auto search_groundphixslist(const double nu_edge, const int element_in, const in
   }
 
   if (i == globals::nbfcontinua_ground) {
-    // an excited level with an edge at or above the bluest ground-level edge is a sign of a second level at the
-    // ground energy
-    fatal_crash(
-        "search_groundphixslist: element {}, ion {}, level {} has edge frequency {:g} at or above the bluest "
-        "ground-level continuum (element {}, ion {}, nu_edge {:g})",
-        element_in, ion_in, level_in, nu_edge, groundcont_element[i - 1], groundcont_ion[i - 1],
-        globals::groundcont_nu_edge[i - 1]);
+    return i - 1;
   }
 
   const double left_diff = nu_edge - globals::groundcont_nu_edge[i - 1];
@@ -1012,7 +1002,7 @@ void setup_phixs_list() {
             const double nu_edge_target0 = get_phixs_threshold(element, ion, level, 0) / H;
             // the ground level uses the ion's own slot, because two ions can have an identical ground threshold
             alllevels_closestgroundlevelcont[uniquelevelindex] =
-                (level == 0) ? groundcontindex : search_groundphixslist(nu_edge_target0, element, ion, level);
+                (level == 0) ? groundcontindex : search_groundphixslist(nu_edge_target0);
           }
 
           for (int phixstargetindex = 0; phixstargetindex < nphixstargets; phixstargetindex++) {
@@ -1420,7 +1410,7 @@ void read_phixs_data() {
   // (the node-shared level lists are synchronised by the barrier)
   MPI_Bcast_safe(globals::NPHIXSPOINTS, 0, globals::mpi_comm_node);
   MPI_Bcast_safe(globals::NPHIXSNUINCREMENT, 0, globals::mpi_comm_node);
-  MPI_Bcast_safe(last_phixs_nuovernuedge, 0, globals::mpi_comm_node);
+  set_phixs_integration_range(phixs_file_version_exists[2]);
   MPI_Bcast_safe(globals::nbfcontinua, 0, globals::mpi_comm_node);
   MPI_Bcast_safe(globals::nbfcontinua_ground, 0, globals::mpi_comm_node);
   MPI_Barrier_node();
@@ -1552,6 +1542,11 @@ auto read_compositiondata() -> std::vector<int> {
     if (atomicnumber <= 0 || !(mass_amu > 0)) {
       fatal_crash("compositiondata.txt element {} has Z {} and mass {:g}, but both must be positive", element,
                   atomicnumber, mass_amu);
+    }
+    for (int previous_element = 0; previous_element < element; previous_element++) {
+      if (globals::elements[previous_element].anumber == atomicnumber) {
+        fatal_crash("compositiondata.txt has two rows with Z {}, but each element must have one row", atomicnumber);
+      }
     }
     if (nions_readin[element] < 0 ||
         (nions_readin[element] > 0 && nions_readin[element] != (uppermost_ionstage - lowermost_ionstage + 1))) {
@@ -2205,10 +2200,9 @@ void read_parameterfile(std::span<Packet> packets) {
   if (!packets.empty()) {
 #ifdef GPU_ON
     // Give every packet its own independently-seeded generator. Each rank starts at the index of its
-    // first packet in the NUM_PACKETS of all ranks, so that the seed ranges do not overlap. get_max_threads() is one
-    // for a GPU build, so spacing the ranks by 13 as the host generator below does would leave
-    // neighbouring ranks sharing all but 13 of their seeds, and two packets given the same seed
-    // follow identical histories because the grid state that they see is rank-invariant.
+    // first packet in the NUM_PACKETS of all ranks, so that the seed ranges do not overlap. With the
+    // rank_seed_step of the host generator below, neighbouring ranks would share most of their seeds. Two packets
+    // with the same seed follow identical histories because the grid state that they see is rank-invariant.
     const auto [firstpktindex_thisrank, npkts_thisrank] =
         get_range_chunk(NUM_PACKETS, globals::nprocs, globals::my_rank);
     assert_always(std::ssize(packets) <= npkts_thisrank);
@@ -2222,7 +2216,7 @@ void read_parameterfile(std::span<Packet> packets) {
     // This runs on the main thread only; OpenMP/stdpar worker threads get their own randomly-seeded
     // thread_local generators on first use (see get_rngstate()), so multi-threaded runs are not
     // reproducible (they also accumulate to shared memory in a non-deterministic order)
-    const auto rank_seed_step = std::int64_t{13} * get_max_threads();
+    constexpr std::int64_t rank_seed_step = 13;
     const auto seed_with_distinct_rank_rngstates =
         get_seed_with_distinct_rank_rngstates(pre_zseed, rank_seed_step, globals::nprocs);
     if (!seed_with_distinct_rank_rngstates.has_value()) {
@@ -2292,6 +2286,10 @@ void read_parameterfile(std::span<Packet> packets) {
 
   // Sets the number of initial LTE timesteps for NLTE runs
   read_inputtxt_line(file, filename, noncomment_linenum++, globals::num_lte_timesteps);
+  if (globals::num_lte_timesteps <= 0) {
+    fatal_crash("input.txt gives num_lte_timesteps {}, but the first timestep must be an LTE timestep",
+                globals::num_lte_timesteps);
+  }
   if constexpr (MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value()) {
     // the bins are fitted only after the LTE timesteps, and radfield() reads them from this timestep
     if (globals::num_lte_timesteps > *MULTIBIN_RADFIELD_FIRST_TIMESTEP) {
@@ -2500,20 +2498,17 @@ void read_atomicdata() {
   setup_nlte_levels();
 
   if constexpr (NT_SCHEME != NonThermalScheme::NT_OFF) {
-    // An element without NLTE levels uses the photoionisation balance. With non-thermal ionisation, the balance
-    // does not truncate the ion list, so each ion below the top ion needs a photoionisation table on some level.
+    // Non-thermal ionisation reaches each ion below the top ion. The ion then needs a photoionisation table on some
+    // level, because the recombination to the ion uses the table.
     for (int element = 0; element < get_nelements(); element++) {
-      if (elem_has_nlte_levels(element)) {
-        continue;
-      }
       for (int ion = 0; ion < get_nions(element) - 1; ion++) {
         const bool ion_has_phixs =
             std::ranges::any_of(std::views::iota(0, get_nlevels(element, ion)),
                                 [element, ion](const int level) { return get_nphixstargets(element, ion, level) > 0; });
         if (!ion_has_phixs) {
           fatal_crash(
-              "Z={} ionstage {} has no photoionisation table on any level, but it is below the top ion of an "
-              "element without NLTE levels and non-thermal ionisation is on",
+              "Z={} ionstage {} has no photoionisation table on any level, but it is below the top ion of its element "
+              "and non-thermal ionisation is on",
               get_atomicnumber(element), get_ionstage(element, ion));
         }
       }

@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <tuple>
 
 #include "artisoptions.h"
 #include "constants.h"
@@ -110,6 +111,13 @@ struct ContinuumOpacity {
 };
 
 DEVICE_FUNC void do_rpkt(Packet& pkt, double t2, ContinuumOpacity& chi_rpkt_cont);
+// Find the first event on the path with the binned opacities. Return the distance to the event and true for a
+// bound-bound event. A distance above abort_dist means that the path has no event. Only do_rpkt_step() and the unit
+// tests call this function.
+auto get_possible_event_expansion_opacity(int nonemptymgi, Packet& pkt, const ContinuumOpacity& chi_rpkt_cont,
+                                          MacroAtomState& mastate, double tau_rnd, double abort_dist,
+                                          double nu_cmf_abort, double dnu_on_dl, double doppler)
+    -> std::tuple<double, bool>;
 DEVICE_FUNC void emit_rpkt(Packet& pkt, int emissiontype);
 // Count the r-packet emission of pkt, and make it the sample with the probability that keeps the sample uniform (see
 // SAMPLE_RPKT_EMISSION). Only emit_rpkt() calls this function, with pkt.rpkt_emission_sample. The unit tests give a

@@ -44,7 +44,7 @@ enum ma_action {
 struct Ion {
   int nlevels{0};  // Number of levels for this ionisation stage
   int nlevels_excited_nlte{0};  // number of nlte levels for this ion
-  int allnltelevelsindexstart{-1};  // index into nlte_pops array for first excited nlte level
+  int allnltelevelsindexstart{-1};  // offset of the first excited NLTE level in the NLTE populations of a cell
   int nlevels_ionising{0};  // Number of levels with an energy below the ionisation potential (zero for the top ion)
   int maxrecombininglevel{-1};  // level index of the highest level with a non-zero recombination rate
   int nlevels_autoion{0};  // Number of levels that can autoionise
