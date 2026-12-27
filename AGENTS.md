@@ -471,6 +471,8 @@ The code must compile with nvc++ and with hipcc, also with `STDPAR=ON GPU=ON`.
   - the NLTE files and the radiation field files of the tests that write them;
   - the files that the plot steps of `ci.yml` read, e.g. the packet files and
     `linelist.out`.
+- A change of the columns in a table with a header is not a change of the
+  format, as long as artistools can still read the table.
 - The numeric values of some enumerations are also part of that interface, e.g.
   `packet_type`, `absorption_type`, and the `EMTYPE_*` constants in `packet.h`.
   Do not renumber them.
