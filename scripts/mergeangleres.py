@@ -7,7 +7,6 @@
 import argparse
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 if sys.version_info < (3, 11):  # ruff: ignore[outdated-version-block]
@@ -35,59 +34,54 @@ def get_mabins() -> int:
     return bincounts["NPHIBINS"] * bincounts["NCOSTHETABINS"]
 
 
-def get_input_files(fileprefix: str, mabins: int) -> list[Path]:
-    """Return the file of each direction bin of one set, or an empty list if no folder has a file of the set.
-
-    A set with an absent or empty file, or with a mixture of plain and .zst files, gives a ValueError.
-    """
-    # the files in speclc_angle_res take priority over files in the model folder
+def merge_direction_bins(fileprefix: str, mabins: int) -> None:
+    """Join the files of all direction bins of one type, e.g. spec, into one file in the current folder."""
+    # an older version wrote the files into the model folder. The files in speclc_angle_res take priority
     for basefolder in [Path("speclc_angle_res"), Path()]:
-        input_files = [resfilepath(basefolder, fileprefix, abin) for abin in range(mabins)]
-        if not any(path.is_file() for path in input_files):
-            continue
-        for path in input_files:
-            if not path.is_file() or path.stat().st_size == 0:
-                msg = f"{path} is absent or empty."
-                raise ValueError(msg)
-            if path.suffix != input_files[0].suffix:
-                msg = f"The {fileprefix}_res_??.out files in {basefolder} mix plain and .zst files."
-                raise ValueError(msg)
-        return input_files
-    return []
+        if any(basefolder.glob(f"{fileprefix}_res_[0-9][0-9].out*")):
+            break
+    else:
+        # e.g. a 1D model, or specpol without POL_ON
+        return
 
+    input_files = [resfilepath(basefolder, fileprefix, abin) for abin in range(mabins)]
+    if incomplete_files := [path for path in input_files if not path.is_file() or path.stat().st_size == 0]:
+        msg = f"{len(incomplete_files)} of {mabins} files are missing or empty, e.g. {incomplete_files[0]}."
+        raise ValueError(msg)
+    # The merged file gets the form of the input files: plain, or zstd compressed. A join of
+    # zstd frames is a valid zstd file, so the bytes of the files go together unchanged.
+    compressed = input_files[0].suffix == ".zst"
+    if any((input_file.suffix == ".zst") != compressed for input_file in input_files):
+        msg = f"The {fileprefix}_res_??.out files in {basefolder} mix plain and .zst files."
+        raise ValueError(msg)
 
-def merge_files(fileprefix: str, input_files: list[Path]) -> None:
-    """Join the files of the direction bins into one file in the current folder."""
     plainpath = Path(f"{fileprefix}_res.out")
-    zstpath = plainpath.with_suffix(".out.zst")
-    outfile, other = (zstpath, plainpath) if input_files[0].suffix == ".zst" else (plainpath, zstpath)
+    zstpath = Path(f"{fileprefix}_res.out.zst")
+    outfile, stale_file = (zstpath, plainpath) if compressed else (plainpath, zstpath)
     print(f"Merging {fileprefix}_res_??.out into {outfile}")
-    # A sequence of zstd frames is a valid zstd file. Keep the previous file until the last frame is complete.
-    with tempfile.TemporaryDirectory(dir=".") as tmpdir:
-        combined = Path(tmpdir, outfile.name)
-        with combined.open("wb") as fout:
-            for path in input_files:
-                fout.write(path.read_bytes())
-        combined.replace(outfile)
-        other.unlink(missing_ok=True)
+    # the rename puts a complete file at the name in one step
+    partialpath = Path(f"{outfile}.tmp")
+    with partialpath.open("wb") as fout:
+        for input_file in input_files:
+            fout.write(input_file.read_bytes())
+    partialpath.replace(outfile)
+    stale_file.unlink(missing_ok=True)
 
 
 def main() -> None:
-    """Merge each complete set of files of the direction bins, and stop with an error if a set is not complete."""
+    """Merge the files of the direction bins of each type."""
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     mabins = get_mabins()
-    # an error in one set stops only that set, and the exit status then shows the error
+    # an error in one type stops only that type, and the exit status then shows the error
     failures: list[str] = []
     for fileprefix in ["light_curve", "spec", "specpol"]:
         try:
-            # a spherical model or a build without polarisation can omit a whole set of files
-            if input_files := get_input_files(fileprefix, mabins):
-                merge_files(fileprefix, input_files)
+            merge_direction_bins(fileprefix, mabins)
         except (OSError, ValueError) as err:
             print(f"The script did not merge the {fileprefix} files. {err}", file=sys.stderr)
             failures.append(fileprefix)
     if failures:
-        sys.exit(f"The script did not merge these sets: {', '.join(failures)}")
+        sys.exit(f"The script did not merge the files of these types: {', '.join(failures)}")
 
 
 if __name__ == "__main__":
