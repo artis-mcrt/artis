@@ -138,7 +138,7 @@ The lines before the cells:
   apply at this time.
 - `vmax` is the velocity of the outer boundary of the grid. Put this line directly after the line of `t_model`. A 1D
   model has no such line, and its `vmax` is the outer velocity of the last cell. `vmax` must be above 0 and
-  less than the speed of light.
+  less than the speed of light. Give the value in cm/s and without a unit.
 - The corners of a 2D or a 3D grid move faster than `vmax`. The corner velocity is `vmax` times the square root of 2
   for a cylindrical grid, and `vmax` times the square root of 3 for a Cartesian grid. `sn3d` stops if that velocity
   is not less than the speed of light, unless the run has `FORCE_SPHERICAL_ESCAPE_SURFACE`. With that option, `sn3d`
@@ -163,7 +163,7 @@ The columns of each cell:
 | `rho` | 2D, 3D | The density [g/cm^3] at `t_model`. A value of zero gives an empty cell. A negative value stops the run, and also a value that is too large for a 32-bit float. |
 | `X_Fegroup` | all | The mass fraction of the iron-group elements. The value must not be above 1.001, which permits a rounding error. `sn3d` treats a negative value as it treats a negative `X_<nuclide>` value. |
 | `X_<nuclide>` | all | The mass fraction of one nuclide at `t_model`, e.g. `X_Ni56`. The name has the element symbol and the mass number, and its case has no effect. `X_n1` is the mass fraction of the free neutrons. `sn3d` does not decay the free neutrons, thus it does not use this column, and the log names the column as ignored. Each other mass number after `n` gives nitrogen, e.g. `X_N14`. A nuclide without decay data in `sn3d` does not decay, and the log names each such nuclide. A mass number below the atomic number stops the run. Two columns that give the same nuclide also stop the run, e.g. `X_Ni56` and `X_ni56`. The value must be in the range from 0 to 1. `sn3d` sets a negative value above -1e-6 to 0, and a value at or below that limit stops the run. |
-| `Ye` or `cellYe` | all | The electron fraction, which is the number of electrons per baryon. In neutral matter, it is equal to the number of protons per baryon. The grey opacity method `TANAKA2020_ELECTRONFRAC` needs a positive value in each cell with matter. |
+| `Ye` or `cellYe` | all | The electron fraction, which is the number of electrons per baryon. A file can have only one of these two columns. In neutral matter, it is equal to the number of protons per baryon. The grey opacity method `TANAKA2020_ELECTRONFRAC` needs a positive value in each cell with matter. |
 | `q` | all | The trapped radiation energy per mass [erg/g] at `t_model`. The value must not be negative. |
 
 More rules for the cells:
