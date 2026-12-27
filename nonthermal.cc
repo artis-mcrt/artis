@@ -92,10 +92,7 @@ struct ShellParams {
   // the average kinetic energy released in Auger electrons after making a hole in this shell
   float en_auger_ev{NAN};
 
-  ShellParams() {
-    std::ranges::fill(prob_num_auger, 0.);
-    prob_num_auger[0] = 1.;
-  }
+  ShellParams() { prob_num_auger[0] = 1.; }
 };
 
 std::vector<ShellParams> colliondata;
@@ -2167,15 +2164,14 @@ auto sfmatrix_solve(const std::span<const double> sfmatrixuppertri) -> std::arra
   }
 
   assert_always(error_best >= 0.);
-  std::ranges::copy(yvec_best, yvec_arr.begin());
 
   if (error_best > acceptable_residual) {
     printlnlog("  SF solver iterative refinement: best solution vector has a max residual of {:g}", error_best);
   }
 
-  assert_always(std::ranges::all_of(yvec_arr, [](double y) { return y >= 0.; }));
+  assert_always(std::ranges::all_of(yvec_best, [](double y) { return y >= 0.; }));
 
-  return yvec_arr;
+  return yvec_best;
 }
 
 }  // anonymous namespace

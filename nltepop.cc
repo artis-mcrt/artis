@@ -313,7 +313,6 @@ void print_element_rates_summary(const int element, const int nonemptymgi, const
                                  std::span<const double> popvec, const RateMatrices& rate_matrices,
                                  const int first_ion_used, const int nions_used) {
   for (int ion = first_ion_used; ion < first_ion_used + nions_used - 1; ion++) {
-    const int nlevels = get_nlevels(element, ion);
     const int nlevels_nlte = get_nlevels_excited_nlte(element, ion);
 
     const int atomic_number = get_atomicnumber(element);
@@ -321,7 +320,7 @@ void print_element_rates_summary(const int element, const int nonemptymgi, const
 
     const int max_printed_levels = ion_has_superlevel(element, ion) ? nlevels_nlte + 2 : nlevels_nlte + 1;
 
-    for (int level = 0; (level < max_printed_levels) && (level < nlevels) && (level <= nlevels_nlte + 1); level++) {
+    for (int level = 0; level < max_printed_levels; level++) {
       if (level == 0) {
         printlnlog(
             "  modelgridindex {} timestep {} NLTE iteration {} Te {:g} nne {:g}: NLTE summary for Z={} ionstage {}:",
@@ -972,7 +971,7 @@ void set_element_pops_lte(const int nonemptymgi, const int element) {
       }
     } else {
       // A non-finite population fails every comparison in the triage below. It comes from an overflow of the
-      // denormalisation product popvec[i] = vec_x[i] * pop_normfactors[i] on the LU path, or from the GTH
+      // denormalisation product popvec[i] = vec_x_best[i] * pop_normfactors[i] on the LU path, or from the GTH
       // back-substitution. Without this test it would trip assert_always(std::isfinite(pop)) in
       // nltepop_apply_solution() and abort the run, instead of a retry with a smaller ion range.
       if (!std::isfinite(population)) {
@@ -1275,11 +1274,10 @@ constexpr double RELATIVE_RESIDUAL_WARN_TOLERANCE = 1e-8;
                nltelog.modelgridindex, nltelog.timestep, get_atomicnumber(element));
     return false;
   }
-  std::ranges::copy(vec_x_best, vec_x.begin());
 
   // error_best carries arbitrary per-row equilibration factors, so the convergence test uses the componentwise
   // relative backward error.
-  const double max_relative_residual = get_max_relative_residual(rate_matrix, balance_vector, vec_x);
+  const double max_relative_residual = get_max_relative_residual(rate_matrix, balance_vector, vec_x_best);
   if (max_relative_residual > RELATIVE_RESIDUAL_WARN_TOLERANCE) {
     printlnlog(
         "  [warning] cell {} ts {}: NLTE solver iterative refinement: the best solution vector was from pass {} of "
@@ -1288,9 +1286,9 @@ constexpr double RELATIVE_RESIDUAL_WARN_TOLERANCE = 1e-8;
         nltelog.modelgridindex, nltelog.timestep, iteration_best, maxiterations, error_best, max_relative_residual);
   }
 
-  // get the unnormalised populations from the x solution vector and the normalisation factors
+  // get the unnormalised populations from the best solution vector and the normalisation factors
   for (auto i = 0ZU; i < nlte_dimension; i++) {
-    popvec[i] = vec_x[i] * pop_normfactors[i];
+    popvec[i] = vec_x_best[i] * pop_normfactors[i];
   }
 
   return solution_pops_are_valid(nonemptymgi, element, popvec, superlevel_partfuncs, first_ion_used, nions_used);
@@ -1720,7 +1718,7 @@ void nltepop_reset_cell(const int nonemptymgi) {
   }
   if constexpr (NLTE_TIME_DEPENDENT_FIRST_TIMESTEP.has_value()) {
     // the cell holds no NLTE solution, so the next timestep starts from the steady-state equations
-    nltepop_clear_solution_time(nonemptymgi);
+    solution_time_allcells[nonemptymgi] = -1.;
   }
 }
 
@@ -2052,9 +2050,7 @@ auto nltepop_scale_ion_pops(const int nonemptymgi, const int element, const std:
     return false;
   }
 
-  THREADLOCALONHOST std::vector<double> nnion_old;
   THREADLOCALONHOST std::vector<char> scalable;
-  nnion_old.resize(nions);
   scalable.resize(nions);
   double nnion_fixed_sum = 0.;  // the ions that keep their population
   double nnion_scaled_sum = 0.;  // the other ions, with their factors but without the common factor
@@ -2063,13 +2059,13 @@ auto nltepop_scale_ion_pops(const int nonemptymgi, const int element, const std:
     if (!(factor > 0.) || !std::isfinite(factor)) {
       return false;
     }
-    nnion_old[ion] = get_nnion(nonemptymgi, element, ion);
+    const double nnion_old = get_nnion(nonemptymgi, element, ion);
     scalable[ion] =
         static_cast<char>(grid::ion_groundlevelpops_allcells[get_cellionindex(nonemptymgi, element, ion)] >= MINPOP);
     if (scalable[ion] != 0) {
-      nnion_scaled_sum += factor * nnion_old[ion];
+      nnion_scaled_sum += factor * nnion_old;
     } else {
-      nnion_fixed_sum += nnion_old[ion];
+      nnion_fixed_sum += nnion_old;
     }
   }
 
@@ -2141,8 +2137,6 @@ void nltepop_update_solution_time(const int nonemptymgi, const int nts) {
   }
   solution_time_allcells[nonemptymgi] = all_solved ? globals::timesteps[nts].mid : -1.;
 }
-
-void nltepop_clear_solution_time(const int nonemptymgi) { solution_time_allcells[nonemptymgi] = -1.; }
 
 // The time interval of the backward Euler step in the proper time of the cell, or no value when the timestep or the
 // cell uses the steady-state equations

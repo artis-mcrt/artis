@@ -229,29 +229,26 @@ void write_to_estimators_file(std::ostream& estimators_file, const int nonemptym
     }
 
     if (USE_LUT_PHOTOION && globals::nbfcontinua_ground > 0) {
-      std::print(estimators_file, "corrphotoionrenorm Z={:2d}", get_atomicnumber(element));
-      for (int ion = 0; ion < nions - 1; ion++) {
-        if (get_groundcontindex(element, ion) >= 0) {
-          std::print(estimators_file, "  {}: {:9.3e}", get_ionstage(element, ion),
-                     globals::corrphotoionrenorm[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) +
-                                                 get_groundcontindex(element, ion)]);
+      // write one line with the value of each ion that has a ground-level continuum
+      const auto print_groundcont_line = [&](const std::string_view label, const auto& values_groundcont_allcells) {
+        std::print(estimators_file, "{:<18} Z={:2d}", label, get_atomicnumber(element));
+        for (int ion = 0; ion < nions - 1; ion++) {
+          const int groundcontindex = get_groundcontindex(element, ion);
+          if (groundcontindex >= 0) {
+            std::print(estimators_file, "  {}: {:9.3e}", get_ionstage(element, ion),
+                       values_groundcont_allcells[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) +
+                                                  groundcontindex]);
+          }
         }
-      }
-      std::println(estimators_file);
+        std::println(estimators_file);
+      };
+      print_groundcont_line("corrphotoionrenorm", globals::corrphotoionrenorm);
       // This line keeps its label for artistools. In a cell with a thermal balance, an element with NLTE levels or
       // with FORCE_SAHA_ION_BALANCE keeps the normalised Monte Carlo estimator here. For each other element, the grid
       // update replaces it with calculate_iongamma_per_gspop(), the analytic radiative and collisional ionisation rate
       // per ground level population. That rate includes corrphotoionrenorm (see iongamma_is_zero() in ratecoeff.cc).
       // In an LTE timestep and in a grey cell, every element keeps the normalised Monte Carlo estimator.
-      std::print(estimators_file, "gammaestimator     Z={:2d}", get_atomicnumber(element));
-      for (int ion = 0; ion < nions - 1; ion++) {
-        if (get_groundcontindex(element, ion) >= 0) {
-          std::print(estimators_file, "  {}: {:9.3e}", get_ionstage(element, ion),
-                     globals::gammaestimator[(static_cast<ptrdiff_t>(nonemptymgi) * globals::nbfcontinua_ground) +
-                                             get_groundcontindex(element, ion)]);
-        }
-      }
-      std::println(estimators_file);
+      print_groundcont_line("gammaestimator", globals::gammaestimator);
     }
   }
 

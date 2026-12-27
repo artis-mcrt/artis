@@ -32,7 +32,6 @@ static_assert(!NLTE_TIME_DEPENDENT_FIRST_TIMESTEP.has_value() || *NLTE_TIME_DEPE
 void nltepop_allocate_time_dependent_arrays();
 void nltepop_store_previous_state(int nonemptymgi);
 void nltepop_update_solution_time(int nonemptymgi, int nts);
-void nltepop_clear_solution_time(int nonemptymgi);
 [[nodiscard]] auto get_time_dependent_dt(int nonemptymgi, int nts) -> std::optional<double>;
 [[nodiscard]] auto get_nne_prev(int nonemptymgi) -> double;
 
