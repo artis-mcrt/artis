@@ -4,19 +4,7 @@ set -x
 
 source ./setupfuncs.sh
 
-modelpath=kilonova_2dspherical_testrun
-
-getatomicdata atomicdata_feconi.tar.xz
-
-mkdir -p $modelpath
-
-cd $modelpath
-
-tar -xf ../atomicdata_feconi.tar.xz --directory ./
-
-rsync -av ../kilonova_2dspherical_inputfiles/ ./
-
-ln -s ../../ artis
+make_model_folder kilonova_2dspherical_testrun atomicdata_feconi.tar.xz kilonova_2dspherical_inputfiles
 
 copypreset artisoptions_kilonova_lte.h
 

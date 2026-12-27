@@ -18,7 +18,6 @@
 #include "random.h"
 #include "spectrum_lightcurve.h"
 
-// return the magnitude of a vector
 template <size_t VECDIM>
 [[gnu::pure]] [[nodiscard]] constexpr auto vec_len(const std::array<double, VECDIM>& vec) -> double {
   double squaredlen = 0.;
@@ -36,7 +35,6 @@ template <size_t VECDIM>
   return Vec3d{vec_in[0] / magnitude, vec_in[1] / magnitude, vec_in[2] / magnitude};
 }
 
-// vector dot product
 template <size_t VECDIM>
 [[gnu::pure]] [[nodiscard]] constexpr auto dot(const std::array<double, VECDIM>& x, const std::array<double, VECDIM>& y)
     -> double {

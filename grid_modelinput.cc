@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
@@ -91,7 +90,6 @@ void read_possible_yefile() {
     }
 
     const int last_mgi = get_npts_model() - 1;
-    int cells_set = 0;
     bool has_first_or_last_cell = false;
     for (int n = 0; n < nlines_in; n++) {
       int cellnumberin = -1;
@@ -110,9 +108,8 @@ void read_possible_yefile() {
       }
       has_first_or_last_cell = has_first_or_last_cell || mgi == 0 || mgi == last_mgi;
       set_initelectronfrac(mgi, initelecfrac);
-      cells_set++;
     }
-    if (cells_set > 0 && !has_first_or_last_cell) {
+    if (nlines_in > 0 && !has_first_or_last_cell) {
       // A file with either boundary id would hit the out-of-range stop above under the other id
       // convention. A sparse file with neither boundary id gives no such confirmation, e.g. a
       // 1-based file for a 0-based model would read with a one-cell shift.
@@ -122,7 +119,7 @@ void read_possible_yefile() {
           last_mgi);
     }
     printlnlog("Ye.txt: set the initial electron fraction for {} of {} model cells (ids follow model.txt, first id {})",
-               cells_set, get_npts_model(), first_input_cellid);
+               nlines_in, get_npts_model(), first_input_cellid);
   }
   MPI_Barrier_allranks();
 }
@@ -255,6 +252,10 @@ void parse_model_headerline(const std::string& line, std::vector<int>& zlist, st
       zlist.push_back(z);
       alist.push_back(a);
     } else {
+      // cellYe is a second name for the column Ye
+      if (token == "cellYe") {
+        token = "Ye";
+      }
       if (std::ranges::find(colnames, token) != colnames.end()) {
         fatal_crash("the model.txt header line has the column {} two times", token);
       }
@@ -316,7 +317,7 @@ struct ModelFileReader {
   if (is_otherstable_column(colname)) {
     return value > massfrac_min;
   }
-  if (colname == "cellYe" || colname == "Ye") {
+  if (colname == "Ye") {
     return value >= 0. && value <= 1.001;
   }
   if (colname == "q") {
@@ -374,7 +375,7 @@ void read_model_radioabundances(ModelFileReader& fmodel, std::string_view& remai
       otherstable_column++;
     } else if (colnames[i] == "X_Fegroup") {
       set_ffegrp(mgi, static_cast<float>(valuein));
-    } else if (colnames[i] == "cellYe" || colnames[i] == "Ye") {
+    } else if (colnames[i] == "Ye") {
       set_initelectronfrac(mgi, static_cast<float>(valuein));
     } else if (colnames[i] == "q") {
       // The q column holds the trapped radiation energy per mass at t_model. It already includes the adiabatic
@@ -695,7 +696,6 @@ auto read_model_keyword_header(ModelFileReader& fmodel) -> GridType {
   }
   const auto detected_model_type = named_model_type.value();
 
-  model_mirror_z = false;
   if (has_key("mirror_plane")) {
     if (get_text_of_key("mirror_plane") != "z=0") {
       fatal_crash("model.txt: the key mirror_plane must have the value z=0, but it has '{}'",
@@ -856,7 +856,6 @@ auto read_model_keyword_header(ModelFileReader& fmodel) -> GridType {
     }
   }
 
-  model_cell_line_count.reset();
   if (has_key("cell_line_count")) {
     const auto counts = get_numbers_of_key("cell_line_count");
     if (counts.size() != 1 || counts[0] != std::floor(counts[0]) || counts[0] < 1 ||
@@ -1274,9 +1273,13 @@ void read_ejecta_model() {
       fatal_crash("model.txt ends after the snapshot time, before the vmax line or the first cell");
     }
     if (!line.starts_with('#')) {
+      auto text_after_vmax = std::string_view{line}.substr(0, line.find('#'));
       double num_after_vmax{NAN};
-      auto sslinevmax = std::istringstream{line};
-      if ((sslinevmax >> globals::vmax) && !(sslinevmax >> num_after_vmax)) {
+      if (parse_next_token(text_after_vmax, globals::vmax) && !parse_next_token(text_after_vmax, num_after_vmax)) {
+        // the text can be a unit other than cm/s, which would give an incorrect vmax
+        if (!trim_token_whitespace(text_after_vmax).empty()) {
+          fatal_crash("model.txt must give only the value of vmax in cm/s, but the line is '{}'", line);
+        }
         // single value on the line is a vmax, so 2D or 3D
         // if it's not already know to be 2D (based on n_r n_z line), then it's 3D
         if (detected_model_type != GridType::CYLINDRICAL2D) {

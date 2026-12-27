@@ -174,8 +174,6 @@ and to the standard error, which a Slurm job puts into its output file. The mess
 An error in the command line of `sn3d` or `exspec` is different. Rank 0 writes `[error] <message>` and the usage to
 the standard error, and the program stops before it reads a file.
 
-The progress line of rank 0 gives the number of warnings from all ranks since the start of the job.
-The end of the log gives the total for that job.
 To find the first and last timestep of each kind of warning across all jobs, read the logs of all ranks.
 
 ```sh

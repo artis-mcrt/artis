@@ -127,14 +127,10 @@ struct RpktEmissionSample {
   float absorptionfreq{0.};  // Packet::absorptionfreq at the sampled emission [Hz]
   std::array<float, 3> em_pos{NAN, NAN, NAN};  // Packet::em_pos of the sampled emission [cm]
   float em_time{-1.};  // Packet::em_time of the sampled emission [s]
-
-  auto operator<=>(const RpktEmissionSample& rhs) const = default;
 };
 
 // The empty type of Packet::rpkt_emission_sample if SAMPLE_RPKT_EMISSION is false
-struct NoRpktEmissionSample {
-  auto operator<=>(const NoRpktEmissionSample& rhs) const = default;
-};
+struct NoRpktEmissionSample {};
 
 #include "random.h"
 
@@ -178,7 +174,7 @@ struct Packet {
   // deactivations keep it, so it gives the escaped energy to the place of thermalisation, not to the last
   // scattering. Each site that hands the packet from the thermal pool to a macro-atom sets it to EMTYPE_NOTSET,
   // so the next radiative emission starts a fresh record. A collisional macro-atom deactivation to a k-packet
-  // does the same. Each such site also sets trueem_pos to NAN and trueem_time to -1.
+  // does the same. Each such site calls reset_last_thermal_emission(), which also resets the position and the time.
   int trueemissiontype = EMTYPE_NOTSET;
   Vec3d trueem_pos{NAN, NAN, NAN};
   float trueem_time{-1.};  // last thermal emission time [s]
@@ -196,9 +192,14 @@ struct Packet {
   // print_rpkt_emission_sample(). Every build thus compiles the code for the two types.
   [[no_unique_address]] std::conditional_t<SAMPLE_RPKT_EMISSION, RpktEmissionSample, NoRpktEmissionSample>
       rpkt_emission_sample{};
-
-  auto operator<=>(const Packet& rhs) const = default;
 };
+
+// Remove the record of the last emission out of the thermal pool (see Packet::trueemissiontype)
+DEVICE_FUNC inline void reset_last_thermal_emission(Packet& pkt) {
+  pkt.trueemissiontype = EMTYPE_NOTSET;
+  pkt.trueem_pos = {NAN, NAN, NAN};
+  pkt.trueem_time = -1.;
+}
 
 #ifdef GPU_ON
 constexpr DEVICE_FUNC auto get_rngstate(Packet& packet) -> rngstate_type& { return packet.rngstate; }

@@ -14,8 +14,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
-#include <cstdlib>
-#include <format>
 #include <initializer_list>
 #include <iterator>
 #include <optional>
@@ -99,9 +97,9 @@ MPI_shared_array<float> prev_bfrate_normed{};  // values from the previous times
 std::vector<double> bfrate_raw;  // unnormalised estimators for the current timestep
 
 // for the detailed bf estimators: maps an index into the allphixstargets arrays (the
-// element/ion/level/phixstargetindex ordering) to the same continuum's index in the nu_edge-sorted
-// globals::allcont arrays. Built in init() as the inverse of the sort permutation from setup_phixs_list().
-MPI_shared_array<int> allcontindex_of_allphixstargetindex{};
+// element/ion/level/phixstargetindex ordering) to the bfestimindex of the same continuum, or to -1 if the continuum has
+// no detailed bf estimator. Built in init() from the nu_edge-sorted globals::allcont arrays.
+MPI_shared_array<int> bfestimindex_of_allphixstargetindex{};
 
 // J and nuJ are accumulated and then normalised in-place
 // i.e. be sure the normalisation has been applied (exactly once) before using the values here!
@@ -483,19 +481,6 @@ void set_params_fullspec(const int nonemptymgi, const int timestep) {
   }
 }
 
-auto get_allcontindex(const int element, const int lowerion, const int lower, const int phixstargetindex) -> int {
-  // direct lookup via the precomputed inverse of the nu_edge sort permutation (built in init())
-  if (allcontindex_of_allphixstargetindex.empty()) {
-    // there are no continua (or init() has not been called), so nothing can be found
-    return -1;
-  }
-  const auto allphixstargetindex =
-      get_allphixstargetindex(get_uniquelevelindex(element, lowerion, lower), phixstargetindex);
-  assert_testmodeonly(allphixstargetindex >= 0);
-  assert_testmodeonly(allphixstargetindex < allcontindex_of_allphixstargetindex.ssize());
-  return allcontindex_of_allphixstargetindex[allphixstargetindex];
-}
-
 void write_to_file(const int nonemptymgi, const int timestep) {
   assert_always(MULTIBIN_RADFIELD_FIRST_TIMESTEP.has_value());
   const int modelgridindex = grid::get_mgi_of_nonemptymgi(nonemptymgi);
@@ -543,9 +528,6 @@ void write_to_file(const int nonemptymgi, const int timestep) {
 
 }  // anonymous namespace
 
-// Compute the integral of the Planck function (or nu times the Planck function) between frequency nu=nu_low to
-// nu=nu_high. Units are ergs/s/sr/cm2 for the integral of the Planck function, and ergs/s2/sr/cm2 for the integral of
-// nu times the Planck function.
 auto calculate_planck_integral(const double temperature, const double nu_low, const double nu_high, const bool times_nu)
     -> double {
   if (temperature <= 0) {
@@ -597,8 +579,6 @@ void init() {
 
   reserve_resize(prev_Jb_lu_normed, nonempty_npts_model);
   reserve_resize(Jb_lu_raw, nonempty_npts_model);
-
-  detailed_linecount = 0;
 
   if constexpr (DETAILED_LINE_ESTIMATORS_ON) {
     for (int i = 0; i < globals::nlines; i++) {
@@ -658,18 +638,16 @@ void init() {
 
   if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
     if (globals::nbfcontinua > 0) {
-      // build the O(1) lookup used by get_allcontindex(): for each continuum in the nu_edge-sorted
-      // allcont list, record its position under the allphixstargets (element/ion/level/target) ordering
-      auto temp_allcontindex = MPI_shared_array<int>(globals::nbfcontinua, -1);
+      auto temp_bfestimindex = MPI_shared_array<int>(globals::nbfcontinua, -1);
       if (globals::rank_in_node == 0) {
         for (int allcontindex = 0; allcontindex < globals::nbfcontinua; allcontindex++) {
           const auto allphixstargetindex = get_allphixstargetindex(globals::allcont.uniquelevelindex[allcontindex],
                                                                    globals::allcont.phixstargetindex[allcontindex]);
-          temp_allcontindex[allphixstargetindex] = allcontindex;
+          temp_bfestimindex[allphixstargetindex] = globals::allcont.bfestimindex[allcontindex];
         }
       }
       MPI_Barrier_node();
-      allcontindex_of_allphixstargetindex = std::move(temp_allcontindex);
+      bfestimindex_of_allphixstargetindex = std::move(temp_bfestimindex);
     }
 
     const auto bfestimcount = std::ssize(globals::bfestim_nu_edge);
@@ -953,16 +931,18 @@ void normalise_bf_estimators(const int nts, const int nts_prev, const double del
   MPI_Barrier_node();
 }
 
-[[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_bfrate_estimator(const int element, const int lowerion,
-                                                                  const int lower, const int phixstargetindex,
-                                                                  const int nonemptymgi) -> double {
+[[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_bfrate_estimator(const int allphixstargetindex, const int nonemptymgi)
+    -> double {
   if constexpr (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value()) {
-    const int allcontindex = get_allcontindex(element, lowerion, lower, phixstargetindex);
-    if (allcontindex >= 0) {
-      const auto bfestimindex = globals::allcont.bfestimindex[allcontindex];
-      if (bfestimindex >= 0) {
-        return prev_bfrate_normed[(nonemptymgi * std::ssize(globals::bfestim_nu_edge)) + bfestimindex];
-      }
+    if (bfestimindex_of_allphixstargetindex.empty()) {
+      // there are no continua (or init() has not been called), so there is no estimator
+      return -1.;
+    }
+    assert_testmodeonly(allphixstargetindex >= 0);
+    assert_testmodeonly(allphixstargetindex < bfestimindex_of_allphixstargetindex.ssize());
+    const int bfestimindex = bfestimindex_of_allphixstargetindex[allphixstargetindex];
+    if (bfestimindex >= 0) {
+      return prev_bfrate_normed[(nonemptymgi * std::ssize(globals::bfestim_nu_edge)) + bfestimindex];
     }
   }
 

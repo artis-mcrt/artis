@@ -20,7 +20,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
-#include <cstdlib>
 #include <functional>
 #include <map>
 #include <numeric>
@@ -92,10 +91,7 @@ struct ShellParams {
   // the average kinetic energy released in Auger electrons after making a hole in this shell
   float en_auger_ev{NAN};
 
-  ShellParams() {
-    std::ranges::fill(prob_num_auger, 0.);
-    prob_num_auger[0] = 1.;
-  }
+  ShellParams() { prob_num_auger[0] = 1.; }
 };
 
 std::vector<ShellParams> colliondata;
@@ -440,7 +436,6 @@ void read_auger_data() {
         std::array<char, 6> strprob{"00000"};
         assert_always(sscanf(strline.substr(linepos).c_str(), "%5c%n", strprob.data(), &offset) == 1);
         assert_always(offset == 5);
-        strprob[5] = '\0';
 
         int probnaugerelece4 = -1;
         assert_always(sscanf(strprob.data(), "%d", &probnaugerelece4) == 1);
@@ -1059,8 +1054,6 @@ auto calculate_nt_frac_ionisation_shell(const int nonemptymgi, const int element
 // non-thermal ionisation rate coefficient (multiply by population to get rate)
 auto nt_ionisation_ratecoeff_wfapprox(const int nonemptymgi, const int element, const int ion) -> double {
   const double deposition_rate_density = get_ntlepton_deposition_rate_density(nonemptymgi);
-  // the rate coefficient is the deposition rate density divided by the total ion density and by the work per
-  // ion pair
   return deposition_rate_density / get_nnion_tot(nonemptymgi) * get_oneoverw_approx_axelrod(element, ion, nonemptymgi);
 }
 
@@ -1298,8 +1291,6 @@ void xs_excitation_for_each(const int alltransindex, const double statweight_low
   const int en_startindex = get_energyindex_ev_gteq(epsilon_trans_ev - (0.5 * DELTA_E));
 
   // U = en / epsilon
-  // g_bar = mewe_D * std::log(U) + mewe_A
-  // xs = constantfactor * g_bar / engrid_mid(j)
   const double logepsilon = std::log(epsilon_trans_ev);
   for (int j = en_startindex; j < SFPTS; j++) {
     const double logU = logengrid_mid[j] - logepsilon;
@@ -1726,8 +1717,6 @@ struct ExcitationBand {
 // (a std::map keyed by band width keeps the iteration order deterministic for reproducible builds)
 void sfmatrix_accumulate_excitation(std::map<int, ExcitationBand>& excitationbands, const int nonemptymgi,
                                     const int element, const int ion) {
-  // excitation terms
-
   const int nlevels_all = get_nlevels(element, ion);
   const int nlevels = (nlevels_all > NTEXCITATION_MAXNLEVELS_LOWER) ? NTEXCITATION_MAXNLEVELS_LOWER : nlevels_all;
 
@@ -2167,15 +2156,14 @@ auto sfmatrix_solve(const std::span<const double> sfmatrixuppertri) -> std::arra
   }
 
   assert_always(error_best >= 0.);
-  std::ranges::copy(yvec_best, yvec_arr.begin());
 
   if (error_best > acceptable_residual) {
     printlnlog("  SF solver iterative refinement: best solution vector has a max residual of {:g}", error_best);
   }
 
-  assert_always(std::ranges::all_of(yvec_arr, [](double y) { return y >= 0.; }));
+  assert_always(std::ranges::all_of(yvec_best, [](double y) { return y >= 0.; }));
 
-  return yvec_arr;
+  return yvec_best;
 }
 
 }  // anonymous namespace
@@ -2253,11 +2241,7 @@ void solve_upper_triangular(const std::span<const double> sfmatrixuppertri, cons
 void init() {
   const ptrdiff_t nonempty_npts_model = grid::get_nonempty_npts_model();
 
-  ntlepton_deposition_rate_density_all_cells = MPI_shared_array<double>(nonempty_npts_model);
-
-  if (globals::rank_in_node == 0) {
-    std::ranges::fill(ntlepton_deposition_rate_density_all_cells, -1.);
-  }
+  ntlepton_deposition_rate_density_all_cells = MPI_shared_array<double>(nonempty_npts_model, -1.);
 
   if (NT_SCHEME == NonThermalScheme::NT_OFF) {
     return;
@@ -2520,9 +2504,7 @@ DEVICE_FUNC void do_ntlepton_deposit(Packet& pkt) {
 
         stats::increment(stats::Counter::MA_STAT_ACTIVATION_NTCOLLION);
         stats::increment(stats::Counter::INTERACTIONS);
-        pkt.trueemissiontype = EMTYPE_NOTSET;
-        pkt.trueem_pos = {NAN, NAN, NAN};
-        pkt.trueem_time = -1.;
+        reset_last_thermal_emission(pkt);
 
         stats::increment(stats::Counter::NT_STAT_TO_IONISATION);
 
@@ -2555,9 +2537,7 @@ DEVICE_FUNC void do_ntlepton_deposit(Packet& pkt) {
 
           stats::increment(stats::Counter::MA_STAT_ACTIVATION_NTCOLLEXC);
           stats::increment(stats::Counter::INTERACTIONS);
-          pkt.trueemissiontype = EMTYPE_NOTSET;
-          pkt.trueem_pos = {NAN, NAN, NAN};
-          pkt.trueem_time = -1.;
+          reset_last_thermal_emission(pkt);
 
           stats::increment(stats::Counter::NT_STAT_TO_EXCITATION);
 

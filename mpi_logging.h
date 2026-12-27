@@ -9,12 +9,9 @@
 #include <atomic>
 #include <bit>
 #include <cassert>
-#include <cstdarg>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <format>
 #include <limits>
 #include <memory>
@@ -257,8 +254,7 @@ constexpr auto get_range_chunk(const ptrdiff_t size, const ptrdiff_t nchunks, co
   assert_always(nchunk < nchunks);
   const auto minchunksize = size / nchunks;  // integer division, minimum number of items per chunk
   const auto n_remainder = size % nchunks;
-  const auto nstart =
-      ((minchunksize + 1) * std::min(n_remainder, nchunk)) + (minchunksize * std::max(0Z, nchunk - n_remainder));
+  const auto nstart = (minchunksize * nchunk) + std::min(n_remainder, nchunk);
   const auto nsize = (nchunk < n_remainder) ? minchunksize + 1 : minchunksize;
   assert_testmodeonly(nstart >= 0);
   assert_testmodeonly(nsize >= 0);
@@ -482,35 +478,18 @@ class MPI_shared_array {
     _span = {};
   }
 
-  // Conversion to a const span is allowed on const objects.
-  explicit operator std::span<const T>() const { return aligned_span(); }
-
-  // mutable span if T is not const
-  template <typename U = T>
-    requires(!std::is_const_v<U>)
-  explicit operator std::span<U>() {
-    return aligned_span();
-  }
-  // Mutable span accessor.
   [[nodiscard]] auto span() -> std::span<T> { return aligned_span(); }  // cppcheck-suppress functionConst
-  // Read-only span accessor.
   [[nodiscard]] auto span() const -> std::span<const T> { return aligned_span(); }
-  // Mutable data pointer.
   [[nodiscard]] auto data() -> T* { return aligned_span().data(); }
-  // Read-only data pointer.
   [[nodiscard]] auto data() const -> const T* { return aligned_span().data(); }
-  // Iterators for mutable access.
   [[nodiscard]] auto begin() { return aligned_span().begin(); }  // cppcheck-suppress functionConst
   [[nodiscard]] auto end() { return _span.end(); }
-  // Iterators for read-only access.
   [[nodiscard]] auto begin() const { return std::span<const T>{aligned_span()}.begin(); }
   [[nodiscard]] auto end() const { return std::span<const T>{_span}.end(); }
   [[nodiscard]] auto empty() const -> bool { return _span.empty(); }
-  // Mutable subspan accessor.
   [[nodiscard]] auto subspan(const size_t offset, const size_t count) -> std::span<T> {
     return _span.subspan(offset, count);
   }
-  // Read-only subspan accessor.
   [[nodiscard]] auto subspan(const size_t offset, const size_t count) const -> std::span<const T> {
     return std::span<const T>{_span}.subspan(offset, count);
   }
@@ -816,12 +795,6 @@ class ALIGNAS_AVOID_FALSE_SHARING PaddedMutex {
 
  public:
   constexpr PaddedMutex() = default;
-  constexpr explicit PaddedMutex(const int lock) : lock_(lock) {}
-
-  constexpr auto operator=(const int lock) noexcept -> PaddedMutex& {
-    lock_ = lock;
-    return *this;
-  }
 };
 
 static_assert(!align_to_avoid_false_sharing || alignof(PaddedMutex) >= DESTRUCTIVE_INTERFERENCE_SIZE);

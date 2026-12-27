@@ -93,10 +93,8 @@ constexpr auto calculate_decaychain(const double firstinitabund, const std::span
       // grows as epsilon/x^2 and it underflows to exactly zero below x of about 1e-8, e.g. 237-Np at
       // 1e5 s has x = 1e-9.
       //
-      // x is zero for a stable nuclide, and also if timediff is zero, which would need the first
-      // timestep midpoint to fall exactly on the model snapshot time. Either way the term is zero:
-      // expm1(-x)/x tends to -1 as x tends to zero, so the bracket tends to zero. Both forms divide
-      // by x, so the guard prevents 0/0.
+      // x is zero for a stable nuclide or a zero timediff. The term is then zero: expm1(-x)/x tends to -1 as x tends to
+      // zero, so the bracket tends to zero. Both forms divide by x, so the guard prevents 0/0.
       const double x = lambda_j * timediff;
       if (x > 0.) {
         sumterm = (exp(-x) + (std::expm1(-x) / x)) / denominator;
@@ -140,7 +138,6 @@ void init_nuclides(std::span<const int> custom_zlist, std::span<const int> custo
 [[nodiscard]] auto get_nuc_z(int nucindex) -> int;
 [[nodiscard]] auto get_nuc_a(int nucindex) -> int;
 [[nodiscard]] auto get_nucindex(int z, int a) -> int;
-[[nodiscard]] auto nuc_exists(int z, int a) -> bool;
 [[nodiscard]] auto nucdecayenergygamma(int nucindex) -> double;
 void set_nucdecayenergygamma(int nucindex, double value);
 void update_abundances(int nonemptymgi, const NucMassFracCoeffs& nuc_massfrac_coeffs);

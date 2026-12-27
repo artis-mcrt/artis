@@ -10,7 +10,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <functional>
 #include <limits>
 #include <span>
@@ -340,8 +339,6 @@ DEVICE_FUNC void set_isotropic_cmf_direction(Packet& pkt) {
 
   pkt.dir = angle_ab(dir_cmf, vel_vec);
 
-  // set the rest-frame energy and frequency
-
   set_pkt_restframe_from_cmf(pkt);
 
   if constexpr (POL_ON) {
@@ -434,8 +431,6 @@ void electron_scatter_rpkt(Packet& pkt) {
   // Check unit vector
   assert_testmodeonly(fabs(vec_len(pkt.dir) - 1.) < 1.e-6);
 
-  // set the rest-frame energy and frequency
-
   set_pkt_restframe_from_cmf(pkt);
 
   // a scattering keeps emissiontype (see emit_rpkt()), but it sets the position and the time of the last emission
@@ -461,8 +456,6 @@ void rpkt_event_continuum(Packet& pkt, ContinuumOpacity& chi_rpkt_cont) {
   const double chi_escatter = chi_rpkt_cont.chi_escatter;
   const double chi_ff = chi_rpkt_cont.chi_freefree_heat;
   const double chi_bf = chi_rpkt_cont.chi_boundfree;
-
-  // continuum process happens. select due to its probabilities sigma/chi_cont, chi_ff/chi_cont, chi_bf/chi_cont
 
   const auto chi_rnd = rng_uniform(get_rngstate(pkt)) * chi_cont;
   if (chi_rnd < chi_escatter) {
@@ -651,12 +644,16 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
   }
   assert_always(edist >= 0);
 
+  // move to the nearest of the three events, and update the estimators at the midpoint of the path
+  const double distance = std::min(abort_dist, edist);
+  move_pkt_withtime(pkt, distance / 2.);
+  if (nonemptymgi >= 0) {
+    update_estimators(pkt, distance, nonemptymgi, chi_rpkt_cont, thickcell);
+  }
+  move_pkt_withtime(pkt, distance / 2.);
+
   if ((edist < boundarydist) && (edist <= tdist)) [[likely]] {
     // bound-bound or continuum event occurs before cell crossing or end of timestep
-    move_pkt_withtime(pkt, edist / 2.);
-    update_estimators(pkt, edist, nonemptymgi, chi_rpkt_cont, thickcell);
-    move_pkt_withtime(pkt, edist / 2.);
-
     // The previously selected event occurs
     stats::increment(stats::Counter::INTERACTIONS);
     if (thickcell) {
@@ -690,9 +687,7 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
         pkt.nu_cmf = sample_planck_times_expansion_opacity(nonemptymgi, get_rngstate(pkt));
         pkt.next_trans = -1;
         // a thermal re-emission at a new frequency, so the packet no longer traces back to the previous emission
-        pkt.trueemissiontype = EMTYPE_NOTSET;
-        pkt.trueem_pos = {NAN, NAN, NAN};
-        pkt.trueem_time = -1.;
+        reset_last_thermal_emission(pkt);
 
         // re-emit rather than scatter, so that this event is not counted as an electron scattering
         pkt.nscatterings = 0;
@@ -716,12 +711,6 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
 
   if ((boundarydist <= tdist) && (boundarydist <= edist)) {
     // cell crossing event occurs before interaction or end of timestep
-    move_pkt_withtime(pkt, boundarydist / 2.);
-    if (nonemptymgi >= 0) {
-      update_estimators(pkt, boundarydist, nonemptymgi, chi_rpkt_cont, thickcell);
-    }
-    move_pkt_withtime(pkt, boundarydist / 2.);
-
     if (next_cellindex != pkt.cellindex) {
       grid::change_cell_or_escape(pkt, next_cellindex);
       if (next_cellindex < 0) {
@@ -738,11 +727,6 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
 
   if ((tdist < boundarydist) && (tdist <= edist)) [[unlikely]] {
     // reaches end of timestep before cell boundary or interaction
-    move_pkt_withtime(pkt, tdist / 2.);
-    if (nonemptymgi >= 0) {
-      update_estimators(pkt, tdist, nonemptymgi, chi_rpkt_cont, thickcell);
-    }
-    move_pkt_withtime(pkt, tdist / 2.);
     pkt.prop_time = t2;
 
     return false;

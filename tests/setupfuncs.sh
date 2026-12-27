@@ -12,6 +12,24 @@ getatomicdata() {
     fi
 }
 
+# Make the model folder $1 and go into it. Extract the atomic data archive $2, and then copy the input folders $3, $4,
+# ... in this order. A file replaces an earlier file of the same name, e.g. the compositiondata.txt of the archive.
+make_model_folder() {
+    local modelfolder=$1 archive=$2 inputfolder
+    shift 2
+    getatomicdata "$archive"
+    mkdir -p "$modelfolder"
+    cd "$modelfolder"
+    tar -xf "../$archive" --directory ./
+    for inputfolder in "$@"; do
+        # --ignore-times: after a checkout, the files of two input folders have the same modification time. Without
+        # the option, rsync does not replace a file that also has the same size, e.g. results_md5_job0.txt.
+        rsync -av --ignore-times "../$inputfolder/" ./
+    done
+    # sn3d finds the files of data/ through this symlink
+    ln -s ../../ artis
+}
+
 # Copy the preset $1 from artis/ to artisoptions.h, and make the symlink artisoptions_base.h to the preset. The
 # Makefile compares the copy with the committed version of that preset for the "uncommitted preset edits" lines of the
 # log. "ln -sf" gives "Invalid cross-device link" on an NFS folder, so the function removes the symlink first.

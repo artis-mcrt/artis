@@ -8,8 +8,6 @@
 #SBATCH --account=dp033
 ##SBATCH --account=dp385
 #SBATCH --mail-type=ALL
-##SBATCH --mail-user=f.callan@qub.ac.uk
-##SBATCH --mail-user=luke.shingles@gmail.com
 
 module purge
 module load cosma

@@ -4,19 +4,7 @@ set -x
 
 source ./setupfuncs.sh
 
-modelpath=kilonova_3dspherical_mirror_testrun
-
-getatomicdata atomicdata_feconi.tar.xz
-
-mkdir -p $modelpath
-
-cd $modelpath
-
-tar -xf ../atomicdata_feconi.tar.xz --directory ./
-
-rsync -av ../kilonova_3dspherical_mirror_inputfiles/ ./
-
-ln -s ../../ artis
+make_model_folder kilonova_3dspherical_mirror_testrun atomicdata_feconi.tar.xz kilonova_3dspherical_mirror_inputfiles
 
 copypreset artisoptions_kilonova_lte.h
 

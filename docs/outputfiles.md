@@ -94,14 +94,7 @@ The model folder also holds the following files.
 
   The level indices start at 0 in each ion. Each later row is one line, in the order of the line index that the
   emission and absorption codes of the packets use. Only the first job of a simulation writes this file.
-- the reference tables of the setup, which rank 0 writes:
-    - `timesteps.out`: each timestep, with its start, its midpoint, and its width in days;
-    - `grid.out`: each {term}`propagation cell` that holds matter, with its model cell;
-    - `modelgridrankassignments.out`: the first model cell and the cell count of each rank;
-    - `nuclides.out`: each nuclide of the decay network, with its atomic number and its mass number;
-    - `gammalinelist.out`: each gamma line of each nuclide, with its energy in MeV and its number of photons for
-      each decay;
-    - `bflist.out`: each bound-free continuum, with its ion, its lower level, and its upper level.
+- the [reference tables](#the-reference-tables) of the setup, which rank 0 writes;
 - `artis.pid`: the process id of rank 0 and the path of the model folder. `sn3d` and `exspec` stop when this file
   names a process that still runs in the same folder, and each program removes the file at the end.
 - `gridsave_ts*.tmp` and `packets_*_ts*.tmp`: restart files that hold the state at the start of a timestep, after its
@@ -225,6 +218,14 @@ timestep. A column with `Lsun` in its name is a luminosity [L_sun], and a column
 gram of the model. Each power is the comoving energy for each second in the rest frame, also with
 [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) true.
 
+`sn3d` leaves out the columns of a decay type that no nuclide of the model has:
+
+- the columns of the electrons and of the beta-minus decay, i.e. the names with `elec` or `betaminus`;
+- the columns of the alpha decay, i.e. the names with `alpha`;
+- the columns of the spontaneous fission, i.e. the names with `spfission`.
+
+For example, a type Ia supernova model with only the standard nuclides has none of these columns.
+
 | Column | Meaning |
 | --- | --- |
 | `ts` | The timestep number. |
@@ -234,12 +235,12 @@ gram of the model. Each power is the comoving energy for each second in the rest
 | `gammadep_discrete_Lsun` | The deposition of the gamma rays, from the absorption events of the packets. |
 | `positrondep_Lsun`, `elecdep_Lsun`, `alphadep_Lsun` | The deposition of the positrons, the electrons, and the alpha particles, from the paths of the packets. |
 | `positrondep_discrete_Lsun`, `elecdep_discrete_Lsun`, `alphadep_discrete_Lsun` | The deposition of the same particles, from the absorption events of the packets. |
-| `spfission_dep_discrete_Lsun` | The deposition of the fission fragments. Only a model with spontaneous fission has this column. |
+| `spfission_dep_discrete_Lsun` | The deposition of the fission fragments. |
 | `eps_gamma_Lsun`, `eps_elec_Lsun`, `eps_alpha_Lsun` | The emission of gamma-ray energy, and of the kinetic energy of the electrons and of the alpha particles, from the decays of the pellets. |
 | `eps_positron_ana_Lsun`, `eps_elec_ana_Lsun`, `eps_alpha_ana_Lsun` | The emission of the kinetic energy of the positrons, the electrons, and the alpha particles, from the decay data and the abundances at the midpoint. |
-| `eps_spfission_ana_Lsun` | The emission of the energy of the fission fragments, from the decay data and the abundances. Only a model with spontaneous fission has this column. |
+| `eps_spfission_ana_Lsun` | The emission of the energy of the fission fragments, from the decay data and the abundances. |
 | `eps_erg/s/g` | The emission of the pellets in gamma rays and in all particles. |
-| `Qdot_betaminus_ana_erg/s/g`, `Qdotalpha_ana_erg/s/g`, `Qdotspfission_ana_erg/s/g` | The energy generation rate of one decay type, with the energy of the neutrinos, from the decay data and the abundances. Only a model with spontaneous fission has the fission column. |
+| `Qdot_betaminus_ana_erg/s/g`, `Qdotalpha_ana_erg/s/g`, `Qdotspfission_ana_erg/s/g` | The energy generation rate of one decay type, with the energy of the neutrinos, from the decay data and the abundances. |
 | `Qdot_ana_erg/s/g` | The energy generation rate of all decay types, with the energy of the neutrinos. |
 
 ### The estimator files
@@ -280,8 +281,8 @@ above zero in the cell:
 | `corrphotoionrenorm` | The renormalisation factor of the tabulated photoionisation coefficient of each ion stage. Only a run with `USE_LUT_PHOTOION` has this line. |
 | `gammaestimator` | The ionisation rate of each ion stage, divided by the population of its ground level [1/s]. Only a run with `USE_LUT_PHOTOION` has this line. This line and `corrphotoionrenorm` hold only the ion stages with a photoionisation from the ground level, and they have no value for the highest ion stage. |
 | `heating_bf`, `heating_coll`, `heating_ff`, `cooling_ff`, `cooling_fb`, `cooling_coll` | The heating and the cooling rate of each ion [erg/s/cm^3]. Only a run with `WRITE_ION_HEATING_COOLING_RATES` has these lines. A cell with no thermal balance in the grid update has none of them. This is a cell in an LTE timestep, a cell with the grey opacity, and each cell in the first timestep of a job. `heating_bf` and `cooling_fb` have no value for the highest ion stage. `heating_coll` also needs `COLLISIONAL_HEATING_FROM_LEVELPOPS`. |
-| `emission_ana:` | The emission rate of the gamma rays and of each particle type [erg/s/cm^3], from the decay data and the abundances. |
-| `deposition:` | The deposition rate of the gamma rays and of each particle type [erg/s/cm^3]. |
+| `emission_ana:` | The emission rate of the gamma rays and of each particle type [erg/s/cm^3], from the decay data and the abundances. The line holds no electrons, alpha particles, or fission fragments if no nuclide of the model has that decay. |
+| `deposition:` | The deposition rate of the gamma rays and of each particle type [erg/s/cm^3], for the particle types of `emission_ana:`. |
 | `heating:` | The free-free, the bound-free, and the collisional heating rate, and the heating rate of the deposition [erg/s/cm^3]. `heating_dep/total_dep` is the fraction of the deposition that heats the gas. |
 | `cooling:` | The free-free, the free-bound, the collisional, and the adiabatic cooling rate [erg/s/cm^3]. |
 
@@ -556,17 +557,8 @@ and folder whose name starts with a dot.
 
 ## Plotting and analysis
 
-[artistools](https://github.com/artis-mcrt/artistools) reads these files. Some commands for a first look:
-
-```sh
-artistools inputmodel describe <model folder>
-artistools check <model folder>
-artistools plotlightcurves <model folder>
-artistools plotspectra -t <days> <model folder>
-artistools plotestimators <model folder>
-```
-
-[Analyse the results](analysis.md) gives the commands for each task.
+[artistools](https://github.com/artis-mcrt/artistools) reads these files. [Analyse the results](analysis.md) gives the
+commands for each task.
 
 `artistools filterpackets` removes each packet except the escaped {term}`r-packets <r-packet>` from the packet files,
 which makes the files smaller. `artistools corehours` sums the core hours of the jobs from the `output_0-0.txt` log of

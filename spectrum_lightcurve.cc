@@ -89,6 +89,7 @@ auto get_proccount() -> int { return (2 * get_nelements() * get_max_nions()) + 1
 auto columnindex_from_emissiontype(const int et) -> int {
   if (et >= 0) {
     // bb-emission
+    assert_always(et < globals::nlines);
     const int element = globals::linelist.elementindex[et];
     const int ion = globals::linelist.ionindex[et];
     return (element * get_max_nions()) + ion;
@@ -333,7 +334,6 @@ void write_specpol(const std::string& specpol_filename, const std::string& emiss
   }
 }
 
-// resize and initialize the spectra object
 // do_true_emission adds the true emission arrays to the emission and absorption arrays. write_specpol() needs no
 // true emission for the Stokes Q and U spectra.
 void init_spectra(Spectra& spectra, const std::string_view label, const double nu_min, const double nu_max,
@@ -400,11 +400,8 @@ void init_spectra(Spectra& spectra, const std::string_view label, const double n
   }
 }
 
-// Add a packet to the outgoing spectrum.
 void add_packet_to_spectra(const Packet& pkt, const int dirbin, Spectra& spectra_I, Spectra* spectra_Q,
                            Spectra* spectra_U) {
-  // Need to (1) decide which time bin to put it in and (2) which frequency bin.
-
   const double nu_min = spectra_I.nu_min;
   const double nu_max = spectra_I.nu_max;
   const double dlognu = spectra_I.dlognu;
@@ -460,6 +457,7 @@ void add_packet_to_spectra(const Packet& pkt, const int dirbin, Spectra& spectra
         const int at = pkt.absorptiontype;
         if (at >= 0) {
           // bb-absorption
+          assert_always(at < globals::nlines);
           const int element = globals::linelist.elementindex[at];
           const int ion = globals::linelist.ionindex[at];
           const auto absindex = get_absorption_spectrum_index(nts, nnu_abs) + (element * get_max_nions()) + ion;
@@ -494,7 +492,6 @@ void write_light_curve(const std::string& lc_filename, const std::span<const dou
   assert_always(!lc_file.fail());  // e.g. a full disk
 }
 
-// add a packet to the outgoing light-curve.
 void add_packet_to_light_curve(const Packet& pkt, const int dirbin, std::span<double> light_curve_lum,
                                std::span<double> light_curve_lumcmf) {
   const double solidanglefactor = (dirbin >= 0) ? MABINS : 1.;

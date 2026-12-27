@@ -1,8 +1,9 @@
 # Make your own model
 
-This page makes a small 1D model from a density profile, checks it, and runs it. [Input files](inputfiles.md) gives
-every rule of the formats. [Atomic and model data](data.md) names the converters of artistools for the output of a
-hydrodynamic simulation or of a nuclear network.
+This page makes a small 1D model with [artistools](https://github.com/artis-mcrt/artistools), checks it, and runs it.
+
+Always use artistools to write `model.txt` and `abundances.txt`. Do not write these files by hand or with your own
+code. artistools writes the correct layout for `sn3d`, and its commands read the same files.
 
 The model of this page has 1 solar mass of iron-group ejecta in 20 shells. The density is exponential in the velocity,
 and the inner shells hold Ni56. It is a test of the method and not a model of a real transient.
@@ -32,19 +33,49 @@ The archive supplies atomic data for iron (Fe), cobalt (Co), and nickel (Ni).
 This model uses nickel for the radioactive material and iron for the stable material.
 The decay of Ni56 also produces cobalt.
 
-## 2. Write the model files
+## 2. Make the model files with artistools
+
+### From the output of a different code
+
+If your model comes from one of these sources, use the command of artistools for it:
+
+| Source | Command |
+| --- | --- |
+| A `SN_HYDRO_DATA` snapshot of CMFGEN | `artistools inputmodel fromcmfgen` |
+| An end-to-end kilonova model | `artistools inputmodel from_e2e` |
+| A particle snapshot `ejectasnapshot.dat` | `artistools inputmodel maptogrid`, and then `artistools inputmodel makeartismodelfromparticlegridmap` |
+| One trajectory of a nuclear network | `artistools inputmodel makeartismodelfromsingletrajectory` |
+| A white dwarf detonation model of Shen et al. (2018) | `artistools inputmodel makeartismodelfromshen2018` |
+| An ARTIS model that needs fewer dimensions or cells | `artistools inputmodel makeartismodel` |
+
+The reference is Shen K. J., Kasen D., Miles B. J., Townsley D. M. (2018), The Astrophysical Journal, 854, 52,
+doi:10.3847/1538-4357/aaa8de.
+
+`artistools inputmodel --help` lists all the commands with an example of each one. Add `--help` after the name of a
+command to see its arguments.
+
+### From your own profile
+
+For a different source, calculate the properties of the cells in Python. Then give them to the function
+`save_modeldata()` of artistools, which writes the files. The example of this page uses this method.
 
 Put this script into the {term}`model folder` as `make_model.py`:
 
 ```python
-"""Write model.txt and abundances.txt of a 1D model with an exponential density profile."""
+# /// script
+# requires-python = ">=3.13"
+# dependencies = ["artistools>=2026.12.16"]
+# ///
+"""Make a 1D ARTIS model with an exponential density profile."""
 
 import math
-from pathlib import Path
 
-MSUN = 1.989e33  # g
-DAY = 86400.0  # s
-KM = 1.0e5  # cm
+import artistools as at
+import polars as pl
+
+MSUN_G = 1.989e33
+DAY_S = 86400.0
+KM_CM = 1.0e5
 
 t_model_days = 1.0
 ncells = 20
@@ -54,65 +85,54 @@ mass_total_msun = 1.0
 v_ni56_max_kms = 6000.0  # the Ni56 is inside this velocity
 x_ni56_inner = 0.7
 
-t_model_s = t_model_days * DAY
-v_outer_kms = [v_max_kms * (i + 1) / ncells for i in range(ncells)]
-v_inner_kms = [0.0, *v_outer_kms[:-1]]
+shells = (
+    pl.DataFrame({"inputcellid": range(1, ncells + 1)})
+    .with_columns(vel_r_max_kmps=v_max_kms * pl.col("inputcellid") / ncells)
+    .with_columns(vel_r_min_kmps=pl.col("vel_r_max_kmps").shift(1, fill_value=0.0))
+    .with_columns(
+        volume_cm3=4.0 / 3.0 * math.pi * (KM_CM * t_model_days * DAY_S) ** 3
+        * (pl.col("vel_r_max_kmps") ** 3 - pl.col("vel_r_min_kmps") ** 3),
+        # the density at the middle velocity of the shell, before the scaling to the total mass
+        rho_unscaled=(-(pl.col("vel_r_min_kmps") + pl.col("vel_r_max_kmps")) / 2.0 / v_scale_kms).exp(),
+        X_Ni56=pl.when(pl.col("vel_r_max_kmps") <= v_ni56_max_kms).then(x_ni56_inner).otherwise(0.0),
+    )
+    .with_columns(
+        rho=pl.col("rho_unscaled") * mass_total_msun * MSUN_G / (pl.col("rho_unscaled") * pl.col("volume_cm3")).sum()
+    )
+)
 
-# volume of each shell at t_model, and an unscaled density at the middle velocity of the shell
-volume_cm3 = [
-    4.0 / 3.0 * math.pi * ((v_o * KM * t_model_s) ** 3 - (v_i * KM * t_model_s) ** 3)
-    for v_i, v_o in zip(v_inner_kms, v_outer_kms, strict=True)
-]
-rho_unscaled = [
-    math.exp(-0.5 * (v_i + v_o) / v_scale_kms) for v_i, v_o in zip(v_inner_kms, v_outer_kms, strict=True)
-]
+# the density and the nuclide mass fractions of each shell
+dfmodel = shells.select(
+    "inputcellid", "vel_r_max_kmps", "X_Ni56", logrho=pl.col("rho").log10(), X_Fegroup=pl.lit(1.0)
+)
 
-# scale the density to the total mass
-mass_unscaled = sum(r * v for r, v in zip(rho_unscaled, volume_cm3, strict=True))
-rho_g_cm3 = [r * mass_total_msun * MSUN / mass_unscaled for r in rho_unscaled]
+# the element mass fractions of each shell, which include the radioactive nuclides
+dfelabundances = shells.select("inputcellid", X_Fe=1.0 - pl.col("X_Ni56"), X_Ni=pl.col("X_Ni56"))
 
-x_ni56 = [x_ni56_inner if v_o <= v_ni56_max_kms else 0.0 for v_o in v_outer_kms]
-
-with Path("model.txt").open("w", encoding="utf-8") as model_file:
-    model_file.write(f"{ncells}\n{t_model_days}\n")
-    model_file.write("#inputcellid vel_r_max_kmps logrho X_Fegroup X_Ni56 X_Co56 X_Fe52 X_Cr48\n")
-    for cell_id in range(ncells):
-        logrho = math.log10(rho_g_cm3[cell_id])
-        model_file.write(f"{cell_id} {v_outer_kms[cell_id]} {logrho:.6f} 1.0 {x_ni56[cell_id]} 0.0 0.0 0.0\n")
-
-with Path("abundances.txt").open("w", encoding="utf-8") as abundances_file:
-    for cell_id in range(ncells):
-        x_by_atomic_number = [0.0] * 28  # Z = 1 to 28
-        x_by_atomic_number[28 - 1] = x_ni56[cell_id]
-        x_by_atomic_number[26 - 1] = 1.0 - x_ni56[cell_id]
-        abundances_file.write(f"{cell_id} " + " ".join(str(x) for x in x_by_atomic_number) + "\n")
-
-mass_ni56_msun = sum(
-    r * v * x for r, v, x in zip(rho_g_cm3, volume_cm3, x_ni56, strict=True)
-) / MSUN
-print(f"total mass {mass_total_msun:.3f} Msun, Ni56 mass {mass_ni56_msun:.3f} Msun")
+at.inputmodel.save_modeldata(dfmodel, outpath=".", t_model_init_days=t_model_days, dfelabundances=dfelabundances)
 ```
 
-Then run it:
+Then run it with [uv](https://docs.astral.sh/uv/), which the [Quickstart](quickstart.md) installs. The comment at the
+start of the script names artistools, and uv installs it for the script:
 
 ```sh
-python3 make_model.py
+uv run make_model.py
 ```
 
-The script gives this line:
+The script gives two tables to `save_modeldata()`. Each table has one row for each shell:
 
-```text
-total mass 1.000 Msun, Ni56 mass 0.260 Msun
-```
+- `dfmodel` has the outer velocity in km/s, the base-10 logarithm of the density in g/cm³, and the mass fractions of
+  the radioactive nuclides. The density applies at the snapshot time `t_model_init_days`. artistools writes 0 for a
+  standard nuclide without a column, e.g. `X_Co56`.
+- `dfelabundances` has the mass fraction of each element. artistools writes 0 for an element without a column.
 
-The script uses format version 1. It writes two files.
+In the first shell, `X_Ni56` and `X_Ni` are both 0.7, because they describe the same mass. The iron column `X_Fe` has
+the remaining 0.3. `X_Fegroup` is 1.0 because all the mass is in iron-group elements.
 
-- `model.txt` has the number of cells, the snapshot time in days, a header line, and one row for each shell.
-- `abundances.txt` has one row for each cell. The values start at hydrogen, so Fe is value 26 and Ni is value 28.
-
-In the first shell, `X_Ni56` is 0.7. The nickel entry in `abundances.txt` also contains 0.7.
-These values describe the same mass. The iron entry contains the remaining 0.3.
-`X_Fegroup` is 1.0 because all the mass in this shell belongs to iron-group elements.
+artistools writes the compressed files `model.txt.zst` and `abundances.txt.zst`. A build of `sn3d` with libzstd reads
+them directly. For a build without libzstd, make the plain files with `zstd -d model.txt.zst abundances.txt.zst`.
+After each later change of the model, run this `zstd` command again with `-f`. `sn3d` uses a plain file and not the
+compressed file if both are present.
 
 ## 3. Check the model
 
@@ -132,8 +152,8 @@ Compare the output with the values for this model.
 | Fe and Ni at the snapshot time | 0.740 and 0.260 solar masses |
 
 For a model made from a hydrodynamic simulation, compare these masses with the masses in the original snapshot.
-Use the density and the shell volumes at the same time. In homologous expansion, multiplying the time by two
-multiplies each volume by eight and divides each density by eight.
+Use the density and the shell volumes at the same time. In homologous expansion, a time that is two times larger gives
+volumes that are eight times larger and densities that are eight times smaller.
 
 `artistools plotdensity .` plots the enclosed mass and the mass per unit velocity against the velocity.
 
@@ -196,13 +216,17 @@ Look for the lines `timestep 3 is complete` in `output_0-0.txt`. To run the rema
 
 ## What a real model changes
 
-- **The composition.** Add each element with a significant mass to `abundances.txt`, and use an atomic database that
-  holds these elements (see [Atomic and model data](data.md)).
-- **The nuclides.** Add a column `X_<nuclide>` to `model.txt` for each other radioactive nuclide, e.g. `X_Ni57` and
+- **The composition.** Add a column to `dfelabundances` for each element with a significant mass, e.g. `X_Si`. Use an
+  atomic database that holds these elements (see [Atomic and model data](data.md)).
+- **The nuclides.** Add a column `X_<nuclide>` to `dfmodel` for each other radioactive nuclide, e.g. `X_Ni57` and
   `X_Co57`. A nuclide without decay data in `sn3d` does not decay. The log names each such nuclide.
 - **The packets and the shells.** Increase `NUM_PACKETS`, and use enough shells to resolve the density and the
   composition.
-- **The geometry.** A multidimensional model can specify its velocity edges and its composition in one file.
-  See the [3D spherical example](inputfiles.md#format-version-2).
+- **The geometry.** `save_modeldata()` also writes 2D and 3D models. Its documentation string gives the columns and the
+  metadata of each type of grid. This command shows it:
+
+  ```sh
+  uv run --python 3.14 --with artistools python -c "import artistools as at; help(at.inputmodel.save_modeldata)"
+  ```
 
 Next: [Plan a simulation](planning.md).
