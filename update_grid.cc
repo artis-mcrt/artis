@@ -9,7 +9,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
-#include <cstdlib>
 #include <limits>
 #include <ostream>
 #include <print>
@@ -113,7 +112,7 @@ void set_ionpops_from_log_state(const int nonemptymgi, const std::vector<Signifi
     }
     // a failure leaves the element as it was, and the read-back of the caller then holds the
     // populations that the cell really has
-    static_cast<void>(nltepop_scale_ion_pops(nonemptymgi, element, ion_factors));
+    nltepop_scale_ion_pops(nonemptymgi, element, ion_factors);
     i = i_end;
   }
 }
@@ -843,7 +842,6 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
 
   const auto tmid = globals::timesteps[nts].mid;
 
-  // Update clumping factors
   if constexpr (USE_MICROCLUMPING) {
     const double rad_vel = grid::get_modelcell_mean_radial_pos_tmin(mgi) / globals::tmin;
     const float clumpfactor = MICROCLUMPING_FACTOR(tmid, rad_vel);
@@ -874,7 +872,6 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
     // we have to calculate the electron density
     // and all the level populations
     // Normalise estimators and make sure that they are finite. Then update T_R and W using the estimators.
-    // (This could in principle also be done for empty cells)
 
     const auto sys_time_start_temperature_corrections = std::chrono::steady_clock::now();
 

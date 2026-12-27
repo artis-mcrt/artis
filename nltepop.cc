@@ -12,7 +12,6 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
-#include <format>
 #include <numeric>
 #include <optional>
 #include <print>
@@ -2036,18 +2035,17 @@ void nltepop_write_timestep_text() { nlte_file.write_timestep_text(); }
 // holds the element population. An ion with a stored ground level population below MINPOP keeps its
 // population, because a scaled value would stay at the floor of get_groundlevelpop(). A result that
 // falls below that floor also stays there, so the caller reads the populations back rather than
-// assuming its factors. Return false and change nothing when the result would not be usable.
-auto nltepop_scale_ion_pops(const int nonemptymgi, const int element, const std::span<const double> ion_factors)
-    -> bool {
+// assuming its factors. The function changes nothing when the result would not be usable.
+void nltepop_scale_ion_pops(const int nonemptymgi, const int element, const std::span<const double> ion_factors) {
   const int nions = get_nions(element);
   assert_always(std::ssize(ion_factors) == nions);
   const double nnelement = grid::get_elem_numberdens(nonemptymgi, element);
   if (!(nnelement > 0.)) {
-    return false;
+    return;
   }
   if (!elem_has_nlte_solution(nonemptymgi, element)) {
     // the level populations hold a negative marker of nltepop_reset_element(), which no factor may touch
-    return false;
+    return;
   }
 
   THREADLOCALONHOST std::vector<char> scalable;
@@ -2057,7 +2055,7 @@ auto nltepop_scale_ion_pops(const int nonemptymgi, const int element, const std:
   for (int ion = 0; ion < nions; ion++) {
     const double factor = ion_factors[ion];
     if (!(factor > 0.) || !std::isfinite(factor)) {
-      return false;
+      return;
     }
     const double nnion_old = get_nnion(nonemptymgi, element, ion);
     scalable[ion] =
@@ -2071,7 +2069,7 @@ auto nltepop_scale_ion_pops(const int nonemptymgi, const int element, const std:
 
   const double common_factor = (nnelement - nnion_fixed_sum) / nnion_scaled_sum;
   if (!(common_factor > 0.) || !std::isfinite(common_factor)) {
-    return false;
+    return;
   }
 
   for (int ion = 0; ion < nions; ion++) {
@@ -2094,8 +2092,6 @@ auto nltepop_scale_ion_pops(const int nonemptymgi, const int element, const std:
     }
   }
   calculate_cellpartfuncts(nonemptymgi, element);
-
-  return true;
 }
 
 void nltepop_allocate_time_dependent_arrays() {

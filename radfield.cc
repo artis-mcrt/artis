@@ -14,8 +14,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
-#include <cstdlib>
-#include <format>
 #include <initializer_list>
 #include <iterator>
 #include <optional>
@@ -530,9 +528,6 @@ void write_to_file(const int nonemptymgi, const int timestep) {
 
 }  // anonymous namespace
 
-// Compute the integral of the Planck function (or nu times the Planck function) between frequency nu=nu_low to
-// nu=nu_high. Units are ergs/s/sr/cm2 for the integral of the Planck function, and ergs/s2/sr/cm2 for the integral of
-// nu times the Planck function.
 auto calculate_planck_integral(const double temperature, const double nu_low, const double nu_high, const bool times_nu)
     -> double {
   if (temperature <= 0) {
@@ -584,8 +579,6 @@ void init() {
 
   reserve_resize(prev_Jb_lu_normed, nonempty_npts_model);
   reserve_resize(Jb_lu_raw, nonempty_npts_model);
-
-  detailed_linecount = 0;
 
   if constexpr (DETAILED_LINE_ESTIMATORS_ON) {
     for (int i = 0; i < globals::nlines; i++) {

@@ -5,7 +5,6 @@
 #SBATCH --time=24:00:00
 #SBATCH --partition=k2-math-physics
 #SBATCH --mail-type=ALL
-##SBATCH --mail-user=fmcneill07@qub.ac.uk
 
 module load libs/gcc/14.1.0
 # GSL is no longer used by artis, but is still loaded so that these scripts work with older versions too

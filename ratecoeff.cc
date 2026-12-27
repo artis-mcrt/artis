@@ -8,10 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <cstdio>
 #include <cstdlib>
-#include <cstring>
-#include <format>
 #include <istream>
 #include <iterator>
 #include <limits>
@@ -145,7 +142,6 @@ void precalculate_rate_coefficient_integrals() {
   // we're writing to shared memory, so we need to synchronise
   MPI_Barrier_node();
 
-  // Calculate the rate coefficients for each level of each ion of each element
   for (int element = 0; element < get_nelements(); element++) {
     const int atomic_number = get_atomicnumber(element);
     const int nions = get_nions(element);
@@ -180,7 +176,6 @@ void precalculate_rate_coefficient_integrals() {
           const double nu_threshold = E_threshold / H;
           const double nu_max_phixs =
               nu_threshold * last_phixs_nuovernuedge;  // nu of the uppermost point in the phixs table
-          // Loop over the temperature grid
           for (int temperatureindex = 0; temperatureindex < RATECOEFF_TABLESIZE; temperatureindex++) {
             const auto bflutindex = get_bflutindex(temperatureindex, element, ion, level, phixstargetindex);
             const auto temperature = static_cast<float>(temperature_grid[temperatureindex]);

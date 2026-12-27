@@ -334,7 +334,6 @@ void write_specpol(const std::string& specpol_filename, const std::string& emiss
   }
 }
 
-// resize and initialize the spectra object
 // do_true_emission adds the true emission arrays to the emission and absorption arrays. write_specpol() needs no
 // true emission for the Stokes Q and U spectra.
 void init_spectra(Spectra& spectra, const std::string_view label, const double nu_min, const double nu_max,
@@ -401,11 +400,8 @@ void init_spectra(Spectra& spectra, const std::string_view label, const double n
   }
 }
 
-// Add a packet to the outgoing spectrum.
 void add_packet_to_spectra(const Packet& pkt, const int dirbin, Spectra& spectra_I, Spectra* spectra_Q,
                            Spectra* spectra_U) {
-  // Need to (1) decide which time bin to put it in and (2) which frequency bin.
-
   const double nu_min = spectra_I.nu_min;
   const double nu_max = spectra_I.nu_max;
   const double dlognu = spectra_I.dlognu;
@@ -496,7 +492,6 @@ void write_light_curve(const std::string& lc_filename, const std::span<const dou
   assert_always(!lc_file.fail());  // e.g. a full disk
 }
 
-// add a packet to the outgoing light-curve.
 void add_packet_to_light_curve(const Packet& pkt, const int dirbin, std::span<double> light_curve_lum,
                                std::span<double> light_curve_lumcmf) {
   const double solidanglefactor = (dirbin >= 0) ? MABINS : 1.;

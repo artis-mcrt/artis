@@ -237,9 +237,8 @@ static_assert(trim_token_whitespace(" \t\r").empty());
 // Return false if there is no token left or the token is not fully numeric.
 // Accepts the same number spellings as stream extraction: leading plus signs are allowed, magnitudes below the
 // range of T (or of double) read as zero, and out-of-range magnitudes are rejected.
-// ALLOW_NAN selects whether the nan spelling is a value or an error. Only packets*.out holds a nan, in the
-// emission positions of a packet that never emitted. No file of this code holds an inf, so an inf token is
-// always an error.
+// ALLOW_NAN selects whether the nan spelling is a value or an error. Only the emission positions in packets*.out
+// can hold a nan. No file of this code holds an inf, so an inf token is always an error.
 template <bool ALLOW_NAN = false, typename T>
 [[nodiscard]] inline auto parse_next_token(std::string_view& remainder, T& value) -> bool {
   const auto tokenstart = remainder.find_first_not_of(token_whitespace);
@@ -248,8 +247,8 @@ template <bool ALLOW_NAN = false, typename T>
   }
   const auto tokenend = std::min(remainder.find_first_of(token_whitespace, tokenstart), remainder.size());
   auto token = remainder.substr(tokenstart, tokenend - tokenstart);
-  // stream extraction accepted a leading plus sign, but from_chars does not. Only remove the plus if it is not
-  // followed by another sign, so that malformed tokens like "+-0" stay rejected
+  // from_chars does not accept a leading plus sign. Only remove the plus if it is not followed by another sign, so
+  // that malformed tokens like "+-0" stay rejected
   if (token.size() >= 2 && token.front() == '+' && token[1] != '-' && token[1] != '+') {
     token.remove_prefix(1);
   }
@@ -261,7 +260,7 @@ template <bool ALLOW_NAN = false, typename T>
   }
   if constexpr (std::floating_point<T>) {
     if (ec == std::errc{} && !std::isfinite(value)) {
-      // from_chars accepts the nan and inf spellings, but stream extraction did not
+      // from_chars accepts the nan and inf spellings
       if constexpr (!ALLOW_NAN) {
         return false;
       }
@@ -270,10 +269,9 @@ template <bool ALLOW_NAN = false, typename T>
       }
     }
     if (ec == std::errc::result_out_of_range) {
-      // a syntactically valid number outside the range of T. Stream extraction stored zero for underflow (even
-      // below double range, such as 1e-400) but rejected overflow, so use strtod, which returns zero for
-      // underflow, to distinguish the two (the token views a null-terminated getline buffer, and strtod stops
-      // at the whitespace, '#', or end of line that terminates the token)
+      // a syntactically valid number outside the range of T. strtod returns zero for underflow and an infinity for
+      // overflow, so use it to distinguish the two (the token views a null-terminated getline buffer, and strtod
+      // stops at the whitespace, '#', or end of line that terminates the token)
       char* parseend{};
       const double dvalue = std::strtod(tokenfirst, &parseend);
       if (parseend == tokenlast && std::fabs(dvalue) <= std::numeric_limits<T>::max()) {

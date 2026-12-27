@@ -148,10 +148,6 @@ changes one of these two pages runs the simulations, because this check reads th
 
 Once each week, a separate workflow builds the site with the `linkcheck` builder of Sphinx and tests every link.
 
-A change that must not alter the numerical results has to give identical checksums. For such a change, a mismatch is an
-error in the change. A change that alters the results for a good reason needs new reference checksums, which the
-"Update checksums" workflow writes.
-
 ## New reference checksums
 
 Start the "Update checksums" workflow (`.github/workflows/updatechecksums.yml`) after a change that alters the results

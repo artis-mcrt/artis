@@ -24,7 +24,6 @@ jobs:
 
             - name: Set g++-16 as default compiler
               run: |
-                  echo "CXX=g++-16" >> $GITHUB_ENV
                   echo "OMPI_CXX=g++-16" >> $GITHUB_ENV
 
             - name: Install g++-16, Open MPI, TBB, and zstd

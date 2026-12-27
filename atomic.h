@@ -5,7 +5,6 @@
 #define ATOMIC_H
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <span>
@@ -43,7 +42,6 @@ inline void set_phixs_integration_range(const bool use_v2_grid) {
   assert_always(phixs_interval_count >= 0 && phixs_interval_count < globals::NPHIXSPOINTS);
 }
 
-// return the number of levels of all elements combined
 [[gnu::pure]] inline auto get_includedlevels() -> int { return includedlevels; }
 
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC inline auto get_nelements() -> int {
@@ -270,9 +268,6 @@ DEVICE_FUNC inline auto get_nphixstargets(const int element, const int ion, cons
   for (int element = 0; element < get_nelements(); element++) {
     const int nions = get_nions(element);
     for (int ion = 0; ion < nions; ion++) {
-      if (get_nlevels(element, ion) == 0) {
-        continue;
-      }
       const int level = uniquelevelindex - get_ionuniquelevelindexstart(element, ion);
       if (level >= 0 && level < get_nlevels(element, ion)) {
         assert_testmodeonly(get_uniquelevelindex(element, ion, level) == uniquelevelindex);
@@ -373,7 +368,6 @@ inline void update_includedionslevels_maxnions() {
   return globals::elements[element].ions[ion].nlevels_excited_nlte;
 }
 
-// Get the number of autoionising levels for an ion
 [[gnu::pure]] [[nodiscard]] inline auto get_nlevels_autoion(const int element, const int ion) -> int {
   testmodeassert_valid_ion(element, ion);
   return globals::elements[element].ions[ion].nlevels_autoion;

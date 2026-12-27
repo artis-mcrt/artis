@@ -10,8 +10,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstddef>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -245,8 +243,6 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
   atomicadd(nvpkt_created, 1);
 
   const auto vel_vec = get_velocity(rpkt.pos, t_start);
-
-  // Electron scattering event: dipole function
 
   // MACROATOM, KPKT, and line scattering: isotropic in the comoving frame
   double pn{1 / (4 * PI)};
@@ -504,8 +500,6 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
     atomicadd(nvpkt_esc_from_macroatom, 1);
   }
 
-  // Final Stokes vector
-
   if constexpr (VPKT_WRITE_CONTRIBS) {
     std::format_to(std::back_inserter(vpkt_contrib_row), " {:g} {:g}", t_arrive / DAY, nu_rf);
   }
@@ -537,8 +531,7 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
 
     for (int wlbin = 0; wlbin < grid_nwavelengthranges; wlbin++) {
       if ((nu_rf > nu_grid_min[wlbin] && nu_rf < nu_grid_max[wlbin]) &&
-          (t_arrive > tmin_grid && t_arrive < tmax_grid))  // Frequency selection
-      {  // Time selection
+          (t_arrive > tmin_grid && t_arrive < tmax_grid)) {
         add_to_vpkt_grid(e_rf, prob, q_rf, u_rf, vel_vec, wlbin, obsdirindex, obsdir);
       }
     }
@@ -823,7 +816,6 @@ void read_vpktparameterfile() {
                     opacchoiceindex, opacityexclusions[opacchoiceindex]);
       }
 
-      // The first number should be equal to zero!
       assert_always(opacityexclusions[0] == 0);  // The first spectrum should allow for all opacities (exclude[i]=0)
       assert_always(opacityexclusions[opacchoiceindex] <= 0 ||
                     !VPKT_USE_BINNED_OPACITIES);  // the binned opacities include all elements, so a spectrum
@@ -1167,8 +1159,6 @@ auto trace_vpkts(const Packet& pkt, const enum packet_type type_before_rpkt) -> 
 
   bool any_dir_escaped = false;
   for (int obsdirindex = 0; obsdirindex < nobsdirections; obsdirindex++) {
-    // loop over different observer directions
-
     const auto& obsdir = obsdirs[obsdirindex];
 
     const double t_arrive = pkt.prop_time - (dot(pkt.pos, obsdir) / CLIGHT_PROP);

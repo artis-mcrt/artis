@@ -13,7 +13,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <format>
 #include <functional>
 #include <iostream>
@@ -176,12 +175,13 @@ std::vector<bool> alldecaytypes_is_used;
 
 [[nodiscard]] auto nucmass(int nucindex) -> double { return get_nuc_a(nucindex) * AMU; }
 
-// get the nuclide array index from the atomic number and mass number
 [[nodiscard]] auto get_nucindex_or_neg_one(const int z, const int a) -> int {
   assert_testmodeonly(std::ssize(nuclides) > 0);
   const auto it = std::ranges::find_if(nuclides, [z, a](const auto& nuc) { return nuc.z == z && nuc.a == a; });
   return it != nuclides.end() ? static_cast<int>(std::ranges::distance(nuclides.begin(), it)) : -1;
 }
+
+[[nodiscard]] auto nuc_exists(const int z, const int a) -> bool { return get_nucindex_or_neg_one(z, a) >= 0; }
 
 [[nodiscard]] auto get_meanlife(const int nucindex) -> double {
   assert_testmodeonly(nucindex >= 0);
@@ -646,9 +646,6 @@ auto sample_decaytime(const SampledDecayPath& sampled_decaypath, const double td
 // handled separately)
 [[nodiscard]] auto get_decaypath_power_per_ejectamass(const int decaypathindex, const int nonemptymgi,
                                                       const double time) -> double {
-  // only the decays of the last decaying nuclide, fed by the initial abundance of the chain-top nuclide, are
-  // counted. For a path with one decay, both are the same nuclide.
-
   const auto& decaypath = decaypaths[decaypathindex];
   const int nucindex_top = decaypath.nucindex[0];
   const int modelgridindex = grid::get_mgi_of_nonemptymgi(nonemptymgi);
@@ -724,7 +721,6 @@ auto write_nuclides_list() {
   return nuclides[nucindex].a;
 }
 
-// get the nuclide array index from the atomic number and mass number
 [[nodiscard]] auto get_nucindex(const int z, const int a) -> int {
   const int nucindex = get_nucindex_or_neg_one(z, a);
   if (nucindex >= 0) {
@@ -732,9 +728,6 @@ auto write_nuclides_list() {
   }
   fatal_crash("nuclide Z={} A={} not found in nuclide list", z, a);
 }
-
-// check if nuclide exists in the simulation
-[[nodiscard]] auto nuc_exists(const int z, const int a) -> bool { return get_nucindex_or_neg_one(z, a) >= 0; }
 
 // average energy per decay in the form of gamma rays [erg]
 [[nodiscard]] auto nucdecayenergygamma(const int nucindex) -> double { return nuclides[nucindex].endecay_gamma; }
@@ -1150,9 +1143,7 @@ void check_nuclide_data() {
       // and it cannot exceed the Q value either, since the alpha and the recoil are all the decay
       // has to give. The highest real row is Fr-221 at 1.0025, which is the precision of the
       // four-significant-figure energies, so 1% is the tolerance. This catches an E_alpha
-      // normalised to a different branching ratio than the one in the branch column: Ac-227 was
-      // tabulated against 1.419% rather than the 1.38% beside it, which left its alpha carrying
-      // 5.09 MeV out of a 5.04 MeV decay.
+      // normalised to a different branching ratio than the one in the branch column.
       assert_always((nuc.endecay_alpha * static_cast<double>(nuc.a) / (nuc.a - 4)) <
                     (1.01 * nuc.endecay_q[DECAYTYPE_ALPHA]));
     }

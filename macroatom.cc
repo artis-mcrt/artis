@@ -6,11 +6,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <cmath>
-#include <cstddef>
-#include <cstdlib>
-#include <format>
 #include <functional>
 #include <numeric>
 #include <optional>
@@ -208,8 +204,6 @@ DEVICE_FUNC void calculate_macroatom_transitionrates(std::span<double> levelrate
 void do_macroatom_raddeexcitation(Packet& pkt, const int ionuniquelevelindexstart, const int uniquelevelindex,
                                   const int activatingline, const double epsilon_current, const double totalrate,
                                   const int nonemptymgi) {
-  // randomly select which line transitions occurs
-
   const double targetval = rng_uniform(get_rngstate(pkt)) * totalrate;
   const auto sum_epstrans_rad_deexc_exceptlast = get_sum_epstrans_rad_deexc_exceptlast(
       std::span{get_cellcache(nonemptymgi).allmacroatomictransitions}, uniquelevelindex);
@@ -280,7 +274,6 @@ void do_macroatom_raddeexcitation(Packet& pkt, const int ionuniquelevelindexstar
   }
   assert_always(lowerionlevel >= 0);
 
-  // set the new state
   const int lowerion = upperion - 1;
 
   pkt.nu_cmf = select_continuum_nu(element, lowerion, lowerionlevel, selected_phixstargetindex, T_e, get_rngstate(pkt));
