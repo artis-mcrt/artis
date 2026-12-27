@@ -278,7 +278,8 @@ endif
 # compiles and links a small program that calls the API of zstd 1.4.0, which the code needs. The
 # octal escape \043 is the # of the include line, because make reads a # as a comment. The probe
 # takes LDFLAGS, because some hosts need e.g. -rpath-link for the MPI library. The probe takes CXXFLAGS, so
-# that it finds zstd.h only if the compile commands find it. -MD and -g would leave more files in build/.
+# that it finds zstd.h only if the compile commands find it. It omits -MD, -MP, and -g, because they write more
+# files. It omits -Werror, because a warning does not show that the library is absent.
 ifneq ($(ZSTD),OFF)
 	ZSTD_CXXFLAGS := $(patsubst -I%,-isystem%,$(shell pkg-config --cflags libzstd 2>/dev/null))
 	ZSTD_LDFLAGS := $(shell pkg-config --libs libzstd 2>/dev/null)
@@ -289,7 +290,7 @@ ifneq ($(ZSTD),OFF)
 	ZSTD_PROBE_SRC := $(BUILD_DIR)/zstdprobe_$(shell echo $$PPID).cc
 $(shell mkdir -p $(BUILD_DIR))
 $(shell printf '\043include <zstd.h>\nint main() { ZSTD_CCtx* cctx = ZSTD_createCCtx(); ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, 3); ZSTD_inBuffer in = {nullptr, 0, 0}; ZSTD_outBuffer out = {nullptr, 0, 0}; return ZSTD_compressStream2(cctx, &out, &in, ZSTD_e_end) == 0; }\n' > $(ZSTD_PROBE_SRC))
-	ZSTD_FOUND := $(shell $(CXX) $(filter-out -MD -MP -g,$(CXXFLAGS)) $(ZSTD_CXXFLAGS) $(ZSTD_PROBE_SRC) $(LDFLAGS) $(ZSTD_LDFLAGS) -o $(ZSTD_PROBE_SRC).out > /dev/null 2>&1 && echo true)
+	ZSTD_FOUND := $(shell $(CXX) $(filter-out -MD -MP -g -Werror,$(CXXFLAGS)) $(ZSTD_CXXFLAGS) $(ZSTD_PROBE_SRC) $(LDFLAGS) $(ZSTD_LDFLAGS) -o $(ZSTD_PROBE_SRC).out > /dev/null 2>&1 && echo true)
 $(shell rm -f $(ZSTD_PROBE_SRC) $(ZSTD_PROBE_SRC).out)
 	ifeq ($(ZSTD_FOUND),true)
 		CXXFLAGS += -DUSE_ZSTD $(ZSTD_CXXFLAGS)
