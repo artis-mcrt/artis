@@ -154,16 +154,6 @@ void allocate_nonemptycells_composition_cooling() {
 // build the mapping between model cells and propagation cells, then allocate the per-cell
 // shared-memory arrays (populations, estimators, temperatures) for the nonempty model cells only
 void allocate_nonemptymodelcells() {
-  // Determine the number of simulation cells associated with the model cells
-  std::ranges::fill(modelgrid_numpropcells, 0);
-  if (globals::rank_in_node == 0) {
-    for (int mgi = 0; mgi < get_npts_model(); mgi++) {
-      modelgrid_input[mgi].initial_radial_pos_sum = 0.;
-      modelgrid_input[mgi].initial_radial_pos_squared_sum = 0.;
-    }
-  }
-  MPI_Barrier_node();
-
   // Record the grid-mapped volume that the spherical escape surface blanks per model cell. This
   // function must record the per-nuclide blanked mass itself. The loop below zeroes the density and
   // the mass fractions of a fully blanked model cell. Only the model-to-grid mapping case needs the
@@ -1041,9 +1031,6 @@ void do_MPI_Bcast_nlte_solution_ranges(const ptrdiff_t nstart_nonempty, const pt
 
 [[nodiscard]] auto calculate_cell_kappagrey(const int nonemptymgi) -> float {
   const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
-  if (get_rho_tmin(mgi) <= 0.) {
-    return 0.;
-  }
   double kappa = 0.;
   switch (RPKT_GREY_TYPE) {
     case RpktGreyType::FEGROUP_APPROX: {
