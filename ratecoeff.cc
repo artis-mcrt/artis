@@ -1077,7 +1077,7 @@ DEVICE_FUNC auto get_corrphotoioncoeff(const int element, const int ion, const i
   if (!use_cellcache || gammacorr < 0) {
     if (DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() &&
         globals::timestep >= *DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP) {
-      gammacorr = radfield::get_bfrate_estimator(element, ion, level, phixstargetindex, nonemptymgi);
+      gammacorr = radfield::get_bfrate_estimator(allphixstargetindex, nonemptymgi);
       // gammacorr will be -1 if no estimators available
     }
 
