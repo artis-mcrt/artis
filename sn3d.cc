@@ -94,13 +94,14 @@ void setup_cellcache() {
   const int num_cellcache_slots = cellcache_singleslot ? globals::node_nprocs : grid::get_nonempty_npts_model();
   reserve_resize(globals::cellcache, num_cellcache_slots);
 
+  // per-cell sizes of each cache array
   const auto ncoolingterms = static_cast<size_t>(kpkt::ncoolingterms);
   const auto nincludedlevels = static_cast<size_t>(get_includedlevels());
   assert_always(globals::nbfcontinua >= 0);
   const auto nbfcontinua = static_cast<size_t>(globals::nbfcontinua);
 
-  // Each line has two rates for downward transitions and one rate for an upward transition.
-  const auto chtransblocksize = static_cast<size_t>(globals::nlines) * 3;
+  // The macro-atom stores two rates for the downward transition and one rate for the upward transition of each line.
+  const auto chtransblocksize = 3 * static_cast<size_t>(globals::nlines);
   assert_always(chtransblocksize <= std::numeric_limits<int>::max());
 
   const auto nslots = static_cast<size_t>(num_cellcache_slots);
@@ -115,7 +116,7 @@ void setup_cellcache() {
   backing.allcont_modified_departureratios.allocate(static_cast<ptrdiff_t>(nbfcontinua * nslots));
   backing.allcont_stimfactor_edgepart.allocate(static_cast<ptrdiff_t>(nbfcontinua * nslots));
   backing.allcont_nnlevel.allocate(static_cast<ptrdiff_t>(nbfcontinua * nslots));
-  const auto nkeepwords = static_cast<size_t>(get_chunk_count(globals::nbfcontinua, keepbits_wordbits));
+  const auto nkeepwords = static_cast<size_t>(get_allcont_keepwordcount());
   backing.allcont_keepbits.allocate(static_cast<ptrdiff_t>(nkeepwords * nslots));
   backing.chi_ff_nnionpart.allocate(static_cast<ptrdiff_t>(nslots));
   backing.allphixstargets_corrphotoioncoeff.allocate(static_cast<ptrdiff_t>(nbfcontinua * nslots));
@@ -149,6 +150,10 @@ void setup_cellcache() {
       // ever accesses its own slot
       cacheslot.cooling_contrib_locks.assign(static_cast<size_t>(get_includedions()), PaddedMutex{});
       cacheslot.allmacroatomictransitions_locks.assign(nincludedlevels, PaddedMutex{});
+
+      for (size_t uniquelevelindex = 0; uniquelevelindex < nincludedlevels; uniquelevelindex++) {
+        cacheslot.alllevels_maprocessrates[uniquelevelindex * MA_ACTION_COUNT] = -99.;
+      }
     }
 
     if (cellcachenum == 0) {
@@ -166,6 +171,11 @@ void setup_cellcache() {
 }
 
 void initialise_linelist_file() {
+  if (globals::simulation_continued_from_saved) {
+    // only write linelist.out on the first run
+    return;
+  }
+
   const auto time_start = std::chrono::steady_clock::now();
   // the file has tens of millions of rows, so zstd gets worker threads
   auto linelist_file = open_output_file("linelist.out", ZSTD_LEVEL_DEFAULT, 4);
@@ -304,14 +314,6 @@ void write_deposition_file() {
   if (my_rank == 0) {
     const bool any_fission = decay::decaytype_is_used(decay::DECAYTYPE_SPONTFISSION);
 
-    const auto deposited_energy = [](const globals::TimeStep& ts) {
-      return ts.gamma_dep + ts.positron_dep + ts.electron_dep + ts.alpha_dep + ts.spfission_dep_discrete;
-    };
-    const auto emitted_energy = [](const globals::TimeStep& ts) {
-      return ts.gamma_emission + ts.positron_emission + ts.electron_emission + ts.alpha_emission +
-             ts.spfission_dep_discrete;
-    };
-
     // each deposition.out column after the timestep number: the header name paired with the function computing
     // the value for one timestep row, so that the header and the printed values cannot fall out of alignment
     struct DepositionColumn {
@@ -324,7 +326,11 @@ void write_deposition_file() {
         {.header = "tmid_s", .value = [](const auto& ts) { return ts.mid; }},
         {
             .header = "total_dep_Lsun",
-            .value = [&](const auto& ts) { return deposited_energy(ts) / ts.width / LSUN; },
+            .value =
+                [](const auto& ts) {
+                  return (ts.gamma_dep + ts.positron_dep + ts.electron_dep + ts.alpha_dep + ts.spfission_dep_discrete) /
+                         ts.width / LSUN;
+                },
         },
         {
             .header = "gammadep_discrete_Lsun",
@@ -357,7 +363,12 @@ void write_deposition_file() {
         },
         {
             .header = "eps_erg/s/g",
-            .value = [&](const auto& ts) { return emitted_energy(ts) / grid::ejecta_mass / ts.width; },
+            .value =
+                [&](const auto& ts) {
+                  return (ts.gamma_emission + ts.positron_emission + ts.electron_emission + ts.alpha_emission +
+                          ts.spfission_dep_discrete) /
+                         grid::ejecta_mass / ts.width;
+                },
         },
         {.header = "Qdot_ana_erg/s/g", .value = [&](const auto& ts) { return ts.qdot_total / grid::ejecta_mass; }},
         {
@@ -421,8 +432,12 @@ void write_deposition_file() {
     double cumulative_emission = 0.;
     double cumulative_dep = 0.;
     for (int i = 0; i <= nts; i++) {
-      cumulative_emission += emitted_energy(globals::timesteps[i]);
-      cumulative_dep += deposited_energy(globals::timesteps[i]);
+      cumulative_emission += globals::timesteps[i].gamma_emission + globals::timesteps[i].positron_emission +
+                             globals::timesteps[i].electron_emission + globals::timesteps[i].alpha_emission +
+                             globals::timesteps[i].spfission_dep_discrete;
+      cumulative_dep += globals::timesteps[i].gamma_dep + globals::timesteps[i].positron_dep +
+                        globals::timesteps[i].electron_dep + globals::timesteps[i].alpha_dep +
+                        globals::timesteps[i].spfission_dep_discrete;
     }
     if (cumulative_emission > 0. && cumulative_dep > (1.2 * cumulative_emission)) {
       printlnlog(
@@ -449,8 +464,6 @@ void write_timestep_file() {
 }
 
 void mpi_communicate_grid_properties() {
-  const int nincludedions = get_includedions();
-  const auto nelements = get_nelements();
   for (int root = 0; root < globals::nprocs; root++) {
     MPI_Barrier_allranks();
 
@@ -463,6 +476,7 @@ void mpi_communicate_grid_properties() {
     }
     const ptrdiff_t root_nstart_nonempty = grid::get_nstart_nonempty(root);
     assert_always(root_nstart_nonempty >= 0);
+    // the highest index accessed below is (nstart + ndo - 1), which must be a valid index
     assert_always((root_nstart_nonempty + root_ndo_nonempty - 1) < grid::get_nonempty_npts_model());
 
     if (USE_LUT_PHOTOION && globals::nbfcontinua_ground > 0) {
@@ -479,31 +493,37 @@ void mpi_communicate_grid_properties() {
 
     MPI_Barrier_allranks();
     if (globals::rank_in_node == 0) {
-      const auto broadcast_cell_values = [&](auto& values, const ptrdiff_t values_per_cell = 1) {
-        MPI_Bcast_safe(values.subspan(root_nstart_nonempty * values_per_cell, root_ndo_nonempty * values_per_cell),
-                       root_node_id, globals::mpi_comm_internode);
+      // The size of each array is a multiple of the number of non-empty cells.
+      const auto broadcast_cells_of_root = [&](auto& values_allcells) {
+        const ptrdiff_t ncells = grid::get_nonempty_npts_model();
+        assert_always(values_allcells.ssize() % ncells == 0);
+        const auto values_per_cell = values_allcells.ssize() / ncells;
+        MPI_Bcast_safe(
+            values_allcells.subspan(root_nstart_nonempty * values_per_cell, root_ndo_nonempty * values_per_cell),
+            root_node_id, globals::mpi_comm_internode);
       };
-      broadcast_cell_values(grid::rho_allcells);
-      broadcast_cell_values(grid::Te_allcells);
-      broadcast_cell_values(grid::TJ_allcells);
-      broadcast_cell_values(grid::TR_allcells);
-      broadcast_cell_values(grid::W_allcells);
-      broadcast_cell_values(grid::nne_allcells);
-      broadcast_cell_values(grid::nnetot_allcells);
-      broadcast_cell_values(grid::kappagrey_allcells);
-      broadcast_cell_values(grid::grey_depth_allcells);
-      broadcast_cell_values(grid::thick_allcells);
+
+      broadcast_cells_of_root(grid::rho_allcells);
+      broadcast_cells_of_root(grid::Te_allcells);
+      broadcast_cells_of_root(grid::TJ_allcells);
+      broadcast_cells_of_root(grid::TR_allcells);
+      broadcast_cells_of_root(grid::W_allcells);
+      broadcast_cells_of_root(grid::nne_allcells);
+      broadcast_cells_of_root(grid::nnetot_allcells);
+      broadcast_cells_of_root(grid::kappagrey_allcells);
+      broadcast_cells_of_root(grid::grey_depth_allcells);
+      broadcast_cells_of_root(grid::thick_allcells);
       if constexpr (USE_MICROCLUMPING) {
-        broadcast_cell_values(grid::clumpfactor_allcells);
+        broadcast_cells_of_root(grid::clumpfactor_allcells);
       }
 
       if (USE_LUT_PHOTOION && globals::nbfcontinua_ground > 0) {
         assert_always(globals::corrphotoionrenorm.data() != nullptr);
-        broadcast_cell_values(globals::corrphotoionrenorm, globals::nbfcontinua_ground);
+        broadcast_cells_of_root(globals::corrphotoionrenorm);
       }
 
       if (globals::total_nlte_levels > 0) {
-        broadcast_cell_values(nltepops_allcells, globals::total_nlte_levels);
+        broadcast_cells_of_root(nltepops_allcells);
       }
 
       if constexpr (grid::NLTE_TRACK_SOLUTION_RANGES) {
@@ -513,17 +533,20 @@ void mpi_communicate_grid_properties() {
 
       if constexpr (NLTE_TIME_DEPENDENT_FIRST_TIMESTEP.has_value()) {
         // rank 0 writes the solution times of every cell into the restart file
-        broadcast_cell_values(solution_time_allcells);
+        broadcast_cells_of_root(solution_time_allcells);
       }
 
       // the packets of every node read the k-packet energy factor of every cell
-      broadcast_cell_values(kpkt::radiative_energy_factor_allcells);
-      broadcast_cell_values(grid::elem_meanweight_allcells, nelements);
-      broadcast_cell_values(grid::elem_massfracs_allcells, nelements);
-      broadcast_cell_values(grid::ion_groundlevelpops_allcells, nincludedions);
-      broadcast_cell_values(grid::ion_partfuncts_allcells, nincludedions);
-      broadcast_cell_values(kpkt::ion_cooling_contribs_allcells, nincludedions);
+      broadcast_cells_of_root(kpkt::radiative_energy_factor_allcells);
+
+      broadcast_cells_of_root(grid::elem_meanweight_allcells);
+      broadcast_cells_of_root(grid::elem_massfracs_allcells);
+      broadcast_cells_of_root(grid::ion_groundlevelpops_allcells);
+      broadcast_cells_of_root(grid::ion_partfuncts_allcells);
+      broadcast_cells_of_root(kpkt::ion_cooling_contribs_allcells);
     }
+
+    MPI_Barrier_allranks();
   }
 
   MPI_Barrier_allranks();
@@ -566,13 +589,19 @@ void mpi_reduce_estimators(const int nts) {
   const int nonempty_npts_model = grid::get_nonempty_npts_model();
   radfield::reduce_estimators();
   MPI_Allreduce_safe(globals::ffheatingestimator, MPI_SUM, MPI_COMM_WORLD);
-  MPI_Allreduce_safe(globals::colheatingestimator, MPI_SUM, MPI_COMM_WORLD);
-
-  if constexpr (USE_LUT_PHOTOION) {
-    MPI_Allreduce_safe(globals::gammaestimator, MPI_SUM, MPI_COMM_WORLD);
+  if constexpr (!COLLISIONAL_HEATING_FROM_LEVELPOPS) {
+    MPI_Allreduce_safe(globals::colheatingestimator, MPI_SUM, MPI_COMM_WORLD);
   }
 
-  MPI_Allreduce_safe(globals::bfheatingestimator, MPI_SUM, MPI_COMM_WORLD);
+  if (globals::nbfcontinua_ground > 0) {
+    if constexpr (USE_LUT_PHOTOION) {
+      MPI_Allreduce_safe(globals::gammaestimator, MPI_SUM, MPI_COMM_WORLD);
+    }
+
+    if constexpr (USE_ION_BFHEATING_ESTIMATORS) {
+      MPI_Allreduce_safe(globals::bfheatingestimator, MPI_SUM, MPI_COMM_WORLD);
+    }
+  }
 
   for (auto* const dep_estimator : {
            &globals::dep_estimator_gamma,
@@ -628,15 +657,22 @@ auto walltime_sufficient_for_timestep(const int nts, const int nts_prev, const i
     enough_walltime_for_timestep = (walltime_remaining_seconds >=
                                     ((1.5 * walltime_propagation_and_grid_update_seconds) + shutdown_offset_seconds));
 
-    // All ranks use the decision of rank 0. Only rank 0 logs the comparison, because the times of the ranks differ.
+    // communicate whatever decision the rank 0 process decided, just in case they differ
     MPI_Bcast_safe(enough_walltime_for_timestep, 0, MPI_COMM_WORLD);
-    if (globals::my_rank == 0) {
+    if (globals::my_rank != 0) {
+      // the times of this rank can disagree with the decision of rank 0, so only rank 0 logs the comparison
+      return enough_walltime_for_timestep;
+    }
+    if (enough_walltime_for_timestep) {
       printlnlog(
-          "TIMED_RESTARTS: sn3d {}. The remaining time {} s is {} 1.5 times the time {:.1f} s of the "
+          "TIMED_RESTARTS: sn3d continues. The remaining time {} s is at least 1.5 times the time {:.1f} s of "
+          "the last packet propagation and grid update, plus the shutdown offset {:.0f} s.",
+          walltime_remaining_seconds, walltime_propagation_and_grid_update_seconds, shutdown_offset_seconds);
+    } else {
+      printlnlog(
+          "TIMED_RESTARTS: sn3d stops. The remaining time {} s is less than 1.5 times the time {:.1f} s of the "
           "last packet propagation and grid update, plus the shutdown offset {:.0f} s.",
-          enough_walltime_for_timestep ? "continues" : "stops", walltime_remaining_seconds,
-          enough_walltime_for_timestep ? "at least" : "less than", walltime_propagation_and_grid_update_seconds,
-          shutdown_offset_seconds);
+          walltime_remaining_seconds, walltime_propagation_and_grid_update_seconds, shutdown_offset_seconds);
     }
   }
   return enough_walltime_for_timestep;
@@ -674,6 +710,7 @@ void save_grid_and_packets(const int nts, std::vector<Packet>& packets) {
     update_parameterfile(nts);
   }
 
+  // wait until every process writes its new packets files, then delete the old set
   MPI_Barrier_allranks();
 
   if (globals::my_rank == 0) {
@@ -703,19 +740,29 @@ void zero_estimators() {
   std::ranges::fill(globals::dep_estimator_alpha, 0.);
 
   if constexpr (USE_LUT_PHOTOION) {
-    std::ranges::fill(globals::gammaestimator, 0.);
+    if (globals::nbfcontinua_ground > 0) {
+      std::ranges::fill(globals::gammaestimator, 0.);
+    }
   }
 
-  std::ranges::fill(globals::bfheatingestimator, 0.);
+  if constexpr (USE_ION_BFHEATING_ESTIMATORS) {
+    if (globals::nbfcontinua_ground > 0) {
+      std::ranges::fill(globals::bfheatingestimator, 0.);
+    }
+  }
 }
 
 auto do_timestep(const int nts, std::vector<Packet>& packets, const int walltime_limit_seconds) -> bool {
+  bool enough_walltime_for_timestep = true;
   const int nts_prev = (nts == 0) ? nts : nts - 1;
   if (globals::simulation_continued_from_saved && (nts == globals::timestep_initial)) {
     read_packet_restart_file(nts, packets);
   }
 
+  // Some counters on pkt-actions need to be reset to do statistics
   stats::pkt_action_counters_reset();
+
+  // Update the matter quantities in the grid for the new timestep.
 
   update_grid(estimators_file, nts, nts_prev, real_time_start);
 
@@ -731,12 +778,10 @@ auto do_timestep(const int nts, std::vector<Packet>& packets, const int walltime
 
   // If this is not the first timestep of this sn3d run,
   // write out a snapshot of the grid properties for further restarts and update input.txt accordingly
-  if (nts != globals::timestep_initial) {
+  if (((nts - globals::timestep_initial) != 0)) {
     save_grid_and_packets(nts, packets);
     // a run always attempts its first timestep without a wall time check
-    if (!walltime_sufficient_for_timestep(nts, nts_prev, walltime_limit_seconds)) {
-      return true;
-    }
+    enough_walltime_for_timestep = walltime_sufficient_for_timestep(nts, nts_prev, walltime_limit_seconds);
   }
   packet_propagation_start_time = std::chrono::steady_clock::now();
 
@@ -744,52 +789,60 @@ auto do_timestep(const int nts, std::vector<Packet>& packets, const int walltime
   // update_grid() reads the estimators of the previous timestep.
   zero_estimators();
 
-  update_packets(nts, packets);
-  macroatom_write_timestep_text();
+  if (enough_walltime_for_timestep) {
+    // Now process the packets.
 
-  const auto time_communicate_estimators_start = std::chrono::steady_clock::now();
-  mpi_reduce_estimators(nts);
+    update_packets(nts, packets);
+    macroatom_write_timestep_text();
 
-  const auto communicate_estimators_duration =
-      std::chrono::duration<double>(std::chrono::steady_clock::now() - time_communicate_estimators_start).count();
-  printlnlog("timestep {}: time after estimators have been communicated (took {:.1f} seconds)", nts,
-             communicate_estimators_duration);
+    // All the processes have their own versions of the estimators for this timestep now.
+    // Since these are going to be needed in the next timestep, we will gather all the
+    // estimators together now, sum them, and distribute the results
 
-  write_deposition_file();
+    const auto time_communicate_estimators_start = std::chrono::steady_clock::now();
+    mpi_reduce_estimators(nts);
 
-  const std::array packets_of_this_rank{std::span<const Packet>{packets}};
-  write_light_curves_and_spectra(nts, packets_of_this_rank);
+    const auto communicate_estimators_duration =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - time_communicate_estimators_start).count();
+    printlnlog("timestep {}: time after estimators have been communicated (took {:.1f} seconds)", nts,
+               communicate_estimators_duration);
 
-  printlnlog("During timestep {} on MPI process {}, {} pellets decayed and {} packets escaped. (t={:g} [d])", nts,
-             globals::my_rank, globals::timesteps[nts].pellet_decays, stats::get_counter(stats::Counter::PKTESCAPES),
-             globals::timesteps[nts].mid / DAY);
+    write_deposition_file();
 
-  if constexpr (VPKT_ON) {
-    printlnlog("During timestep {} on MPI process {}, {} virtual packets were generated and {} escaped.", nts,
-               globals::my_rank, vpkt::nvpkt_created,
-               vpkt::nvpkt_esc_from_rpkt + vpkt::nvpkt_esc_from_kpkt + vpkt::nvpkt_esc_from_macroatom);
-    printlnlog(
-        "{} virtual packets came from an electron scattering event, {} from a thermal emission and {} from a "
-        "macro-atom deactivation or a line scattering.",
-        vpkt::nvpkt_esc_from_rpkt, vpkt::nvpkt_esc_from_kpkt, vpkt::nvpkt_esc_from_macroatom);
+    const std::array packets_of_this_rank{std::span<const Packet>{packets}};
+    write_light_curves_and_spectra(nts, packets_of_this_rank);
 
-    vpkt::nvpkt_created = 0;
-    vpkt::nvpkt_esc_from_rpkt = 0;
-    vpkt::nvpkt_esc_from_kpkt = 0;
-    vpkt::nvpkt_esc_from_macroatom = 0;
+    printlnlog("During timestep {} on MPI process {}, {} pellets decayed and {} packets escaped. (t={:g} [d])", nts,
+               globals::my_rank, globals::timesteps[nts].pellet_decays, stats::get_counter(stats::Counter::PKTESCAPES),
+               globals::timesteps[nts].mid / DAY);
+
+    if constexpr (VPKT_ON) {
+      printlnlog("During timestep {} on MPI process {}, {} virtual packets were generated and {} escaped.", nts,
+                 globals::my_rank, vpkt::nvpkt_created,
+                 vpkt::nvpkt_esc_from_rpkt + vpkt::nvpkt_esc_from_kpkt + vpkt::nvpkt_esc_from_macroatom);
+      printlnlog(
+          "{} virtual packets came from an electron scattering event, {} from a thermal emission and {} from a "
+          "macro-atom deactivation or a line scattering.",
+          vpkt::nvpkt_esc_from_rpkt, vpkt::nvpkt_esc_from_kpkt, vpkt::nvpkt_esc_from_macroatom);
+
+      vpkt::nvpkt_created = 0;
+      vpkt::nvpkt_esc_from_rpkt = 0;
+      vpkt::nvpkt_esc_from_kpkt = 0;
+      vpkt::nvpkt_esc_from_macroatom = 0;
+    }
+
+    if (nts == (globals::timestep_finish - 1)) {
+      const auto filename = std::format("packets/packets{:02d}_{:04d}.out", 0, globals::my_rank);
+      write_text_packets(filename, packets);
+
+      vpkt::write_timestep(nts, true);
+
+      const auto after_final_packets_write =
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - real_time_start).count();
+      printlnlog("time after write final packets file (tstart + {:.1f} seconds)", after_final_packets_write);
+    }
   }
-
-  if (nts == (globals::timestep_finish - 1)) {
-    const auto filename = std::format("packets/packets{:02d}_{:04d}.out", 0, globals::my_rank);
-    write_text_packets(filename, packets);
-
-    vpkt::write_timestep(nts, true);
-
-    const auto after_final_packets_write =
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - real_time_start).count();
-    printlnlog("time after write final packets file (tstart + {:.1f} seconds)", after_final_packets_write);
-  }
-  return false;
+  return !enough_walltime_for_timestep;
 }
 
 // A new simulation removes the output files, the restart files, and the job folders of the previous simulation.
@@ -1080,6 +1133,7 @@ void open_log_files_and_log_job_configuration(const CommandLineOptions& options)
 #pragma omp parallel
 #endif
   {
+    // initialise the thread and rank specific output file
     set_log_file(get_jobfolder_filepath(std::format("output_{}-{}.txt", globals::my_rank, get_thread_num())));
 
 #ifdef _OPENMP
@@ -1151,6 +1205,7 @@ void open_log_files_and_log_job_configuration(const CommandLineOptions& options)
 }
 
 void read_input_and_initialise_simulation(std::span<Packet> packets) {
+  // Read in parameters from input.txt
   read_parameterfile(packets);
 
   if (globals::simulation_continued_from_saved) {
@@ -1166,6 +1221,7 @@ void read_input_and_initialise_simulation(std::span<Packet> packets) {
     }
   }
 
+  // Read in parameters from vpkt.txt
   if constexpr (VPKT_ON) {
     vpkt::read_vpktparameterfile();
   }
@@ -1176,11 +1232,16 @@ void read_input_and_initialise_simulation(std::span<Packet> packets) {
 
   grid::read_ejecta_model();
 
-  if (globals::my_rank == 0 && !globals::simulation_continued_from_saved) {
+  if (globals::my_rank == 0) {
     initialise_linelist_file();
   }
 
   printlnlog("timesteps {}", globals::ntimesteps);
+
+  // Precalculate the rate coefficients for spontaneous and stimulated recombination
+  // and for photoionisation. With the nebular approximation they only depend on T_e
+  // T_R and W. W is easily factored out. For stimulated recombination we must assume
+  // T_e = T_R for this precalculation.
 
   ratecoefficients_init();
 
@@ -1228,6 +1289,10 @@ void read_input_and_initialise_simulation(std::span<Packet> packets) {
 }
 
 void log_job_end(const bool terminate_early) {
+  // The main calculation is now over. The packets now have all stored the time, place and direction
+  // at which they left the grid. Also their rest frame energies and frequencies.
+  // sn3d has written the spectra and light curves. exspec can make them again from the packet files.
+
   MPI_Barrier_allranks();
 
   if (terminate_early) {

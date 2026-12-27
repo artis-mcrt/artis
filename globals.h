@@ -10,6 +10,7 @@
 #include <thread>
 #endif
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -172,8 +173,10 @@ struct AllLevels {
   // index into globals::alltrans for first down transition from each level
   MPI_shared_array<const int> alltrans_startdown;
 
+  // Number of down transitions from each level
   MPI_shared_array<const int> ndowntrans;
 
+  // Number of up transitions from each level
   MPI_shared_array<const int> nuptrans;
 
   // Number of autoionizing transition from this level
@@ -276,10 +279,13 @@ struct CellCache {
   std::span<double> allcont_stimfactor_edgepart;
   // level population of each bound-free continuum's lower level
   std::span<double> allcont_nnlevel;
-  // Bitmap of the bound-free continua that contribute to the opacity of the cell.
-  // Continuum i has bit (i % keepbits_wordbits) of word (i / keepbits_wordbits).
-  // The bit is set if the lower level has a positive population and keep_this_cont() returns true.
-  // calculate_chi_bf_gammacontr() skips a word that has no set bit with one test.
+  // whether each bound-free continuum contributes to this cell's opacity at all: a populated lower level
+  // of a species the cell contains (see keep_this_cont). Bit (i % keepbits_wordbits) of word
+  // (i / keepbits_wordbits), in ascending continuum order. allcont_nnlevel[i] can be positive when the bit is
+  // not set, because it does not include the test of keep_this_cont(). The bits are packed because
+  // calculate_chi_bf_gammacontr() scans them across the whole window on every evaluation: with only ~11% of continua
+  // contributing in a typical cell (classic; the presets with detailed bf estimators keep nearly all of them), packing
+  // lets that scan clear a whole word of absent species per test.
   std::span<std::uint64_t> allcont_keepbits;
   std::span<double> chi_ff_nnionpart;  // single element per cell (stored as a span to allow shared backing)
   std::span<double> allphixstargets_corrphotoioncoeff;
@@ -346,9 +352,14 @@ inline bool lte_iteration{false};
 #endif
 }
 
-// Number of continua in each word of CellCache::allcont_keepbits.
-// If you change it, also change the 64-bit edge masks in calculate_chi_bf_gammacontr().
+// Word size of the CellCache::allcont_keepbits packing. Changing it means auditing every user of the
+// layout: the two helpers below, and calculate_chi_bf_gammacontr()'s walk in rpkt.cc, which derives the
+// word index and both window-edge masks itself so that it can keep the rest of a word in a register.
 inline constexpr auto keepbits_wordbits = std::numeric_limits<std::uint64_t>::digits;
+
+[[nodiscard]] inline auto get_allcont_keepwordcount() -> ptrdiff_t {
+  return get_chunk_count(globals::nbfcontinua, keepbits_wordbits);
+}
 
 // mark a bound-free continuum as contributing to this cell
 inline void set_allcont_keepbit(const std::span<std::uint64_t> keepbits, const int contindex) {

@@ -1,4 +1,4 @@
-// The start of MPI, the log file of each rank, the build information, and the reports of warnings and fatal errors.
+// Implementation of the log-file output routines declared in mpi_logging.h.
 
 #include "mpi_logging.h"
 
@@ -33,8 +33,10 @@ namespace {
 extern OutputFileStream output_file;
 bool outputstartofline = true;
 
-#if defined(_OPENMP) && !defined(GPU_ON)
+#ifdef _OPENMP
+#ifndef GPU_ON
 #pragma omp threadprivate(output_file, outputstartofline)
+#endif
 #endif
 
 OutputFileStream output_file;
