@@ -85,9 +85,13 @@ struct RateMatrices {
     // while the used_nlte_dimension is set later
     const auto max_dim_squared = static_cast<ptrdiff_t>(max_nlte_dimension) * max_nlte_dimension;
     summed_rates.reserve(max_dim_squared);
-    for (auto* const rates : {&rad_bb, &coll_bb, &ntcoll_bb, &rad_bf, &coll_bf, &ntcoll_bf, &autoion}) {
-      rates->reserve(max_dim_squared);
-    }
+    rad_bb.reserve(max_dim_squared);
+    coll_bb.reserve(max_dim_squared);
+    ntcoll_bb.reserve(max_dim_squared);
+    rad_bf.reserve(max_dim_squared);
+    coll_bf.reserve(max_dim_squared);
+    ntcoll_bf.reserve(max_dim_squared);
+    autoion.reserve(max_dim_squared);
     // the charge transfer matrix exists only with the option on, so the default presets pay no
     // memory or clearing cost for it
     if constexpr (ENABLE_CHARGE_TRANSFER_REACTIONS) {
@@ -122,6 +126,7 @@ struct RateMatrices {
   }
 
   [[nodiscard]] auto get_summed_rate_matrix() -> std::span<double> {
+    // sum the matrices for each transition type to get a total rate matrix
     for (auto i = 0U; i < summed_rates.size(); i++) {
       summed_rates[i] = rad_bb[i] + coll_bb[i] + ntcoll_bb[i] + rad_bf[i] + coll_bf[i] + ntcoll_bf[i] + autoion[i];
       if constexpr (ENABLE_CHARGE_TRANSFER_REACTIONS) {
@@ -164,6 +169,7 @@ auto get_nlte_vector_index(const int element, const int ion, const int level, co
     // so autoionising levels must not collapse onto the (non-existent) superlevel index
     return gs_index + level;
   }
+  // add in level or superlevel number
   const int level_index =
       gs_index + (is_nlte(element, ion, level) ? level : (get_nlevels_excited_nlte(element, ion) + 1));
   return level_index;
@@ -208,6 +214,8 @@ void printlog_nlte_vector_index(const std::ptrdiff_t index, const int element, c
   assert_testmodeonly(index_selected < nlte_dimension);
 
   if (into_level) {
+    // find rate into selected level
+
     // multiply incoming rate coefficients by their corresponding populations to get rates
     if (!only_levels_above) {  // add levels below
       for (auto index = 0Z; index < index_selected; index++) {
@@ -221,6 +229,8 @@ void printlog_nlte_vector_index(const std::ptrdiff_t index, const int element, c
       }
     }
   } else {
+    // find rate out of selected level
+
     // multiply outgoing rate coefficients by the population of the selected level to get rates
 
     if (!only_levels_above) {  // add levels below
@@ -480,13 +490,18 @@ void get_element_superlevelpartfuncs(const int nonemptymgi, const int element,
 
 [[nodiscard]] auto get_element_nlte_dimension(const int element, const int first_ion_used, const int nions_used)
     -> int {
-  assert_testmodeonly(nions_used > 0);
+  assert_testmodeonly(nions_used >= 0);
   assert_testmodeonly(nions_used <= get_nions(element));
   assert_testmodeonly(first_ion_used >= 0);
+  if (nions_used == 0) {
+    assert_testmodeonly(first_ion_used <= get_nions(element));
+    return 0;
+  }
   assert_testmodeonly(first_ion_used < get_nions(element));
   assert_testmodeonly((first_ion_used + nions_used - 1) < get_nions(element));
   int nlte_dimension = 0;
   for (int ion = first_ion_used; ion < (first_ion_used + nions_used); ion++) {
+    // add super level if it exists
     if (ion_has_superlevel(element, ion)) {
       // if it has a superlevel then need +1 for ground state, +1 for superlevel and add autoionising levels
       nlte_dimension += get_nlevels_excited_nlte(element, ion) + get_nlevels_autoion(element, ion) + 2;
@@ -498,6 +513,7 @@ void get_element_superlevelpartfuncs(const int nonemptymgi, const int element,
   return nlte_dimension;
 }
 
+// get the maximum NLTE dimension of the elements that the NLTE solver handles
 [[nodiscard]] auto get_max_nlte_dimension() -> int {
   int max_nlte_dimension = 0;
   for (int element = 0; element < get_nelements(); element++) {
@@ -822,6 +838,7 @@ auto matrix_row_or_col_norm(std::span<const double> matrix, const int i, const b
   return std::sqrt(result);
 }
 
+// Multiply row or column `i` by `val`
 void matrix_scale_row_or_col(std::span<double> matrix, const int i, const bool row, const size_t n, const double val) {
   for (size_t j = 0; j < n; j++) {
     const size_t idx = row ? (i * n) + j : (j * n) + i;
@@ -953,8 +970,10 @@ void set_element_pops_lte(const int nonemptymgi, const int element) {
         popvec[index] = ltepop;
       }
     } else {
-      // The scale factors of the LU solution or the GTH back-substitution can cause an overflow.
-      // Reject a non-finite population here so the solver can try a smaller range of ions.
+      // A non-finite population fails every comparison in the triage below. It comes from an overflow of the
+      // denormalisation product popvec[i] = vec_x_best[i] * pop_normfactors[i] on the LU path, or from the GTH
+      // back-substitution. Without this test it would trip assert_always(std::isfinite(pop)) in
+      // nltepop_apply_solution() and abort the run, instead of a retry with a smaller ion range.
       if (!std::isfinite(population)) {
         printlnlog(
             "  [warning] cell {} ts {}: NLTE solver gave non-finite population for index {} (Z={} ionstage {} level "
@@ -966,6 +985,7 @@ void set_element_pops_lte(const int nonemptymgi, const int element) {
         return false;
       }
 
+      // if groundpop is below MINPOP then the NLTE solution fails
       const size_t index_ion_ground = get_nlte_vector_index(element, ion, 0, first_ion_used);
       if (index == index_ion_ground && population < MINPOP) {
         printlnlog(
@@ -1158,7 +1178,6 @@ constexpr double RELATIVE_RESIDUAL_WARN_TOLERANCE = 1e-8;
                                         const std::span<const double> superlevel_partfuncs, const int first_ion_used,
                                         const int nions_used) -> bool {
   const size_t nlte_dimension = balance_vector.size();
-  assert_always(popvec.size() == nlte_dimension);
   assert_always(pop_normfactors.size() == nlte_dimension);
   assert_always(rate_matrix.size() == (nlte_dimension * nlte_dimension));
   assert_always(std::cmp_greater_equal(max_nlte_dimension, nlte_dimension));
@@ -1167,6 +1186,7 @@ constexpr double RELATIVE_RESIDUAL_WARN_TOLERANCE = 1e-8;
     return false;
   }
 
+  // solution vector for the matrix equation
   THREADLOCALONHOST std::vector<double> vec_x;
   vec_x.reserve(max_nlte_dimension);
   vec_x.resize(nlte_dimension);
@@ -1192,6 +1212,11 @@ constexpr double RELATIVE_RESIDUAL_WARN_TOLERANCE = 1e-8;
   // cppcheck-suppress redundantInitialization
   eigen_vec_x = eigen_rate_matrix_lu.solve(eigen_balance_vector);
 
+  // population solution vector with lowest error
+  THREADLOCALONHOST std::vector<double> vec_x_best;
+  vec_x_best.reserve(max_nlte_dimension);
+  vec_x_best.resize(nlte_dimension);
+
   THREADLOCALONHOST std::vector<double> vec_residual;
   vec_residual.reserve(max_nlte_dimension);
   vec_residual.resize(nlte_dimension);
@@ -1208,7 +1233,7 @@ constexpr double RELATIVE_RESIDUAL_WARN_TOLERANCE = 1e-8;
 
   constexpr int maxiterations = 10;
   double error_best = -1.;
-  int iteration_best = -1;  // Pass 1 gives the initial LU solution.
+  int iteration_best = -1;  // 1-based pass that produced vec_x_best (pass 1 is the unrefined LU solution)
   for (int iteration = 0; iteration < maxiterations; iteration++) {
     // one step of iterative refinement, x <- x + A^-1 (b - A x), using the residual left by the previous iteration
     if (iteration > 0) {
@@ -1227,7 +1252,7 @@ constexpr double RELATIVE_RESIDUAL_WARN_TOLERANCE = 1e-8;
     // iteration from being accepted. If every iteration is non-finite then error_best stays negative and the solve is
     // reported as a failure below.
     if (std::isfinite(error) && (error_best < 0. || error < error_best)) {
-      std::ranges::copy(vec_x, popvec.begin());
+      std::ranges::copy(vec_x, vec_x_best.begin());
       error_best = error;
       iteration_best = iteration + 1;
     }
@@ -1248,7 +1273,7 @@ constexpr double RELATIVE_RESIDUAL_WARN_TOLERANCE = 1e-8;
 
   // error_best carries arbitrary per-row equilibration factors, so the convergence test uses the componentwise
   // relative backward error.
-  const double max_relative_residual = get_max_relative_residual(rate_matrix, balance_vector, popvec);
+  const double max_relative_residual = get_max_relative_residual(rate_matrix, balance_vector, vec_x_best);
   if (max_relative_residual > RELATIVE_RESIDUAL_WARN_TOLERANCE) {
     printlnlog(
         "  [warning] cell {} ts {}: NLTE solver iterative refinement: the best solution vector was from pass {} of "
@@ -1257,9 +1282,9 @@ constexpr double RELATIVE_RESIDUAL_WARN_TOLERANCE = 1e-8;
         nltelog.modelgridindex, nltelog.timestep, iteration_best, maxiterations, error_best, max_relative_residual);
   }
 
-  // Keep the best solution in normalised units until after the residual check.
+  // get the unnormalised populations from the best solution vector and the normalisation factors
   for (auto i = 0ZU; i < nlte_dimension; i++) {
-    popvec[i] *= pop_normfactors[i];
+    popvec[i] = vec_x_best[i] * pop_normfactors[i];
   }
 
   return solution_pops_are_valid(nonemptymgi, element, popvec, superlevel_partfuncs, first_ion_used, nions_used);
@@ -1318,6 +1343,7 @@ auto can_remove_ion(const int element, const int ion, const int first_ion_used, 
                     const double nnelement, std::span<const double> popvec, const double max_levelpop_over_elementpop)
     -> bool {
   if (nions_used <= 1) {
+    // can't remove an ion if there is only one ion stage used in the NLTE matrix
     printlnlog(
         "  [warning] cell {} ts {}: can't remove ion stage {} from NLTE matrix for element Z={} as only one ion stage "
         "used",
@@ -1332,6 +1358,7 @@ auto can_remove_ion(const int element, const int ion, const int first_ion_used, 
   const int index_gs = get_nlte_vector_index(element, ion, 0, first_ion_used);
   const double ground_pop = popvec[index_gs];
   if (ground_pop / nnelement > max_levelpop_over_elementpop) {
+    // ground pop relative to the element population must not exceed the limit
     printlnlog(
         "  [warning] cell {} ts {}: {} ion (Z={} ionstage {}) ground state population too large to remove ion "
         "(ground_pop / nnelement) = ({}/{}) = {} > {}",
@@ -1360,6 +1387,7 @@ auto can_remove_ion(const int element, const int ion, const int first_ion_used, 
 
   double superlevel_pop = 0.0;
   if (ion_has_superlevel(element, ion)) {
+    // superlevel populations relative to the total element population must not exceed the limit
     const int index_superlevel = get_nlte_vector_index(element, ion, nlevels_nlte_excited + 1, first_ion_used);
     superlevel_pop = popvec[index_superlevel];
     if (superlevel_pop / nnelement > max_levelpop_over_elementpop) {
@@ -1558,10 +1586,12 @@ auto nltepop_solve_matrix_with_ion_reduction(const int element, const int nonemp
 
       if (can_remove_ion(element, max_ion_used, first_ion_used, nions_used, nnelement, popvec,
                          *NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION)) {
+        // we can remove the top ion from the solution
         nions_used--;
         matrix_solve_required = true;
       } else if (can_remove_ion(element, first_ion_used, first_ion_used, nions_used, nnelement, popvec,
                                 *NLTE_LIMIT_ION_STAGES_MAX_LEVELPOP_OVER_ELEMENTPOP_REMOVE_ION)) {
+        // we can remove the bottom ion from the solution
         first_ion_used++;
         nions_used--;
         matrix_solve_required = true;
@@ -1588,6 +1618,7 @@ void nltepop_apply_solution(const int element, const int nonemptymgi, const int 
   const auto modelgridindex = grid::get_mgi_of_nonemptymgi(nonemptymgi);
   const int nions = get_nions(element);
 
+  // check calculated NLTE populations are valid
   for (const auto pop : popvec) {
     assert_always(std::isfinite(pop));
     assert_always(pop >= 0.);
@@ -1705,6 +1736,7 @@ auto elem_has_nlte_solution(const int nonemptymgi, const int element) -> bool {
   return false;
 }
 
+// Report whether the last NLTE matrix solve of the element in the cell fell back to LTE populations
 auto elem_nlte_solve_fell_back_to_lte(const int nonemptymgi, const int element) -> bool {
   for (int ion = 0; ion < get_nions(element); ion++) {
     if (get_nlevels_excited_nlte(element, ion) > 0) {
@@ -1869,6 +1901,7 @@ void solve_nlte_pops_element(const int element, const int nonemptymgi, const int
     const int level_superlevel_start = get_nlevels_excited_nlte(element, ion) + 1;
     const int first_autoion = get_nlevels_nonautoion(element, ion);
 
+    // set the superlevel renormalisation factors for all levels in the superlevel
     for (int level = level_superlevel_start; level < first_autoion; level++) {
       s_renorm_allions[ion][level] = superlevel_boltzmann(nonemptymgi, element, ion, level) / superlevel_partfuncs[ion];
     }

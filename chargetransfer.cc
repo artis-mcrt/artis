@@ -245,12 +245,12 @@ auto sigma_lz_sorted_channels(const std::span<const LZChannel> channels, const d
         p_entrance *= p;
       }
 
-      // outbound: the same crossings in reverse order mix the entrance channel with each capture channel
+      // outbound: the same crossings in reverse order mix the entrance channel with each capture channel. This is the
+      // last crossing of each capture channel, so only the entrance channel needs its new probability.
       for (std::size_t k = 0; k < ncrossed; k++) {
         const std::size_t j = ncrossed - 1 - k;
         const double p = p_pass[j];
-        const double p_entrance_new = (p_entrance * p) + (captured[j] * (1. - p));
-        p_entrance = p_entrance_new;
+        p_entrance = (p_entrance * p) + (captured[j] * (1. - p));
       }
 
       integral_au2 += (1. - p_entrance) * rx_outer_au * rx_outer_au * std::sin(incidence_angle) *
