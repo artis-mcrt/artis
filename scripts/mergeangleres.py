@@ -35,8 +35,8 @@ def get_mabins() -> int:
 
 
 def merge_direction_bins(fileprefix: str, mabins: int) -> None:
-    """Join the files of all direction bins of one type, e.g. spec, into one file in the current folder."""
-    # an older version wrote the files into the model folder. The files in speclc_angle_res take priority
+    """Merge the files of all direction bins of one type, e.g. spec, into one file in the current folder."""
+    # an old model folder can hold the files at its top level. The files in speclc_angle_res take priority
     for basefolder in [Path("speclc_angle_res"), Path()]:
         if any(basefolder.glob(f"{fileprefix}_res_[0-9][0-9].out*")):
             break
@@ -60,11 +60,11 @@ def merge_direction_bins(fileprefix: str, mabins: int) -> None:
     outfile, stale_file = (zstpath, plainpath) if compressed else (plainpath, zstpath)
     print(f"Merging {fileprefix}_res_??.out into {outfile}")
     # the rename puts a complete file at the name in one step
-    partialpath = Path(f"{outfile}.tmp")
-    with partialpath.open("wb") as fout:
+    partial_file = Path(f"{outfile}.tmp")
+    with partial_file.open("wb") as fout:
         for input_file in input_files:
             fout.write(input_file.read_bytes())
-    partialpath.replace(outfile)
+    partial_file.replace(outfile)
     stale_file.unlink(missing_ok=True)
 
 
