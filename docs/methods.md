@@ -3,14 +3,14 @@
 This page gives each method of ARTIS: a short description, the options that select it, and its reference. Use it when
 you describe the method of your results. [How a simulation works](simulation.md) gives the sequence of the steps, and
 [Compile-time options](options.md) describes each option in full. [The limits of the method](#the-limits-of-the-method)
-lists the main approximations.
+lists the main approximations. Each section names its source files, and the [Code map](codemap.md) describes them.
 
 The log file of {term}`rank` 0 holds the git version and the options of a run (see [Running sn3d](running.md)).
 `artistools describe <model folder>` gives the main options of a run together with their effect.
 
 ## The energy packets
 
-Code: `packet.cc` and `decay.cc` (see [Code map](codemap.md)).
+Code: `packet.cc` and `decay.cc`.
 
 The radiation field is a set of indivisible energy packets. A packet changes its type when its energy changes its
 form, and the code follows it until it escapes or the simulation ends. [How a simulation works](simulation.md) gives
@@ -51,7 +51,7 @@ it inverts the cumulative probability of the chain instead.
 
 ## The opacity of the r-packets
 
-Code: `rpkt.cc` (see [Code map](codemap.md)).
+Code: `rpkt.cc`.
 
 An {term}`r-packet` moves until it reaches a line, a continuum absorption, or an electron scattering. The default mode
 gives each line its own {term}`Sobolev <Sobolev approximation>` optical depth. The expansion of the ejecta shifts the
@@ -86,7 +86,7 @@ distance $d$ is the path of the packet.
 
 ## The frame of the density and of the time
 
-Code: `grid.cc` (see [Code map](codemap.md)).
+Code: `grid.cc`.
 
 The formulas of this page have the densities and the time $t$ of the rest frame. This is the method with
 [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) false, which each preset of
@@ -97,29 +97,16 @@ $$
 \gamma = \frac{1}{\sqrt{1 - \langle v^2 \rangle / c^2}}
 $$
 
-These quantities then change:
-
-- Each mass density and each number density is a factor $\gamma$ lower. All opacities and rates use these densities.
-- The Sobolev optical depth of a line has the time $t / \gamma$.
-- The adiabatic cooling is $C_\mathrm{ad} = 3 p \gamma / t$.
-- The time terms of the NLTE solver and of the thermal balance have the interval $\Delta t / \gamma$. The estimators
-  of the radiation field keep $V \, \Delta t$, because this product has the same value in both frames.
-- The decays have the time $(t - t_\mathrm{model}) / \gamma$ since the snapshot time.
-- The collisional energy loss of the decay particles has the comoving density and the proper time.
-- The gamma-ray optical depth of the `WOLLAEGER` and the `GUTTMAN` schemes has the comoving density and the Doppler
-  factor.
-
-The masses do not change, so the energy of the pellets keeps the density $\rho(t_\mathrm{min})$ of the rest frame.
-
-The option needs [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift) true. Without it, the
-build stops.
+Each mass density and each number density is then a factor $\gamma$ lower, and the time of the matter is $t / \gamma$.
+The option lists each quantity that changes. The masses do not change, so the energy of the pellets keeps the density
+$\rho(t_\mathrm{min})$ of the rest frame.
 
 - Reference for the velocity gradient of the Sobolev optical depth: Jeffery (1995), ApJ, 440, 810-814,
   doi:10.1086/175315.
 
 ## The macro atom and the k-packets
 
-Code: `macroatom.cc` and `kpkt.cc` (see [Code map](codemap.md)).
+Code: `macroatom.cc` and `kpkt.cc`.
 
 A {term}`macro atom` makes internal radiative and collisional transitions between the levels and the ions. It stops when
 it emits an r-packet or becomes a k-packet. Each type of absorption has its own result:
@@ -194,7 +181,7 @@ says which {term}`preset` selects which mode.
 
 ### The populations without NLTE levels
 
-Code: `ltepop.cc` (see [Code map](codemap.md)).
+Code: `ltepop.cc`.
 
 The first update of a new run uses the Saha ionisation balance. The code also uses this balance in the first
 `num_lte_timesteps` {term}`timesteps <timestep>` and after a timestep with {term}`grey opacity` in the cell.
@@ -219,7 +206,7 @@ It uses Boltzmann excitation at the electron temperature for every ion.
 
 ### The NLTE populations
 
-Code: `nltepop.cc` (see [Code map](codemap.md)).
+Code: `nltepop.cc`.
 
 The solver puts the radiative rates, the collisional rates, and the non-thermal ionisation and excitation rates of all
 the levels of all the ions of an element into one rate matrix. The solution of the statistical equilibrium gives the
@@ -305,7 +292,7 @@ LTE. The log of the rank has a warning for each fallback to LTE.
 
 ### The thermal balance
 
-Code: `thermalbalance.cc` (see [Code map](codemap.md)).
+Code: `thermalbalance.cc`.
 
 The first timestep of a new simulation uses the initial temperature of each cell. Later LTE updates set $T_e$ to
 the temperature of the mean intensity. A cell that used grey opacity in the previous timestep gets the same treatment.
@@ -361,28 +348,8 @@ the collisional excitation cooling $n_l C_{lu}\Delta E$.
 With
 [COLLISIONAL_HEATING_TWO_LEVEL_MACRO_ATOM_FOR_BOLTZMANN_LEVELPOPS](options.md#collisional_heating_two_level_macro_atom_for_boltzmann_levelpops),
 the code uses a two-level macro atom for the heating of a line of some ions. These ions have no excited NLTE levels, or
-their element fell back to {term}`LTE` in the last NLTE solve of the cell. The option needs
-[LTEPOP_EXCITATION_USE_TJ](options.md#ltepop_excitation_use_tj) false, so that Boltzmann excitation uses $T_e$. It also
-needs [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](options.md#rpkt_boundbound_thermalisation_probability) with no value.
-
-The two-level macro atom gives the heating rate
-
-$$
-H_{ul} = \left[ n_l C_{lu} + \left( n_l B_{lu} - n_u B_{ul} \right) \beta J_\nu \right] \Delta E \,
-\frac{C_{ul}}{\beta A_{ul} + C_{ul}}
-$$
-
-The first factor is the rate of the excitations of the upper level by collisions and by the net absorption of
-radiation. The last factor is the probability of a collisional de-excitation, with the Einstein coefficient $A_{ul}$.
-$\beta$ is the Sobolev escape probability $(1 - e^{-\tau_{lu}}) / \tau_{lu}$ of Kromer & Sim (2009), with
-$\tau_{lu}$ at the middle of the timestep and $\beta = 1$ for $\tau_{lu} = 0$. $J_\nu$ is the mean intensity of the
-radiation field model of the cell.
-
-The line opacity and the collisional excitation cooling use the same Boltzmann populations. The net line cooling
-is $n_l C_{lu}\Delta E-H_{ul}$. With $J_\nu=0$, radiation removes the fraction
-$\beta A_{ul}/(\beta A_{ul}+C_{ul})$ of the excitation energy from collisions. With a Planck field at $T_e$, the net
-line cooling is zero. The two-level approximation omits cascades through other levels and activation by ionisation
-or recombination.
+their element fell back to {term}`LTE` in the last NLTE solve of the cell. The lines of these ions can then have a net
+cooling, which is zero in a Planck field at $T_e$. The option gives the formula and its conditions.
 
 The cooling rates $C$ are the free-free, the free-bound, and the collisional cooling, and the adiabatic cooling of
 the expansion. With the gas pressure $p = (n_\mathrm{ion} + n_e) \, k_\mathrm{B} T_e$ and a volume that grows as
@@ -413,7 +380,7 @@ See [warnings about the temperature limits](troubleshooting.md#warnings-of-the-t
 
 ## The radiation field model
 
-Code: `radfield.cc` (see [Code map](codemap.md)).
+Code: `radfield.cc`.
 
 The packets add to the estimators of the radiation field of each cell that they enter. The mean intensity of a cell
 is:
@@ -473,7 +440,7 @@ the initial temperature of the cell (see [the thermal balance](#the-thermal-bala
 
 ## The photoionisation rates and the bound-free estimators
 
-Code: `ratecoeff.cc` and `radfield.cc` (see [Code map](codemap.md)).
+Code: `ratecoeff.cc` and `radfield.cc`.
 
 The photoionisation rate coefficient of a level comes from one of three sources:
 
@@ -504,7 +471,7 @@ ion.
 
 ## The non-thermal electrons
 
-Code: `nonthermal.cc` (see [Code map](codemap.md)).
+Code: `nonthermal.cc`.
 
 The deposited energy of the gamma rays, of the positrons, and of the electrons makes fast leptons. These leptons
 lose their energy to the heating, the ionisation, and the excitation of the gas. The
@@ -562,7 +529,7 @@ rates and no excitation rates, and the thermal balance then counts all of the de
 
 ## The decays and the thermalisation of the particles
 
-Code: `decay.cc` and `update_packets.cc` (see [Code map](codemap.md)).
+Code: `decay.cc` and `update_packets.cc`.
 
 The decay network holds the alpha decays, the beta-minus decays, the beta-plus decays, the electron captures, and
 the spontaneous fission decays. The code gets the abundance of each nuclide at
@@ -591,7 +558,7 @@ the positrons goes to the non-thermal electrons (see [the non-thermal electrons]
 
 ## The gamma rays
 
-Code: `gammapkt.cc` (see [Code map](codemap.md)).
+Code: `gammapkt.cc`.
 
 A {term}`gamma packet` gives its energy to the gas by Compton scattering, by photoelectric absorption, or by pair
 production. Every preset transports the gamma packets with frequency-dependent opacities. The alternatives are a grey
@@ -657,7 +624,7 @@ interaction deposits the packet.
 
 ## The grey opacity of a thick cell
 
-Code: `grid.cc` and `rpkt.cc` (see [Code map](codemap.md)).
+Code: `grid.cc` and `rpkt.cc`.
 
 `input.txt` holds an optical depth limit and a number of grey timesteps (see [Plan a simulation](planning.md)). In
 these first timesteps, a cell with a grey optical depth to the outer boundary at or above the limit is thick. An
@@ -689,7 +656,7 @@ $\kappa_\mathrm{grey}$:
 
 ## The polarisation and the virtual packets
 
-Code: `vpkt.cc` (see [Code map](codemap.md)).
+Code: `vpkt.cc`.
 
 With [POL_ON](options.md#pol_on), the code follows the Stokes parameters of the packets. With
 [VPKT_ON](options.md#vpkt_on), it also sends {term}`virtual packets <virtual packet>` towards the observer directions of
@@ -723,7 +690,7 @@ noise than the real packets give.
 
 ## The binned opacities and the thermalisation probability
 
-Code: `rpkt.cc` and `vpkt.cc` (see [Code map](codemap.md)).
+Code: `rpkt.cc` and `vpkt.cc`.
 
 The binned opacities replace the line-by-line opacities with one opacity for each wavelength bin. Each line adds a
 weight to the sum of its bin, and an option selects the weight from the Sobolev optical depth of the line. A
@@ -788,10 +755,9 @@ matter. The composition of a cell changes only by the decays.
   the frequency is the first-order factor $1 - \mathbf{n} \cdot \mathbf{v} / c$. The `classic`, the `nltenebular`,
   and the `nltephotospheric` presets have this value.
 - With [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) false, which each
-  preset of [Option presets](presets.md) has, the densities use the volume in the rest frame, so they are a factor
-  $\gamma$ above the comoving densities. All opacities and rates use these densities. The decays, the adiabatic
-  cooling, and the Sobolev optical depth use the time $t$ in the rest frame, which is a factor $\gamma$ above the
-  proper time of the matter. The Sobolev optical depth of a line is then a factor $\gamma^2$ too large.
+  preset of [Option presets](presets.md) has, the densities and the time are those of the rest frame (see
+  [the frame of the density and of the time](#the-frame-of-the-density-and-of-the-time)). Each of them is a factor
+  $\gamma$ too large for the matter, so the Sobolev optical depth of a line is a factor $\gamma^2$ too large.
 - With [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length) false, which
   each preset of [Option presets](presets.md) has, the path-length {term}`estimators <estimator>` of the r-packets add
   $\varepsilon_\mathrm{cmf} \, ds$ for a path $ds$ in the rest frame (see
@@ -818,8 +784,9 @@ A transition without a collision strength in [transitiondata.txt](inputfiles.md#
 approximate collisional rate:
 
 - The thermal collisions of a permitted line use the formula of van Regemorter (1962), ApJ, 136, 906-915,
-  doi:10.1086/147445. The mean Gaunt factor `g_bar` in `macroatom.cc` has the value 0.2 for every
-  line.
+  doi:10.1086/147445. The mean Gaunt factor is the larger of 0.2 and $0.276 \, e^x \, (-0.5772 - \ln x)$, with
+  $x = \Delta E / (k_\mathrm{B} T_e)$ and the energy $\Delta E$ of the line. The second value is the larger one only for
+  $x < 0.334$.
 - The thermal collisions of a forbidden line use the effective collision strength
   $\Omega = 0.01 \, g_l \, g_u$ of Axelrod (1980). $g_l$ and $g_u$ are the statistical weights of the two levels.
 - The non-thermal excitation of a permitted line also uses the formula of van Regemorter (1962). A forbidden line

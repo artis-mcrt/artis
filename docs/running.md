@@ -12,7 +12,6 @@ tail -F output_0-0.txt
 Run `artis/sn3d -h` to list all command-line options. `artis/sn3d --version` gives the git version, the preset, and
 the compiler of the build. An unknown option or argument stops `sn3d` before it reads a file.
 
-
 ## The logs
 
 `sn3d` writes one line with the name of the {term}`job folder` to the standard output, and then nothing more unless a
@@ -36,11 +35,6 @@ version is the version of the preset in the git commit of the build. The text af
 - `+` and a line of the preset that the build used;
 - `none` if the build used the committed version;
 - `unknown` and the reason, e.g. that the source folder is not a git checkout.
-
-A first line names the committed preset of the comparison if it is not the file of the `preset:` line, e.g. for a chain
-of symlinks. If git does not track the file that `artisoptions.h` points to, the symlink `artisoptions_base.h` in the
-same folder can name the committed preset that the file came from. The setup scripts of the tests in `tests/` make this
-symlink.
 
 Record the git version, the preset, and these lines with the results.
 
