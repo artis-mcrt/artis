@@ -94,6 +94,29 @@ void stop_for_command_line_option(const int argc, char* const* argv) {
   std::exit(is_help_or_version ? EXIT_SUCCESS : EXIT_FAILURE);  // NOLINT(concurrency-mt-unsafe)
 }
 
+// The packet files refer to a line by its index in the line list of sn3d. Another artisoptions.h or other atomic data
+// can give this exspec a different line list, and the emission and the absorption then go to wrong ions. The check
+// compares only the number of lines, because the sort order of two lines with almost equal frequencies can depend on
+// the compiler.
+void check_number_of_lines() {
+  if (!inputfile_exists("linelist.out")) {
+    printlnlog("linelist.out is absent, so exspec cannot check that its line list agrees with the line list of sn3d");
+    return;
+  }
+  auto linelist_file = istream_required("linelist.out");
+  std::string line;
+  int nlines_sn3d = 0;
+  while (get_noncommentline(linelist_file, line)) {
+    nlines_sn3d++;
+  }
+  if (nlines_sn3d != globals::nlines) {
+    fatal_crash(
+        "linelist.out of sn3d has {} lines, but the line list of this exspec has {} lines. Build exspec with the same "
+        "artisoptions.h as sn3d. Use the same atomic data files and compositiondata.txt",
+        nlines_sn3d, globals::nlines);
+  }
+}
+
 }  // anonymous namespace
 
 auto main(int argc, char* argv[]) -> int {
@@ -160,6 +183,10 @@ auto main(int argc, char* argv[]) -> int {
   }
 
   read_atomicdata();
+
+  if (globals::my_rank == 0) {
+    check_number_of_lines();
+  }
 
   grid::read_ejecta_model();
 

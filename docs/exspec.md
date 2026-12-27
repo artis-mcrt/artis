@@ -52,6 +52,8 @@ to compare the two calculations.
 Use the model and atomic data files from the simulation. The line indices in the packet files refer to the
 original line list. Build `exspec` from the same source version as `sn3d`.
 Keep the values of `POL_ON` and `SAMPLE_RPKT_EMISSION`. These options select columns in the packet files.
+Keep the values of `SINGLE_LEVEL_TOP_ION` and `NLEVELS_ADD_MISSING_COLLISIONAL_TRANSITIONS`. These options change
+the line list. `exspec` stops if its line list and `linelist.out` have different numbers of lines.
 The `nprocs_exspec` line of `input.txt` gives the number of `sn3d` ranks that wrote the packet files.
 
 :::{warning}
