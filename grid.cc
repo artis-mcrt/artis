@@ -526,6 +526,8 @@ void read_grid_restart_data(const int timestep) {
   fclose(gridsave_file);
 }
 
+// Assign temperatures to the grid cells at the start of the simulation by assuming that all radioactive decay since
+// the snapshot time (plus any snapshot initial cell energy) energy is fully trapped
 void assign_initial_temperatures() {
   MPI_Barrier_allranks();
 
@@ -583,6 +585,7 @@ void assign_initial_temperatures() {
     TJ_allcells[nonemptymgi] = T_initial;
     TR_allcells[nonemptymgi] = T_initial;
     W_allcells[nonemptymgi] = 1.;
+    thick_allcells[nonemptymgi] = CellThickness::THIN;
   }
 
   // combine the diagnostic counts over the node communicator (the ranks of each node together cover every cell
@@ -938,6 +941,7 @@ void set_nnetot(const int nonemptymgi) {
 
 // inverse of get_nonemptymgi_of_mgi(): get the model grid index of an entry in the list of non-empty cells
 [[gnu::pure]] [[nodiscard]] DEVICE_FUNC auto get_mgi_of_nonemptymgi(const ptrdiff_t nonemptymgi) -> int {
+  assert_testmodeonly(get_nonempty_npts_model() > 0);
   assert_testmodeonly(nonemptymgi >= 0);
   assert_testmodeonly(nonemptymgi < get_nonempty_npts_model());
 
@@ -1173,6 +1177,8 @@ auto get_ndo_nonempty(const int rank) -> int {
 
 // Initialise the propagation cells and associate them with modelgrid cells
 void init_grid() {
+  // The cells will be ordered by x then y, then z. Call a routine that
+  // sets up the initial positions and widths of the cells.
   const auto prop_gridtype = get_propgridtype();
   // a model runs on a propagation grid of its own type, or on the 3D Cartesian grid
   if (prop_gridtype != get_modelgridtype() && prop_gridtype != GridType::CARTESIAN3D) {
@@ -1235,6 +1241,7 @@ void init_grid() {
   } else if (get_modelgridtype() == GridType::CYLINDRICAL2D) {
     map_2dmodelto3dgrid();
   } else if (has_spherical_angle_axes(get_modelgridtype())) {
+    assert_always(prop_gridtype == GridType::CARTESIAN3D);
     map_sphericalmodelto3dgrid();
   } else {
     assert_always(false);
@@ -1340,6 +1347,8 @@ void init_grid() {
     }
   }
 
+  // the untracked stable remainder is whatever the rescaled isotopes leave of each element, so it can only be
+  // worked out once the rescale above is done
   set_untrackedstable_massfracs(elem_massfracs_of_mgi);
   elem_massfracs_of_mgi = std::vector<float>{};  // free the memory before the later allocations
   MPI_Barrier_node();
@@ -1347,7 +1356,10 @@ void init_grid() {
   radfield::init();
   nonthermal::init();
 
+  // and assign a temperature to the cells
   if (globals::simulation_continued_from_saved) {
+    // For continuation of an existing simulation we read the temperatures
+    // at the end of the simulation and write them to the grid.
     read_grid_restart_data(globals::timestep_initial);
   } else {
     assign_initial_temperatures();
