@@ -227,8 +227,8 @@ class BufferedTextFile {
   std::string zero_row_text;
 };
 
-// Write emission, true emission, or absorption spectra with a line for each frequency bin of each timestep. An emission
-// line has one column for each emission process (see get_proccount). An absorption line has get_max_nions() columns for
+// Write emission, true emission, or absorption spectra with a row for each frequency bin of each timestep. An emission
+// row has one column for each emission process (see get_proccount). An absorption row has get_max_nions() columns for
 // each element, which can be more than the number of included ions.
 // The emission and absorption files have no time column, so their readers take the number of time blocks from
 // timesteps.out. The writers therefore always write every timestep of the model. The timesteps after numtimesteps

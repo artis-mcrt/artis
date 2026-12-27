@@ -495,9 +495,9 @@ void mpi_communicate_grid_properties() {
     if (globals::rank_in_node == 0) {
       // The size of each array is a multiple of the number of non-empty cells.
       const auto broadcast_cells_of_root = [&](auto& values_allcells) {
-        const ptrdiff_t ncells = grid::get_nonempty_npts_model();
-        assert_always(values_allcells.ssize() % ncells == 0);
-        const auto values_per_cell = values_allcells.ssize() / ncells;
+        const ptrdiff_t nonempty_npts_model = grid::get_nonempty_npts_model();
+        assert_always(values_allcells.ssize() % nonempty_npts_model == 0);
+        const auto values_per_cell = values_allcells.ssize() / nonempty_npts_model;
         MPI_Bcast_safe(
             values_allcells.subspan(root_nstart_nonempty * values_per_cell, root_ndo_nonempty * values_per_cell),
             root_node_id, globals::mpi_comm_internode);

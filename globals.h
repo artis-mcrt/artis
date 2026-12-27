@@ -283,9 +283,9 @@ struct CellCache {
   // of a species the cell contains (see keep_this_cont). Bit (i % keepbits_wordbits) of word
   // (i / keepbits_wordbits), in ascending continuum order. allcont_nnlevel[i] can be positive when the bit is
   // not set, because it does not include the test of keep_this_cont(). The bits are packed because
-  // calculate_chi_bf_gammacontr() scans them across the whole window on every evaluation: with only ~11% of continua
-  // contributing in a typical cell (classic; the presets with detailed bf estimators keep nearly all of them), packing
-  // lets that scan clear a whole word of absent species per test.
+  // calculate_chi_bf_gammacontr() scans the whole window on every evaluation. In a typical cell of the classic preset,
+  // only ~11% of the continua contribute, so the scan can skip a whole word of absent species with one test. The
+  // presets with detailed bf estimators keep nearly all continua.
   std::span<std::uint64_t> allcont_keepbits;
   std::span<double> chi_ff_nnionpart;  // single element per cell (stored as a span to allow shared backing)
   std::span<double> allphixstargets_corrphotoioncoeff;
