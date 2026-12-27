@@ -251,7 +251,9 @@ auto trace_vpkt_direction(const Packet& rpkt, const double t_arrive, const doubl
   double u_rf{0.};
   if (type_before_rpkt == TYPE_RPKT) {
     // Transform Stokes Parameters from the RF to the CMF
-    const auto [old_dir_cmf, q_i_cmf, u_i_cmf] = frame_transform(rpkt.dir, rpkt.stokes_q, rpkt.stokes_u, vel_vec);
+    const auto [old_dir_cmf, q_i_cmf, u_i_cmf] = POL_ON
+                                                     ? frame_transform(rpkt.dir, rpkt.stokes_q, rpkt.stokes_u, vel_vec)
+                                                     : std::make_tuple(angle_ab(rpkt.dir, vel_vec), 0., 0.);
 
     // Need to rotate Stokes Parameters in the scattering plane
 

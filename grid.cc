@@ -362,6 +362,8 @@ void map_1dmodelto3dgrid() {
 
     if (mgi < get_npts_model() && modelgrid_input[mgi].rhoinit > 0) {
       set_propcell_modelgridindex(cellindex, mgi);
+      assert_always(vout_model[mgi] >= cellvmid);
+      assert_always((mgi > 0 ? vout_model[mgi - 1] : 0.0) <= cellvmid);
     } else {
       // corner cells outside of the outermost model shell are empty and so are any shells with zero density
       set_propcell_modelgridindex(cellindex, -1);
@@ -1039,6 +1041,9 @@ void do_MPI_Bcast_nlte_solution_ranges(const ptrdiff_t nstart_nonempty, const pt
 
 [[nodiscard]] auto calculate_cell_kappagrey(const int nonemptymgi) -> float {
   const int mgi = get_mgi_of_nonemptymgi(nonemptymgi);
+  if (get_rho_tmin(mgi) <= 0.) {
+    return 0.;
+  }
   double kappa = 0.;
   switch (RPKT_GREY_TYPE) {
     case RpktGreyType::FEGROUP_APPROX: {
@@ -1229,6 +1234,12 @@ void init_grid() {
   }
 
   if (get_modelgridtype() == prop_gridtype) {
+    if (get_modelgridtype() == GridType::CARTESIAN3D) {
+      assert_always(ncoord_model[0] == ncoordgrid[0]);
+      assert_always(ncoord_model[1] == ncoordgrid[1]);
+      assert_always(ncoord_model[2] == ncoordgrid[2]);
+    }
+
     if (model_mirror_z) {
       map_mirroredmodeltogrid();
     } else {
@@ -1239,6 +1250,7 @@ void init_grid() {
   } else if (get_modelgridtype() == GridType::CYLINDRICAL2D) {
     map_2dmodelto3dgrid();
   } else if (has_spherical_angle_axes(get_modelgridtype())) {
+    assert_always(prop_gridtype == GridType::CARTESIAN3D);
     map_sphericalmodelto3dgrid();
   } else {
     assert_always(false);

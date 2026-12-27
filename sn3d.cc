@@ -618,6 +618,7 @@ void normalise_deposition_estimators(int nts) {
 }
 
 void mpi_reduce_estimators(const int nts) {
+  const int nonempty_npts_model = grid::get_nonempty_npts_model();
   radfield::reduce_estimators();
   MPI_Allreduce_safe(globals::ffheatingestimator, MPI_SUM, MPI_COMM_WORLD);
   if constexpr (!COLLISIONAL_HEATING_FROM_LEVELPOPS) {
@@ -640,6 +641,7 @@ void mpi_reduce_estimators(const int nts) {
            &globals::dep_estimator_electron,
            &globals::dep_estimator_alpha,
        }) {
+    assert_always(std::ssize(*dep_estimator) == nonempty_npts_model);
     MPI_Allreduce_safe(*dep_estimator, MPI_SUM, MPI_COMM_WORLD);
   }
 
@@ -1111,7 +1113,8 @@ auto parse_command_line(const int argc, char* const* argv) -> CommandLineOptions
         stop_for_command_line_error(progname, std::format("invalid wall time hours '{}' given with -w option", optarg));
       }
       const double walltime_limit_seconds_exact = walltime_limit_hours * HOUR;
-      if (walltime_limit_seconds_exact < 1. || walltime_limit_seconds_exact > std::numeric_limits<int>::max()) {
+      if (!std::isfinite(walltime_limit_seconds_exact) || walltime_limit_seconds_exact < 1. ||
+          walltime_limit_seconds_exact > std::numeric_limits<int>::max()) {
         stop_for_command_line_error(
             progname, std::format("wall time limit of {} hours is outside the range of 1 second to {} seconds", optarg,
                                   std::numeric_limits<int>::max()));

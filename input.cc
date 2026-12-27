@@ -206,7 +206,8 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
   const auto* const phixs_filename = phixsdata_filenames[phixs_file_version];
   const int atomic_number = get_atomicnumber(element);
   const int lower_ionstage = get_ionstage(element, lowerion);
-  if (levelbuilders.phixstargetstart[lowerionlower_uniquelevelindex] != -1) {
+  if (levelbuilders.phixstargetstart[lowerionlower_uniquelevelindex] != -1 &&
+      levelbuilders.phixstargetstart[lowerionlower_uniquelevelindex] != phixstargetstart) {
     fatal_crash("Z={} ionstage {} level {} has two photoionisation tables in the phixsdata files",
                 get_atomicnumber(element), get_ionstage(element, lowerion), lowerlevel);
   }
@@ -217,6 +218,8 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
       fatal_crash("{}: Z={} ionstage {} level {} has a target level number below the first level number {}",
                   phixs_filename, atomic_number, lower_ionstage, lowerlevel, phixs_groundstate_index_in);
     }
+    assert_always(levelbuilders.nphixstargets[lowerionlower_uniquelevelindex] == 0 ||
+                  levelbuilders.nphixstargets[lowerionlower_uniquelevelindex] == 1);
     levelbuilders.nphixstargets[lowerionlower_uniquelevelindex] = 1;
 
     if (SINGLE_LEVEL_TOP_ION && (upperion == get_nions(element) - 1)) {
@@ -238,6 +241,8 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
     // read in a table of target states and probabilities and store them
     if (!SINGLE_LEVEL_TOP_ION || upperion < get_nions(element) - 1)  // in case the top ion has nlevelsmax = 1
     {
+      assert_always(levelbuilders.nphixstargets[lowerionlower_uniquelevelindex] == 0 ||
+                    levelbuilders.nphixstargets[lowerionlower_uniquelevelindex] == in_nphixstargets);
       levelbuilders.nphixstargets[lowerionlower_uniquelevelindex] = in_nphixstargets;
 
       double probability_sum = 0.;
@@ -371,7 +376,9 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
         }
         const auto index_above =
             static_cast<std::ptrdiff_t>(std::ranges::upper_bound(nugrid_in, nu) - nugrid_in.begin());
+        assert_always(index_above < nphixspoints_inputtable);
         const auto index_below = index_above - 1;
+        assert_always(index_below >= 0);
         const auto phixs_interp = static_cast<float>(
             std::lerp(phixs_in[index_below], phixs_in[index_above],
                       (nu - nugrid_in[index_below]) / (nugrid_in[index_above] - nugrid_in[index_below])));
@@ -395,14 +402,17 @@ void read_phixs_data_table(std::istream& phixsfile, const int nphixspoints_input
   }
 
   // Every photoionisation target of this level is a level that the upper ion can recombine from, so raise the
-  // upper ion's maxrecombininglevel to cover them.
-  for (int phixstargetindex = 0; phixstargetindex < levelbuilders.nphixstargets[lowerionlower_uniquelevelindex];
-       phixstargetindex++) {
-    const int upperlevel =
-        tmpallphixstargets[levelbuilders.phixstargetstart[lowerionlower_uniquelevelindex] + phixstargetindex]
-            .levelindex;
-    if (upperlevel > get_maxrecombininglevel(element, lowerion + 1)) {
-      globals::elements[element].ions[lowerion + 1].maxrecombininglevel = upperlevel;
+  // upper ion's maxrecombininglevel to cover them. The topmost included ion is skipped because it has no ion
+  // above it to recombine into.
+  if (lowerion < get_nions(element) - 1) {
+    for (int phixstargetindex = 0; phixstargetindex < levelbuilders.nphixstargets[lowerionlower_uniquelevelindex];
+         phixstargetindex++) {
+      const int upperlevel =
+          tmpallphixstargets[levelbuilders.phixstargetstart[lowerionlower_uniquelevelindex] + phixstargetindex]
+              .levelindex;
+      if (upperlevel > get_maxrecombininglevel(element, lowerion + 1)) {
+        globals::elements[element].ions[lowerion + 1].maxrecombininglevel = upperlevel;
+      }
     }
   }
 
@@ -717,6 +727,8 @@ void read_ion_transitions(std::istream& ftransitiondata, const int ion_transitio
   const auto proj_lowerupper = [](const IonTransitionsInput& t) { return std::tie(t.lower, t.upper); };
   std::ranges::SORT_OR_STABLE_SORT(iontransitiontable, std::less<>{}, proj_lowerupper);
 
+  assert_always(nlevels_requiretransitions <= nlevelskept);
+
   const auto old_transitioncount = std::ssize(iontransitiontable);
   for (int lower = 0; lower < nlevels_requiretransitions; lower++) {
     for (int upper = lower + 1; upper < nlevelskept; upper++) {
@@ -776,6 +788,9 @@ void add_transitions_to_unsorted_linelist(const int element, const int ion,
       const int upperlevel = transition.upper;
       const int lowerlevel = transition.lower;
 
+      if ((lowerlevel >= nlevels) || (upperlevel >= nlevels)) {
+        continue;
+      }
       const double nu_trans = (ion_levels[upperlevel].epsilon - ion_levels[lowerlevel].epsilon) / H;
       if (!(nu_trans > 0)) {
         continue;
@@ -873,9 +888,14 @@ auto calculate_nlevels_groundterm(const int element, const int ion) -> int {
 }
 
 // Return the index of the ground-level continuum whose edge is closest to nu_edge of an excited level, or -1 if
-// nu_edge is redder than the reddest ground-level continuum or if the atomic data has no ground-level continuum.
-// groundcont_nu_edge is in ascending order (red to blue).
+// nu_edge is redder than the reddest ground-level continuum. groundcont_nu_edge is in ascending order (red to blue).
 auto search_groundphixslist(const double nu_edge) -> int {
+  // an atomic dataset where no ground level has a photoionisation table leaves this list empty,
+  // which the rest of the code allows for, so do not index into it before checking
+  if (globals::nbfcontinua_ground <= 0) {
+    return -1;
+  }
+
   const auto i = static_cast<int>(std::ranges::upper_bound(globals::groundcont_nu_edge, nu_edge) -
                                   globals::groundcont_nu_edge.begin());
   if (i == 0) {
@@ -1016,6 +1036,7 @@ void setup_phixs_list() {
   MPI_Barrier_node();
   globals::alllevels.closestgroundlevelcont = std::move(alllevels_closestgroundlevelcont);
 
+  assert_always(globals::nbfcontinua >= 0);  // was initialised as -1 before startup
   // just so that clang-tidy doesn't throw errors on the assumption that nbfcontinua is changing
   const auto nbfcontinua = globals::nbfcontinua;
 
@@ -1199,7 +1220,8 @@ void read_autoion_data() {
       const int lowerlevel = transition_in.lowerlevel_in - autoion_groundstate_index_in;
       const int upperlevel = transition_in.upperlevel_in - autoion_groundstate_index_in;
 
-      if (lowerlevel >= get_nlevels(element, lowerion) || upperlevel >= get_nlevels(element, upperion)) {
+      if (lowerlevel < 0 || lowerlevel >= get_nlevels(element, lowerion) || upperlevel < 0 ||
+          upperlevel >= get_nlevels(element, upperion)) {
         fatal_crash(
             "autoion.txt: Z={} ionstage {} level {} to ionstage {} level {} is outside the model atom, which "
             "has {} and {} levels in these ions",
@@ -1645,6 +1667,8 @@ void read_levels_and_transitions(std::vector<TempEnergyLevel>& temp_alllevels,
           .groundcontindex = -1,
           .ionpot = ionpot_ev * EV,
       };
+
+      assert_always(std::ssize(temp_alllevels) == uniquelevelindex);
 
       read_ion_levels(adata, element, ion, nions, nlevels_in_file, nlevelskept, energyoffset_ev, ionpot_ev,
                       temp_alllevels);

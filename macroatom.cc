@@ -240,9 +240,10 @@ void do_macroatom_raddeexcitation(Packet& pkt, const int ionuniquelevelindexstar
   pkt.nscatterings = 0;
 }
 
-// randomly select a radiative recombination, emit the continuum r-packet, and update the counters
-void do_macroatom_radrecomb(Packet& pkt, const int nonemptymgi, const int element, const int upperion,
-                            const int upperionlevel, const double rad_recomb) {
+// get the level index of the lower ionisation stage after a randomly selected radiative recombination and update
+// counters
+[[nodiscard]] auto do_macroatom_radrecomb(Packet& pkt, const int nonemptymgi, const int element, const int upperion,
+                                          const int upperionlevel, const double rad_recomb) -> int {
   const auto T_e = grid::Te_allcells[nonemptymgi];
   const auto clumpednne = grid::get_clumpfactor(nonemptymgi) * grid::get_nne(nonemptymgi);
   const double epsilon_current = epsilon(element, upperion, upperionlevel);
@@ -284,6 +285,7 @@ void do_macroatom_radrecomb(Packet& pkt, const int nonemptymgi, const int elemen
 
   pkt.next_trans = -1;  // continuum transition, no restrictions for further line interactions
   pkt.nscatterings = 0;
+  return lowerionlevel;
 }
 
 // get the level index of the upper ionisation stage after randomly-selected photoionisation or thermal collisional
@@ -472,7 +474,8 @@ DEVICE_FUNC void do_macroatom(Packet& pkt, const MacroAtomState& pktmastate) {
       case MA_ACTION_RADRECOMB: {
         // Radiative recombination of MA: emitt a continuum-rpkt
 
-        do_macroatom_radrecomb(pkt, nonemptymgi, element, ion, level, levelrates[MA_ACTION_RADRECOMB]);
+        level = do_macroatom_radrecomb(pkt, nonemptymgi, element, ion, level, levelrates[MA_ACTION_RADRECOMB]);
+        ion -= 1;
         end_packet = true;
         break;
       }

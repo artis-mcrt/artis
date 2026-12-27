@@ -304,6 +304,7 @@ void print_element_rates_summary(const int element, const int nonemptymgi, const
                                  std::span<const double> popvec, const RateMatrices& rate_matrices,
                                  const int first_ion_used, const int nions_used) {
   for (int ion = first_ion_used; ion < first_ion_used + nions_used - 1; ion++) {
+    const int nlevels = get_nlevels(element, ion);
     const int nlevels_nlte = get_nlevels_excited_nlte(element, ion);
 
     const int atomic_number = get_atomicnumber(element);
@@ -311,7 +312,7 @@ void print_element_rates_summary(const int element, const int nonemptymgi, const
 
     const int max_printed_levels = ion_has_superlevel(element, ion) ? nlevels_nlte + 2 : nlevels_nlte + 1;
 
-    for (int level = 0; level < max_printed_levels; level++) {
+    for (int level = 0; (level < max_printed_levels) && (level < nlevels) && (level <= nlevels_nlte + 1); level++) {
       if (level == 0) {
         printlnlog(
             "  modelgridindex {} timestep {} NLTE iteration {} Te {:g} nne {:g}: NLTE summary for Z={} ionstage {}:",
@@ -484,6 +485,10 @@ void get_element_superlevelpartfuncs(const int nonemptymgi, const int element,
   assert_testmodeonly(nions_used >= 0);
   assert_testmodeonly(nions_used <= get_nions(element));
   assert_testmodeonly(first_ion_used >= 0);
+  if (nions_used == 0) {
+    assert_testmodeonly(first_ion_used <= get_nions(element));
+    return 0;
+  }
   assert_testmodeonly(first_ion_used < get_nions(element));
   assert_testmodeonly((first_ion_used + nions_used - 1) < get_nions(element));
   int nlte_dimension = 0;
@@ -1655,7 +1660,8 @@ void nltepop_apply_solution(const int element, const int nonemptymgi, const int 
   }
   calculate_cellpartfuncts(nonemptymgi, element);
 
-  const double elem_pop_matrix = std::accumulate(popvec.begin(), popvec.end(), 0.);
+  const double elem_pop_matrix = std::accumulate(popvec.begin(), popvec.end(), 0.0,
+                                                 [](const double sum, const double pop) { return sum + fabs(pop); });
   const double elem_pop_error_percent = fabs((nnelement / elem_pop_matrix) - 1) * 100;
   if (elem_pop_error_percent > 1.0) {
     printlnlog(
@@ -1709,6 +1715,11 @@ void nltepop_reset_cell(const int nonemptymgi) {
 // writes a negative marker into the NLTE level populations before the first solve and after a
 // fallback to LTE.
 auto elem_has_nlte_solution(const int nonemptymgi, const int element) -> bool {
+  if (!elem_has_nlte_levels(element)) {
+    // an element without NLTE levels holds no solution. The loop below also gives false, because each
+    // of its ions has no excited NLTE level and no superlevel.
+    return false;
+  }
   for (int ion = 0; ion < get_nions(element); ion++) {
     // an ion with a superlevel also has an excited NLTE level (see setup_nlte_levels())
     if (get_nlevels_excited_nlte(element, ion) > 0) {

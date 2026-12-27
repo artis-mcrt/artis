@@ -318,6 +318,7 @@ auto solve_Te_nltepops(const int nonemptymgi, const int nts, HeatingCoolingRates
   // the set of the state above.
   THREADLOCALONHOST std::vector<SignificantIon> significant_ions;
   THREADLOCALONHOST std::vector<SignificantIon> significant_ions_prev;
+  significant_ions.clear();
   significant_ions_prev.clear();
   // the state that went into the element solves of the previous pass
   TeNneIonPopAccelerator::State log_state_applied{};
@@ -966,12 +967,14 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
   // than where T_e is stored, because the T_e solver also stores the intermediate guesses that it
   // rejects, and those would be reported too.
   const auto T_e_cell = grid::Te_allcells[nonemptymgi];
-  const double nu_peak_planck = 5.879e10 * T_e_cell;  // Wien's displacement law
-  if (nu_peak_planck > NU_MAX_R || nu_peak_planck < NU_MIN_R) {
-    printlnlog(
-        "[warning] cell {} timestep {}: B_planck(T_e={:g} [K]) peak at {:g} [Hz] is outside the radiation field "
-        "frequency range [{:g}, {:g}] [Hz]",
-        mgi, nts, T_e_cell, nu_peak_planck, NU_MIN_R, NU_MAX_R);
+  if (T_e_cell > 0.) {
+    const double nu_peak_planck = 5.879e10 * T_e_cell;  // Wien's displacement law
+    if (nu_peak_planck > NU_MAX_R || nu_peak_planck < NU_MIN_R) {
+      printlnlog(
+          "[warning] cell {} timestep {}: B_planck(T_e={:g} [K]) peak at {:g} [Hz] is outside the radiation field "
+          "frequency range [{:g}, {:g}] [Hz]",
+          mgi, nts, T_e_cell, nu_peak_planck, NU_MIN_R, NU_MAX_R);
+    }
   }
 
   const auto nne = grid::get_nne(nonemptymgi);

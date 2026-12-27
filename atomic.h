@@ -432,6 +432,9 @@ inline void update_includedionslevels_maxnions() {
   assert_testmodeonly(uniqueionindex < get_includedions());
 
   for (int element = 0; element < get_nelements(); element++) {
+    if (get_nions(element) == 0) {
+      continue;
+    }
     const int ion = uniqueionindex - globals::elements[element].uniqueionindexstart;
     if (ion < get_nions(element)) {
       assert_testmodeonly(get_uniqueionindex(element, ion) == uniqueionindex);

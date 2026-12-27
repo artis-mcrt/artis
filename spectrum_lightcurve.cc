@@ -95,6 +95,10 @@ auto columnindex_from_emissiontype(const int et) -> int {
   }
   if (et == EMTYPE_FREEFREE) {
     // ff-emission
+
+    const int contindex = get_bflistindex_from_emtype_continuum(et);
+    assert_always(contindex >= globals::nbfcontinua);  // make sure the special value didn't collide with a real process
+
     return 2 * get_nelements() * get_max_nions();
   }
   if (et == EMTYPE_NOTSET) {
@@ -238,6 +242,7 @@ class BufferedTextFile {
 void write_emission_spectrum_file(const std::string& emission_filename,
                                   const std::span<const std::span<const double>> emission_alltimesteps_list,
                                   const int numtimesteps) {
+  assert_always(numtimesteps <= globals::ntimesteps);
   assert_always(!emission_filename.empty());
   BufferedTextFile emission_file(emission_filename);
   const auto proccount = static_cast<ptrdiff_t>(get_proccount());
@@ -256,6 +261,7 @@ void write_emission_spectrum_file(const std::string& emission_filename,
 
 void write_absorption_spectrum_file(const std::string& absorption_filename,
                                     const std::span<const Spectra* const> spectra_list, const int numtimesteps) {
+  assert_always(numtimesteps <= globals::ntimesteps);
   assert_always(!absorption_filename.empty());
   BufferedTextFile absorption_file(absorption_filename);
   const int ioncount = get_nelements() * get_max_nions();  // may be higher than the true included ion count
@@ -276,6 +282,8 @@ void write_absorption_spectrum_file(const std::string& absorption_filename,
 void write_spectra(const std::string& spec_filename, const std::string& emission_filename,
                    const std::string& trueemission_filename, const std::string& absorption_filename,
                    const Spectra& spectra, const int numtimesteps) {
+  assert_always(numtimesteps <= globals::ntimesteps);
+
   if (this_rank_writes_file(1)) {
     write_spectrum_file(spec_filename, std::array{&spectra}, numtimesteps);
   }
@@ -299,6 +307,7 @@ void write_spectra(const std::string& spec_filename, const std::string& emission
 void write_specpol(const std::string& specpol_filename, const std::string& emission_filename,
                    const std::string& absorption_filename, const Spectra& spectra_I, const Spectra& spectra_Q,
                    const Spectra& spectra_U, const int numtimesteps) {
+  assert_always(numtimesteps <= globals::ntimesteps);
   const auto stokes_spectra = std::array{&spectra_I, &spectra_Q, &spectra_U};
 
   if (this_rank_writes_file(5)) {
@@ -461,6 +470,7 @@ void write_light_curve(const std::string& lc_filename, const std::span<const dou
   if (!this_rank_writes_file(0)) {
     return;
   }
+  assert_always(numtimesteps <= globals::ntimesteps);
 
   auto lc_file = open_output_file(lc_filename);
 
@@ -502,6 +512,7 @@ void add_packet_to_light_curve(const Packet& pkt, const int dirbin, std::span<do
 // writes a warning to the log and changes no output file.
 void check_spectrum_lightcurve_consistency(const Spectra& spectra_I, const std::span<const double> light_curve_lum,
                                            const int numtimesteps) {
+  assert_always(numtimesteps <= globals::ntimesteps);
   if (globals::my_rank != 0) {
     return;
   }

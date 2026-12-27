@@ -1542,6 +1542,7 @@ void setup_radioactive_pellet(const double e_cmf_per_packet, const int nonemptym
 
   // initial cell energy selected
   if (!sampled_decaypath.has_value()) {
+    pkt.prop_time = globals::tmin;
     pkt.tdecay = globals::tmin;
     pkt.type = TYPE_RADIOACTIVE_PELLET;
     pkt.e_cmf = e_cmf_per_packet;

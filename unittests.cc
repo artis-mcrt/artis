@@ -115,12 +115,15 @@ void test_binindex_helpers() {
   const double dlog = 0.05;
   const ptrdiff_t nbins = 100;
   bool all_midpoints_match = true;
+  bool edges_are_contiguous = true;
   for (ptrdiff_t i = 0; i < nbins; i++) {
     const double edge_low = get_loggrid_edge(minvalue, dlog, static_cast<double>(i));
     const double edge_high = get_loggrid_edge(minvalue, dlog, static_cast<double>(i + 1));
+    edges_are_contiguous = edges_are_contiguous && (edge_high > edge_low);
     const double midvalue = std::sqrt(edge_low * edge_high);
     all_midpoints_match = all_midpoints_match && (get_logbinindex(midvalue, minvalue, dlog, nbins) == i);
   }
+  check(edges_are_contiguous, "get_loggrid_edge produces increasing bin edges");
   check(all_midpoints_match, "get_logbinindex returns the bin containing its geometric midpoint");
 
   check(get_logbinindex(minvalue / 10., minvalue, dlog, nbins) == 0, "get_logbinindex clamps below-range to bin 0");
@@ -2131,6 +2134,8 @@ void test_anderson_accelerator() {
                        x_dyn[2] == g_dyn[2] && x_dyn[3] == g_dyn[3];
   }
   check(embedded_matches, "a map of two active entries in a state of four gives the iterates of a state of two");
+  check(std::abs(x_dyn[0] - 10.) < 1e-6 && std::abs(x_dyn[1] - 2.) < 1e-6,
+        "the accelerator of a run-time dimension reaches the fixed point");
 
   acc_dyn.reset(4);
   check(acc_dyn.get_dimension() == 4, "a reset with a dimension changes the dimension");
@@ -2445,7 +2450,8 @@ void test_chargetransfer_helpers() {
               "sigma_lz_channel agrees with the converged integral of one adiabatic channel");
 
   // many capture channels: the sequential crossings keep the total transfer probability below one,
-  // so the cross section stays below the geometric limit of the outermost crossing
+  // so the cross section stays below the geometric limit of the outermost crossing, and the set
+  // transfers at least as much as its outermost channel alone
   constexpr int ndeltae = 200;
   std::vector<double> deltae_list(ndeltae);
   for (int i = 0; i < ndeltae; i++) {
@@ -2457,6 +2463,8 @@ void test_chargetransfer_helpers() {
   check(sigma_many > 0., "sigma_lz_channels is positive for a dense set of channels");
   check(sigma_many <= PI * rx_outer_cm * rx_outer_cm,
         "sigma_lz_channels stays below the geometric limit of the outermost crossing");
+  check(sigma_many >= 0.99 * chargetransfer::sigma_lz_channel(2, 1. * EV, ip_donor_heavy, 3e5),
+        "sigma_lz_channels transfers at least as much as the outermost channel alone");
   check_close(sigma_many, 4.375692e-14, 1e-2,
               "sigma_lz_channels agrees with the converged integral of a dense set of channels");
 

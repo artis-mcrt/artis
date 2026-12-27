@@ -744,6 +744,9 @@ static_assert([] {
 constexpr auto xs_ionisation_lotz(const double en_erg, const ShellParams& colliondata_ion, const int electronsinshell)
     -> double {
   const double ionpot = colliondata_ion.ionpot_ev * EV;
+  if (en_erg < ionpot) {
+    return 0.;
+  }
   // relativistic, to match the relativistic correction terms in the Axelrod equation below. The classical
   // betasq = 2 * en_erg / (ME * pow2(CLIGHT)) is 5% high at the 16 keV top of the energy grid, 30% high at 100 keV,
   // and reaches one at 255 keV, where log(1 - betasq) would be undefined and the cross section spuriously zero.
@@ -752,6 +755,13 @@ constexpr auto xs_ionisation_lotz(const double en_erg, const ShellParams& collio
   // 0 < betasq < 1 holds for any finite en_erg >= ionpot, so this only fires on a non-finite input. Both log terms
   // below need it, and without the check a NaN would make part_sigma_shell fail its > 0 test and return a silent zero.
   assert_testmodeonly(betasq > 0. && betasq < 1.);
+
+  const int ioncharge = colliondata_ion.ionstage - 1;
+  const int nbound = colliondata_ion.Z - ioncharge;  // number of bound electrons
+
+  if (nbound <= 0) {
+    return 0.;
+  }
 
   // Equation 3.38 of Axelrod (1980), after Lotz (1967, Z. Phys., 206, 205-211, doi:10.1007/BF01325928). Axelrod writes
   // one of the two logarithms as log10(), which is probably a typo, so this code uses ln() for both. Electrons below
@@ -970,6 +980,14 @@ auto calculate_frac_heating(const int nonemptymgi, const std::array<double, SFPT
 
 // fraction of deposited energy that goes into ionisation
 auto get_nt_frac_ionisation(const int nonemptymgi) -> float {
+  if (NT_SCHEME == NonThermalScheme::NT_OFF) {
+    return 0.;
+  }
+  if (NT_SCHEME == NonThermalScheme::NT_AXELRODAPPROX) {
+    // the packets deposit all of their energy as heat in this scheme (see get_nt_frac_heating())
+    return 0.;
+  }
+
   assert_always(nt_solution[nonemptymgi].frac_ionisation >= 0.);
 
   return nt_solution[nonemptymgi].frac_ionisation;
@@ -2159,7 +2177,11 @@ auto set_axelrod_solution(const ptrdiff_t nonemptymgi) -> bool {
     std::ranges::fill(celliondata.prob_num_auger, 0.);
     celliondata.prob_num_auger[0] = 1.;
     std::ranges::fill(celliondata.frac_deposition_ionisation_by_numaugerelec, 0.);
+
+    const auto [element, ion] = get_ionfromuniqueionindex(uniqueionindex);
+    assert_always(fabs(get_auger_probability(nonemptymgi, element, ion, 0) - 1.0) < 1e-3);
   }
+  check_auger_probabilities(nonemptymgi);
   return had_spencerfano_solution;
 }
 

@@ -1577,6 +1577,8 @@ void read_ejecta_model() {
   }
   MPI_Barrier_allranks();
 
+  assert_always(get_npts_model() ==
+                std::max(1, ncoord_model[0]) * std::max(1, ncoord_model[1]) * std::max(1, ncoord_model[2]));
   printlnlog("npts_model: {}", get_npts_model());
   globals::rmax = globals::vmax * globals::tmin;
   printlnlog("vmax {:g} [cm/s] ({:.2f}c)", globals::vmax, globals::vmax / CLIGHT);
