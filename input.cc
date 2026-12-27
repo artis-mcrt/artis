@@ -2200,10 +2200,9 @@ void read_parameterfile(std::span<Packet> packets) {
   if (!packets.empty()) {
 #ifdef GPU_ON
     // Give every packet its own independently-seeded generator. Each rank starts at the index of its
-    // first packet in the NUM_PACKETS of all ranks, so that the seed ranges do not overlap. get_max_threads() is one
-    // for a GPU build, so spacing the ranks by 13 as the host generator below does would leave
-    // neighbouring ranks sharing all but 13 of their seeds, and two packets given the same seed
-    // follow identical histories because the grid state that they see is rank-invariant.
+    // first packet in the NUM_PACKETS of all ranks, so that the seed ranges do not overlap. With the
+    // rank_seed_step of the host generator below, neighbouring ranks would share most of their seeds. Two packets
+    // with the same seed follow identical histories because the grid state that they see is rank-invariant.
     const auto [firstpktindex_thisrank, npkts_thisrank] =
         get_range_chunk(NUM_PACKETS, globals::nprocs, globals::my_rank);
     assert_always(std::ssize(packets) <= npkts_thisrank);
@@ -2217,7 +2216,7 @@ void read_parameterfile(std::span<Packet> packets) {
     // This runs on the main thread only; OpenMP/stdpar worker threads get their own randomly-seeded
     // thread_local generators on first use (see get_rngstate()), so multi-threaded runs are not
     // reproducible (they also accumulate to shared memory in a non-deterministic order)
-    const auto rank_seed_step = std::int64_t{13} * get_max_threads();
+    constexpr std::int64_t rank_seed_step = 13;
     const auto seed_with_distinct_rank_rngstates =
         get_seed_with_distinct_rank_rngstates(pre_zseed, rank_seed_step, globals::nprocs);
     if (!seed_with_distinct_rank_rngstates.has_value()) {

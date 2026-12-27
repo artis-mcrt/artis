@@ -1118,7 +1118,7 @@ auto parse_command_line(const int argc, char* const* argv) -> CommandLineOptions
       options.spectrum_times_days.push_back(spectrum_time_days);
     } else if (opt == 'w') {
       char* parse_end = nullptr;
-      const float walltime_limit_hours = strtof(optarg, &parse_end);  // NOLINT(misc-include-cleaner)
+      const double walltime_limit_hours = strtod(optarg, &parse_end);  // NOLINT(misc-include-cleaner)
       if (parse_end == optarg || *parse_end != '\0' || !std::isfinite(walltime_limit_hours) ||
           walltime_limit_hours <= 0.) {
         // silently accepting a bad value would disable the wall time limit instead of applying it
@@ -1131,7 +1131,7 @@ auto parse_command_line(const int argc, char* const* argv) -> CommandLineOptions
             progname, std::format("wall time limit of {} hours is outside the range of 1 second to {} seconds", optarg,
                                   std::numeric_limits<int>::max()));
       }
-      options.walltime_limit_seconds = static_cast<int>(walltime_limit_seconds_exact);
+      options.walltime_limit_seconds = static_cast<int>(std::round(walltime_limit_seconds_exact));
       options.walltime_limit_hours_str = optarg;
     } else if (opt == ':') {
       // NOLINTNEXTLINE(misc-include-cleaner)
