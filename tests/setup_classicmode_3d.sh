@@ -4,9 +4,11 @@ set -x
 
 source ./setupfuncs.sh
 
-modelpath=classicmode_3d_testrun
+make_model_folder classicmode_3d_testrun atomicdata_classic.tar.xz classicmode_3d_inputfiles
 
-setup_classic_model "$modelpath" classicmode_3d_inputfiles
+copypreset artisoptions_classic.h
+
+setoption NUM_PACKETS '6e4'
 
 setoption VPKT_ON 'true'
 setoption VPKT_WRITE_CONTRIBS 'true'

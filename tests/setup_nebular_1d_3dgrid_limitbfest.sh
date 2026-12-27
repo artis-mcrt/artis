@@ -4,23 +4,18 @@ set -x
 
 source ./setupfuncs.sh
 
-modelpath=nebular_1d_3dgrid_limitbfest_testrun
+make_model_folder nebular_1d_3dgrid_limitbfest_testrun atomicdata_feconi.tar.xz \
+    nebular_1d_3dgrid_inputfiles nebular_1d_3dgrid_limitbfest_inputfiles
 
-getatomicdata atomicdata_feconi.tar.xz
+copypreset artisoptions_nltenebular.h
 
-mkdir -p $modelpath
-
-cd $modelpath
-
-rsync -av ../nebular_1d_3dgrid_inputfiles/ ./
-
-rsync --ignore-times -av ../nebular_1d_3dgrid_limitbfest_inputfiles/ ./
-
-tar -xf ../atomicdata_feconi.tar.xz --directory .
-
-setup_nebular_options
+setoption NUM_PACKETS '4e6'
 
 setoption GRID_TYPE_OVERRIDE 'GridType::CARTESIAN3D'
+
+setoption RATECOEFF_TABLESIZE '20'
+setoption MINTEMP '2000.'
+setoption MAXTEMP '10000.'
 
 setoption MULTIBIN_RADFIELD_FIRST_TIMESTEP '7'
 

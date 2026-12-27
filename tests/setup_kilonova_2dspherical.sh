@@ -4,17 +4,15 @@ set -x
 
 source ./setupfuncs.sh
 
-modelpath=kilonova_2dspherical_testrun
-
-prepare_model_folder atomicdata_feconi.tar.xz "$modelpath" kilonova_2dspherical_inputfiles
-
-ln -s ../../ artis
+make_model_folder kilonova_2dspherical_testrun atomicdata_feconi.tar.xz kilonova_2dspherical_inputfiles
 
 copypreset artisoptions_kilonova_lte.h
 
 setoption NUM_PACKETS '3.2e5'
 
-set_kilonova_rate_table
+setoption RATECOEFF_TABLESIZE '20'
+setoption MINTEMP '1000.'
+setoption MAXTEMP '20000.'
 
 setoption KEEP_ESCAPED_GAMMAS 'true'
 

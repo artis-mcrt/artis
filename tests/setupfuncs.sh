@@ -12,6 +12,24 @@ getatomicdata() {
     fi
 }
 
+# Make the model folder $1 and go into it. Extract the atomic data archive $2, and then copy the input folders $3, $4,
+# ... in this order. A file replaces an earlier file of the same name, e.g. the compositiondata.txt of the archive.
+make_model_folder() {
+    local modelfolder=$1 archive=$2 inputfolder
+    shift 2
+    getatomicdata "$archive"
+    mkdir -p "$modelfolder"
+    cd "$modelfolder"
+    tar -xf "../$archive" --directory ./
+    for inputfolder in "$@"; do
+        # --ignore-times: after a checkout, the files of two input folders have the same modification time. Without
+        # the option, rsync does not replace a file that also has the same size, e.g. results_md5_job0.txt.
+        rsync -av --ignore-times "../$inputfolder/" ./
+    done
+    # sn3d finds the files of data/ through this symlink
+    ln -s ../../ artis
+}
+
 # Copy the preset $1 from artis/ to artisoptions.h, and make the symlink artisoptions_base.h to the preset. The
 # Makefile compares the copy with the committed version of that preset for the "uncommitted preset edits" lines of the
 # log. "ln -sf" gives "Invalid cross-device link" on an NFS folder, so the function removes the symlink first.
@@ -64,36 +82,4 @@ setnlevelsmax() {
         exit 1
     fi
     mv compositiondata.txt.new compositiondata.txt
-}
-
-# Extract the archive $1 in the model folder $2. Copy the inputs from $3 last.
-# The script continues in the model folder so that a variant can replace some inputs.
-prepare_model_folder() {
-    getatomicdata "$1"
-    mkdir -p "$2"
-    cd "$2"
-    tar -xf "../$1" --directory ./
-    rsync -av "../$3/" ./
-}
-
-setup_classic_model() {
-    prepare_model_folder atomicdata_classic.tar.xz "$1" "$2"
-    ln -s ../../ artis
-    copypreset artisoptions_classic.h
-    setoption NUM_PACKETS '6e4'
-}
-
-set_kilonova_rate_table() {
-    setoption RATECOEFF_TABLESIZE '20'
-    setoption MINTEMP '1000.'
-    setoption MAXTEMP '20000.'
-}
-
-setup_nebular_options() {
-    ln -s ../../ artis
-    copypreset artisoptions_nltenebular.h
-    setoption NUM_PACKETS '4e6'
-    setoption RATECOEFF_TABLESIZE '20'
-    setoption MINTEMP '2000.'
-    setoption MAXTEMP '10000.'
 }

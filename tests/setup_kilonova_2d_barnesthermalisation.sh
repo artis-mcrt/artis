@@ -4,20 +4,17 @@ set -x
 
 source ./setupfuncs.sh
 
-modelpath=kilonova_2d_barnesthermalisation_testrun
-
-prepare_model_folder atomicdata_feconi.tar.xz "$modelpath" kilonova_2d_inputfiles
-
-# the phixsdata_v2.txt of this test, and the checksum files
-rsync -av --ignore-times ../kilonova_2d_barnesthermalisation_inputfiles/ ./
-
-ln -s ../../ artis
+# same input files as the test kilonova_2d, and then the phixsdata_v2.txt of this test, and the checksum files
+make_model_folder kilonova_2d_barnesthermalisation_testrun atomicdata_feconi.tar.xz \
+    kilonova_2d_inputfiles kilonova_2d_barnesthermalisation_inputfiles
 
 copypreset artisoptions_kilonova_lte.h
 
 setoption NUM_PACKETS '3.2e5'
 
-set_kilonova_rate_table
+setoption RATECOEFF_TABLESIZE '20'
+setoption MINTEMP '1000.'
+setoption MAXTEMP '20000.'
 
 setoption PARTICLE_THERMALISATION_SCHEME 'ParticleThermalisationScheme::BARNES'
 
