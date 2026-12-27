@@ -13,7 +13,7 @@ if grep -qs "No need for restart" output_0-0.txt && grep -qs "sn3d finished" out
 
   # join 3D direction files, if they exist
   if ! python3 ./artis/scripts/mergeangleres.py; then
-    echo "ERROR: mergeangleres.py stopped with an error. The merged files of the direction bins can be missing or not complete." >&2
+    echo "ERROR: mergeangleres.py stopped with an error. A merged file of the direction bins can be missing or can be an old file." >&2
     echo "Correct the cause. Then run 'python3 artis/scripts/mergeangleres.py' again in the model folder." >&2
   fi
 
