@@ -176,6 +176,7 @@ auto get_possible_event(const int nonemptymgi, const Packet& pkt, const Continuu
       return {dist_line, lineindex + 1, true, tau_lines};
     }
 
+    // continue past the line
     tau_lines += tau_line;
     dist = dist_line;
     next_trans = lineindex + 1;
@@ -234,12 +235,12 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
   const auto binindex_start =
       std::max(get_linearbinindex(1e8 * CLIGHT / nu_cmf, expopac_lambdamin, expopac_deltalambda), -1Z);
 
-  const double chi_cont = chi_rpkt_cont.total() * doppler;
   for (auto binindex = binindex_start; binindex < expopac_nbins; binindex++) {
     // binindex could be -1, in which case we have only the continuum opacity and no binned opacity
     const auto next_bin_edge_nu = (binindex < 0) ? get_expopac_bin_nu_upper(0) : get_expopac_bin_nu_lower(binindex);
     const auto binedgedist = get_linedistance(prop_time, nu_cmf, next_bin_edge_nu, dnu_on_dl);
 
+    const double chi_cont = chi_rpkt_cont.total() * doppler;
     double chi_bb_expansionopac = 0.;
     if (binindex >= 0) {
       // opacity in units of [cm^2/g]
@@ -317,6 +318,7 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
   // grid), but the continuum processes (electron scattering, bound-free, free-free) still provide
   // opacity, so sample the remaining optical depth against them (cf. the vpkt tracer, which adds
   // the continuum opacity independently of the binned opacity range)
+  const double chi_cont = chi_rpkt_cont.total() * doppler;
   if (chi_cont > 0.) {
     return {dist + ((tau_rnd - tau) / chi_cont), false};
   }
@@ -337,6 +339,8 @@ DEVICE_FUNC void set_isotropic_cmf_direction(Packet& pkt) {
   // negative time since we want the backwards transformation here
 
   pkt.dir = angle_ab(dir_cmf, vel_vec);
+
+  // set the rest-frame energy and frequency
 
   set_pkt_restframe_from_cmf(pkt);
 
@@ -361,6 +365,9 @@ DEVICE_FUNC void isotropic_scatter_rpkt(Packet& pkt) {
 // it back to the rest frame, also updating the Stokes parameters when POL_ON. The scattering is
 // coherent, so the comoving-frame frequency and energy are unchanged.
 void electron_scatter_rpkt(Packet& pkt) {
+  // now make the packet a r-pkt and set further flags
+  pkt.type = TYPE_RPKT;
+
   const auto vel_vec = get_velocity(pkt.pos, pkt.prop_time);
 
   // Transform Stokes Parameters from the RF to the CMF
@@ -424,7 +431,10 @@ void electron_scatter_rpkt(Packet& pkt) {
     pkt.dir = angle_ab(new_dir_cmf, Vec3d{-vel_vec[0], -vel_vec[1], -vel_vec[2]});
   }
 
+  // Check unit vector
   assert_testmodeonly(fabs(vec_len(pkt.dir) - 1.) < 1.e-6);
+
+  // set the rest-frame energy and frequency
 
   set_pkt_restframe_from_cmf(pkt);
 
@@ -452,12 +462,16 @@ void rpkt_event_continuum(Packet& pkt, ContinuumOpacity& chi_rpkt_cont) {
   const double chi_ff = chi_rpkt_cont.chi_freefree_heat;
   const double chi_bf = chi_rpkt_cont.chi_boundfree;
 
+  // continuum process happens. select due to its probabilities sigma/chi_cont, chi_ff/chi_cont, chi_bf/chi_cont
+
   const auto chi_rnd = rng_uniform(get_rngstate(pkt)) * chi_cont;
   if (chi_rnd < chi_escatter) {
+    // electron scattering occurs
     // in this case the packet stays a R_PKT of same nu_cmf as before (coherent scattering) but with different direction
     pkt.nscatterings++;
     stats::increment(stats::Counter::ELECTRON_SCATTERINGS);
 
+    // generate a virtual packet
     if constexpr (VPKT_ON) {
       vpkt::trace_vpkts(pkt, TYPE_RPKT);
     }
@@ -465,11 +479,14 @@ void rpkt_event_continuum(Packet& pkt, ContinuumOpacity& chi_rpkt_cont) {
     electron_scatter_rpkt(pkt);
 
   } else if (chi_rnd < chi_escatter + chi_ff) {
+    // ff: transform to k-pkt
     stats::increment(stats::Counter::K_STAT_FROM_FF);
     pkt.type = TYPE_KPKT;
     pkt.absorptiontype = ABSTYPE_FREEFREE;
     pkt.absorptionfreq = pkt.nu_rf;
   } else if (chi_rnd < chi_escatter + chi_ff + chi_bf) {
+    // bf: transform to k-pkt or activate macroatom corresponding to probabilities
+
     pkt.absorptiontype = ABSTYPE_BOUNDFREE;
     pkt.absorptionfreq = pkt.nu_rf;
 
@@ -508,6 +525,7 @@ void rpkt_event_continuum(Packet& pkt, ContinuumOpacity& chi_rpkt_cont) {
                             .activatingline = -99,
                         });
     } else {
+      // transform to k-pkt
       stats::increment(stats::Counter::K_STAT_FROM_BF);
       pkt.type = TYPE_KPKT;
     }
@@ -572,6 +590,7 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
   // draw random optical depth to next physical event
   const double tau_rnd = -std::log(static_cast<double>(rng_uniform_pos(get_rngstate(pkt))));
 
+  // boundarydist is the distance to the boundary of the propagation cell, and next_cellindex is the cell behind it
   const auto [boundarydist, next_cellindex] = grid::boundary_distance(pkt.dir, pkt.pos, pkt.prop_time, pkt.cellindex);
 
   if (boundarydist == 0) {
@@ -632,6 +651,7 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
   }
   assert_always(edist >= 0);
 
+  // move to the nearest of the three events, and update the estimators at the midpoint of the path
   const double distance = std::min(abort_dist, edist);
   move_pkt_withtime(pkt, distance / 2.);
   if (nonemptymgi >= 0) {
@@ -641,6 +661,7 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
 
   if ((edist < boundarydist) && (edist <= tdist)) [[likely]] {
     // bound-bound or continuum event occurs before cell crossing or end of timestep
+    // The previously selected event occurs
     stats::increment(stats::Counter::INTERACTIONS);
     if (thickcell) {
       pkt.nscatterings++;
@@ -696,6 +717,7 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
   }
 
   if ((boundarydist <= tdist) && (boundarydist <= edist)) {
+    // cell crossing event occurs before interaction or end of timestep
     if (next_cellindex != pkt.cellindex) {
       grid::change_cell_or_escape(pkt, next_cellindex);
       if (next_cellindex < 0) {
@@ -711,6 +733,7 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
   }
 
   if ((tdist < boundarydist) && (tdist <= edist)) [[unlikely]] {
+    // reaches end of timestep before cell boundary or interaction
     pkt.prop_time = t2;
 
     return false;
@@ -1067,6 +1090,7 @@ void calculate_chi_rpkt_cont(const double nu_cmf, ContinuumOpacity& chi_rpkt_con
   assert_testmodeonly(grid::thick_allcells[nonemptymgi] != grid::CellThickness::THICK);
   if ((nonemptymgi == chi_rpkt_cont.nonemptymgi) && (globals::timestep == chi_rpkt_cont.timestep) &&
       (fabs((chi_rpkt_cont.nu / nu_cmf) - 1.0) < 1e-4)) {
+    // calculated values are a match already
     return;
   }
 
@@ -1087,6 +1111,7 @@ void calculate_chi_rpkt_cont(const double nu_cmf, ContinuumOpacity& chi_rpkt_con
   chi_rpkt_cont.nu = nu_cmf;
 }
 
+// specialize calculate_chi_rpkt_cont templates with true and false:
 template void calculate_chi_rpkt_cont<true>(const double nu_cmf, ContinuumOpacity& chi_rpkt_cont,
                                             const int nonemptymgi);
 template void calculate_chi_rpkt_cont<false>(const double nu_cmf, ContinuumOpacity& chi_rpkt_cont,

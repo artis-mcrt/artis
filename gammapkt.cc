@@ -84,6 +84,7 @@ void read_gamma_spectrum(const int nucindex, const std::string& filename) {
   assert_always(ssline >> nlines);
 
   gamma_spectra[nucindex].reserve(nlines);
+  gamma_spectra[nucindex].clear();
 
   double E_gamma_avg = 0.;
   for (int n = 0; n < nlines; n++) {
@@ -418,9 +419,11 @@ auto thomson_angle(rngstate_type& rngstate) -> double {
   return dir_out;
 }
 
+// handle physical Compton scattering event
 void compton_scatter(Packet& pkt) {
   const double xx = H * pkt.nu_cmf / ME / CLIGHT / CLIGHT;
 
+  // It is known that a Compton scattering event is going to take place.
   // We need to do two things - (1) decide whether to convert energy
   // to electron or leave as gamma (2) decide properties of new packet.
 
@@ -438,6 +441,7 @@ void compton_scatter(Packet& pkt) {
   if (xx >= THOMSON_LIMIT) {
     f = choose_f(xx, rng_uniform(get_rngstate(pkt)));
 
+    // Prob of keeping gamma ray is...
     const double prob_gamma = 1. / f;
 
     stay_gamma = (rng_uniform(get_rngstate(pkt)) < prob_gamma);
@@ -455,12 +459,16 @@ void compton_scatter(Packet& pkt) {
 
     const auto cmf_dir = angle_ab(pkt.dir, vel_vec);
 
+    // Now change the direction through the scattering angle.
+
     const double cos_theta = (xx < THOMSON_LIMIT) ? thomson_angle(get_rngstate(pkt)) : 1. - ((f - 1) / xx);
 
     const auto new_dir = scatter_dir(cmf_dir, cos_theta, get_rngstate(pkt));
 
     assert_testmodeonly(fabs(1. - dot(new_dir, new_dir)) < 1e-8);
     assert_testmodeonly(fabs(dot(new_dir, cmf_dir) - cos_theta) < 1e-8);
+
+    // Now convert back again.
 
     pkt.dir = angle_ab(new_dir, vec_scale(vel_vec, -1.));
 
@@ -519,6 +527,7 @@ void compton_scatter(Packet& pkt) {
   const double log10_hnu_over_1MeV = log10(hnu_over_1MeV);
   double chi_cmf{0.};
   for (int i = 0; i < get_nelements(); i++) {
+    // determine charge number:
     const int Z = get_atomicnumber(i);
     if (Z > xcom_max_atomic_number) {
       continue;  // no XCOM photoionisation data available (table only covers Z = 1..xcom_max_atomic_number)
@@ -554,7 +563,7 @@ void compton_scatter(Packet& pkt) {
     const double log10_E_below = log10(photoion_data[Z - 1][idx_below].energy);
     const double log10_sigma_below = log10(photoion_data[Z - 1][idx_below].sigma_xcom);
     const double log10_sigma_above = log10(photoion_data[Z - 1][idx_above].sigma_xcom);
-    // Interpolate the logarithm of the cross section linearly in the logarithm of the energy.
+    // interpolate or extrapolate, both linear in log10-log10 space
     const double log10_sigma_interp = log10_sigma_below + ((log10_sigma_above - log10_sigma_below) /
                                                            (log10_E_above - log10_E_below) * (log10_E - log10_E_below));
     const double sigma_interp = pow(10., log10_sigma_interp);
@@ -725,6 +734,8 @@ void transport_gamma(Packet& pkt, const double t2) {
   // Assign optical depth to next physical event. And start counter of optical depth for this path.
   const double tau_next = -std::log(static_cast<double>(rng_uniform_pos(get_rngstate(pkt))));
 
+  // boundarydist is the distance to the boundary of the propagation cell, and next_cellindex is the cell behind it
+
   const auto [boundarydist, next_cellindex] = grid::boundary_distance(pkt.dir, pkt.pos, pkt.prop_time, pkt.cellindex);
 
   // The opacity functions give comoving-frame coefficients. Multiply by the Doppler factor to get rest-frame
@@ -756,9 +767,10 @@ void transport_gamma(Packet& pkt, const double t2) {
 
   assert_always(tdist >= 0);
 
+  // move to the nearest of the three events, and update the deposition estimator at the midpoint of the path
   const double distance = std::min({boundarydist, tdist, edist});
   move_pkt_withtime(pkt, distance / 2.);
-  if (chi_tot > 0.) {
+  if (chi_tot > 0) {
     update_gamma_dep(pkt, nonemptymgi, distance);
   }
   move_pkt_withtime(pkt, distance / 2.);
@@ -768,15 +780,18 @@ void transport_gamma(Packet& pkt, const double t2) {
   // endlessly: the just-crossed face is excluded by the velocity conditions in the new
   // cell, so at most ndim consecutive zero-distance crossings can occur (e.g. at a corner)
   if ((boundarydist <= tdist) && (boundarydist <= edist)) {
+    // Move it into the new cell.
     if (next_cellindex != pkt.cellindex) {
       grid::change_cell_or_escape(pkt, next_cellindex);
     }
   } else if ((tdist < boundarydist) && (tdist <= edist)) {
+    // Doesn't reach boundary.
     pkt.prop_time = t2;  // prevent roundoff error
   } else if ((edist < boundarydist) && (edist <= tdist)) {
     // event occurs. Choose which event and call the appropriate subroutine.
     const double chi_rnd = rng_uniform(get_rngstate(pkt)) * chi_tot;
     if (chi_compton > chi_rnd) {
+      // Compton scattering.
       compton_scatter(pkt);
     } else if ((chi_compton + chi_photo_electric) > chi_rnd) {
       // Photo electric effect
@@ -791,6 +806,7 @@ void transport_gamma(Packet& pkt, const double t2) {
       pkt.absorptiontype = ABSTYPE_GAMMA_PHOTOELECTRIC;
       stats::increment(stats::Counter::NT_STAT_FROM_GAMMA);
     } else {
+      // It's a pair production
       pair_production(pkt);
     }
   } else {
@@ -941,6 +957,8 @@ DEVICE_FUNC void pellet_gamma_decay(Packet& pkt) {
   assert_testmodeonly(pkt.nu_cmf > 0);
   assert_testmodeonly(pkt.prop_time == pkt.tdecay);
 
+  // Give the gamma ray an isotropic direction (isotropic emission in the cmf) and set the
+  // rest-frame energy and frequency, recording that it's now a gamma ray.
   emit_gamma_isotropic(pkt);
 }
 
