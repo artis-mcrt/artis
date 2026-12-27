@@ -4,23 +4,9 @@ set -x
 
 source ./setupfuncs.sh
 
-modelpath=kilonova_3dspherical_3dgrid_testrun
-
-getatomicdata atomicdata_feconi.tar.xz
-
-mkdir -p $modelpath
-
-cd $modelpath
-
-tar -xf ../atomicdata_feconi.tar.xz --directory ./
-
-# same input files as the other test run
-rsync -av ../kilonova_3dspherical_inputfiles/ ./
-
-# the checksum files of this test
-rsync -av --ignore-times ../kilonova_3dspherical_3dgrid_inputfiles/ ./
-
-ln -s ../../ artis
+# same input files as the test kilonova_3dspherical, and then the checksum files of this test
+make_model_folder kilonova_3dspherical_3dgrid_testrun atomicdata_feconi.tar.xz \
+    kilonova_3dspherical_inputfiles kilonova_3dspherical_3dgrid_inputfiles
 
 copypreset artisoptions_kilonova_lte.h
 

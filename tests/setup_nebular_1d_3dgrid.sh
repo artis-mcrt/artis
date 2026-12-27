@@ -4,19 +4,7 @@ set -x
 
 source ./setupfuncs.sh
 
-modelpath=nebular_1d_3dgrid_testrun
-
-getatomicdata atomicdata_feconi.tar.xz
-
-mkdir -p $modelpath
-
-cd $modelpath
-
-rsync -av ../nebular_1d_3dgrid_inputfiles/ ./
-
-tar -xf ../atomicdata_feconi.tar.xz --directory .
-
-ln -s ../../ artis
+make_model_folder nebular_1d_3dgrid_testrun atomicdata_feconi.tar.xz nebular_1d_3dgrid_inputfiles
 
 copypreset artisoptions_nltenebular.h
 
