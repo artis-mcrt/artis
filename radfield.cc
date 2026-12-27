@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -50,8 +51,8 @@ constexpr double bins_T_R_max = 250000;
 
 static_assert(RADFIELDBINCOUNT > 1, "RADFIELDBINCOUNT must be at least 2, because the last bin is the T_e superbin");
 
-static_assert(RADFIELDBINS_T_E_SUPERBIN_NU_MAX >= RADFIELDBINS_NU_MAX,
-              "The T_e superbin upper boundary must be greater than or equal to the upper boundary of the other bins");
+static_assert(RADFIELDBINS_T_E_SUPERBIN_NU_MAX > RADFIELDBINS_NU_MAX,
+              "RADFIELDBINS_T_E_SUPERBIN_NU_MAX must exceed RADFIELDBINS_NU_MAX.");
 
 static_assert(!DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP.has_value() || !USE_LUT_PHOTOION,
               "USE_LUT_PHOTOION must be false when DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP has a value");
@@ -118,6 +119,10 @@ constexpr auto get_bin_nu_upper(const int binindex) -> double {
   if (binindex == RADFIELDBINCOUNT - 1) {
     return RADFIELDBINS_T_E_SUPERBIN_NU_MAX;
   }
+  // The sum of the bin widths can differ from the lower edge of the superbin by one rounding unit.
+  if (binindex == RADFIELDBINCOUNT - 2) {
+    return RADFIELDBINS_NU_MAX;
+  }
   return RADFIELDBINS_NU_MIN + ((binindex + 1) * radfieldbins_delta_nu);
 }
 
@@ -147,8 +152,11 @@ constexpr auto select_bin(const double nu) -> int {
 
   const auto binindex = static_cast<int>(get_linearbinindex(nu, RADFIELDBINS_NU_MIN, radfieldbins_delta_nu));
 
-  if (nu == get_bin_nu_upper(binindex)) {
-    // exactly on the upper boundary of the bin, so add 1 to ensure we get the left-closed bin
+  // Near an edge, the quotient can round to the adjacent bin in either direction.
+  if (nu < get_bin_nu_lower(binindex)) {
+    return binindex - 1;
+  }
+  if (nu >= get_bin_nu_upper(binindex)) {
     return binindex + 1;
   }
   assert_testmodeonly(binindex >= 0);
@@ -162,6 +170,18 @@ static_assert(select_bin(RADFIELDBINS_NU_MIN / 2) == -2);  // below the lowest b
 static_assert(select_bin(RADFIELDBINS_NU_MIN) == 0);  // bins are left-closed
 static_assert(select_bin(RADFIELDBINS_NU_MAX) == RADFIELDBINCOUNT - 1);  // start of the T_e superbin
 static_assert(select_bin(RADFIELDBINS_T_E_SUPERBIN_NU_MAX) == -1);  // at and above the superbin upper bound
+static_assert([] {
+  for (int binindex = 1; binindex < RADFIELDBINCOUNT; binindex++) {
+    const double edge = get_bin_nu_lower(binindex);
+    // std::nextafter is not constexpr on all compilers. Each edge has a positive frequency.
+    const auto edge_bits = std::bit_cast<std::uint64_t>(edge);
+    if (select_bin(std::bit_cast<double>(edge_bits - 1)) != binindex - 1 || select_bin(edge) != binindex ||
+        select_bin(std::bit_cast<double>(edge_bits + 1)) != binindex) {
+      return false;
+    }
+  }
+  return true;
+}());
 
 // associate a Jb_lu estimator with a particular lineindex to be used instead of the general radiation field model
 void add_detailed_line(const int lineindex) {
@@ -401,10 +421,15 @@ auto find_bin_T_R(const int nonemptymgi, const int binindex) -> float {
   const double f_Tmin = f_deltanubar(bins_T_R_min);
   const double f_Tmax = f_deltanubar(bins_T_R_max);
 
-  const bool invalid_values = (!std::isfinite(f_Tmin) || !std::isfinite(f_Tmax));
+  if (!std::isfinite(f_Tmin) || !std::isfinite(f_Tmax) || f_Tmax == 0.) {
+    return bins_T_R_max;
+  }
+  if (f_Tmin == 0.) {
+    return bins_T_R_min;
+  }
 
   // a sign change over the interval guarantees a root that the bracketing solver can find
-  if (!invalid_values && f_Tmin * f_Tmax < 0) {
+  if (f_Tmin * f_Tmax < 0) {
     constexpr double epsrel = 1e-4;
     const auto maxit = 100U;
 
@@ -420,14 +445,7 @@ auto find_bin_T_R(const int nonemptymgi, const int binindex) -> float {
     }
     return T_R_solution;
   }
-  if (invalid_values || f_Tmax < 0) {
-    // the Planck mean frequency is still below the estimator at the top of the range (or the residual is not
-    // finite), so any root lies above bins_T_R_max
-    return bins_T_R_max;
-  }
-  // the residual is positive at both ends, so the Planck mean frequency already exceeds the estimator at the
-  // bottom of the range and any root lies below bins_T_R_min
-  return bins_T_R_min;
+  return static_cast<float>(f_Tmax < 0. ? bins_T_R_max : bins_T_R_min);
 }
 
 void set_params_fullspec(const int nonemptymgi, const int timestep) {
@@ -436,13 +454,13 @@ void set_params_fullspec(const int nonemptymgi, const int timestep) {
   const auto T_J = get_T_J_from_J(nonemptymgi);
   grid::TJ_allcells[nonemptymgi] = T_J;
 
-  const double nubar = nuJ[nonemptymgi] / J[nonemptymgi];
   if (J[nonemptymgi] <= 0.) {
     // no radiation in the cell
     printlnlog("[warning] cell {} has J = 0, so T_R = MINTEMP and W = 0", modelgridindex);
     grid::TR_allcells[nonemptymgi] = MINTEMP;
     grid::W_allcells[nonemptymgi] = 0.;
   } else {
+    const double nubar = nuJ[nonemptymgi] / J[nonemptymgi];
     auto T_R = static_cast<float>(H * nubar / KB / 3.832229494);
     if (T_R > MAXTEMP) {
       printlnlog("[warning] temperature estimator T_R = {:g} exceeds T_max {:g} in cell {}. Setting T_R = T_max!", T_R,
@@ -796,9 +814,14 @@ void fit_parameters(const int nonemptymgi, const int timestep) {
     }
     const auto mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
 
-    printlnlog(
-        "timestep {} cell {}: radfield bins sum to J of {:g} ({:.1f}% of total J). Finding parameters for {} bins...",
-        timestep, mgi, J_bin_sum, 100. * J_bin_sum / J[nonemptymgi], RADFIELDBINCOUNT);
+    if (J[nonemptymgi] > 0.) {
+      printlnlog(
+          "timestep {} cell {}: radfield bins sum to J of {:g} ({:.1f}% of total J). Finding parameters for {} bins...",
+          timestep, mgi, J_bin_sum, 100. * J_bin_sum / J[nonemptymgi], RADFIELDBINCOUNT);
+    } else {
+      printlnlog("At timestep {} cell {} has no radiation. The sum of J for the {} bins is {:g}.", timestep, mgi,
+                 RADFIELDBINCOUNT, J_bin_sum);
+    }
 
     int count_T_R_min = 0;
     int count_T_R_max = 0;
