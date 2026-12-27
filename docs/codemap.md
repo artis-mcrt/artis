@@ -96,10 +96,11 @@ reaches the end of the timestep or escapes.
 | `TYPE_PRE_KPKT` | `kpkt::do_kpkt_blackbody()` | r-packet |
 | `TYPE_RPKT` | `do_rpkt()` | macro atom, k-packet, or escape |
 
-A {term}`macro atom` has no step of its own. `do_macroatom()` in `macroatom.cc` runs directly after the event that activates
-it, and it ends as an {term}`r-packet` or as a {term}`k-packet`.
+A {term}`macro atom` has no step of its own. `do_macroatom()` in `macroatom.cc` runs directly after the event that
+activates it, and it ends as an {term}`r-packet` or as a {term}`k-packet`.
 
 ## The three cell indices
 
-`cellindex` selects a {term}`propagation cell`, `modelgridindex` selects a {term}`model grid cell`, and `nonemptymgi` selects a model
-grid cell that contains matter. The comment above `get_propcell_modelgridindex()` in `grid.h` defines them.
+`cellindex` selects a {term}`propagation cell`, `modelgridindex` selects a {term}`model grid cell`, and `nonemptymgi`
+selects a model grid cell that contains matter. The comment above `get_propcell_modelgridindex()` in `grid.h` defines
+them.

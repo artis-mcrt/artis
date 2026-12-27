@@ -9,9 +9,10 @@ ARTIS uses indivisible energy packets (Lucy (2002), A&A, 384, 725-735, doi:10.10
 never splits a packet into smaller packets, and it follows each packet until the packet escapes or the simulation
 ends. A packet changes its type as its energy changes its form:
 
-- each {term}`rank` samples the decay energy of the whole model. With [INITIAL_PACKETS_ON](options.md#initial_packets_on),
-  the energy also includes decays before the first timestep and the initial energy from the model. By default, each
-  {term}`pellet` receives an equal share and moves with the ejecta until its release time.
+- each {term}`rank` samples the decay energy of the whole model. With
+  [INITIAL_PACKETS_ON](options.md#initial_packets_on), the energy also includes decays before the first timestep and the
+  initial energy from the model. By default, each {term}`pellet` receives an equal share and moves with the ejecta until
+  its release time.
 - the decay makes a {term}`gamma packet`, or a packet of positrons, electrons, alpha particles, or fission fragments;
 - a gamma packet gives its energy to the gas by Compton scattering, by photoelectric absorption, or by pair
   production;
@@ -19,8 +20,8 @@ ends. A packet changes its type as its energy changes its form:
   probabilities for its packet. In a cell with {term}`grey opacity`, or with another [NT_SCHEME](options.md#nt_scheme),
   all deposited lepton energy heats the gas. Deposited energy from alpha particles and fission fragments always
   heats the gas.
-- a {term}`k-packet` holds thermal energy. A cooling channel of the cell converts it into radiation or into a {term}`macro atom`. In
-  an optically thick cell, the k-packet emits an {term}`r-packet` from a Planck function instead;
+- a {term}`k-packet` holds thermal energy. A cooling channel of the cell converts it into radiation or into a
+  {term}`macro atom`. In an optically thick cell, the k-packet emits an {term}`r-packet` from a Planck function instead;
 - a macro atom makes internal transitions until it emits radiation or becomes a k-packet again;
 - an r-packet is ultraviolet, optical, or infrared radiation. It moves until it reaches a line, a continuum
   absorption, or an electron scattering.
@@ -47,16 +48,23 @@ flowchart TD
 ```
 
 An r-packet that leaves the grid escapes. The escaped packets make the light curves and the spectra. With
-[VPKT_ON](options.md#vpkt_on), the code also sends {term}`virtual packets <virtual packet>` towards fixed observer directions, which gives the
-spectrum of each direction with less noise.
+[VPKT_ON](options.md#vpkt_on), the code also sends {term}`virtual packets <virtual packet>` towards fixed observer
+directions, which gives the spectrum of each direction with less noise.
 
 ## The two grids
 
-The input model gives the {term}`model grid cells <model grid cell>`. Each one has a density, a composition, and its own solution of the gas
-state. The packets move through the {term}`propagation cells <propagation cell>`, and more than one propagation cell can share one model grid
-cell. A 1D model on a 3D Cartesian grid is the usual example (see
+The input model gives the {term}`model grid cells <model grid cell>`. Each one has a density, a composition, and its own
+solution of the gas state. The packets move through the {term}`propagation cells <propagation cell>`, and more than one
+propagation cell can share one model grid cell. A 1D model on a 3D Cartesian grid is the usual example (see
 [GRID_TYPE_OVERRIDE](options.md#grid_type_override)). The arrays of the gas state hold only the model grid cells that
 contain matter, because an empty cell needs no solution.
+
+:::{figure} images/grids.svg
+:alt: Four spherical shells with the numbers 0 to 3, and a square grid of 10 by 10 cells with the colours of the shells.
+
+A 1D model with four shells on a Cartesian propagation grid. Each propagation cell takes the model grid cell at its
+centre, and a white cell is empty. The figure shows a slice through the centre of the 3D grid.
+:::
 
 ## The timestep loop
 
@@ -81,9 +89,9 @@ flowchart TD
    from the previous timestep to calculate the temperature, the populations, and the opacities.
 2. **The exchange of the cell state.** The ranks send their cells to the other ranks. Every rank then holds the whole
    grid, because a packet of any rank can enter any cell.
-3. **The {term}`restart files <restart file>`.** From the second timestep of a job, `sn3d` writes the grid and the packets and updates
-   `input.txt`. A run with the `-w` option then tests the remaining wall time, and it stops cleanly when too little
-   time remains.
+3. **The {term}`restart files <restart file>`.** From the second timestep of a job, `sn3d` writes the grid and the
+   packets and updates `input.txt`. A run with the `-w` option then tests the remaining wall time, and it stops cleanly
+   when too little time remains.
 4. **The propagation.** Each rank moves its own packets to the end of the timestep.
 5. **The estimators.** `sn3d` adds the estimators of all ranks, so that each rank holds the complete sums.
 6. **The output.** `sn3d` writes the deposition, the light curves, and the spectra. At the last requested timestep it

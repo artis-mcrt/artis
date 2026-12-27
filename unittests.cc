@@ -88,7 +88,6 @@ void check(const bool pass, const std::string_view description) {
   }
 }
 
-// check that a and b agree to within a relative tolerance
 void check_close(const double a, const double b, const double reltol, const std::string_view description) {
   const bool pass = std::isfinite(a) && std::isfinite(b) &&
                     ((a == b) || (std::abs(a - b) <= (reltol * std::max(std::abs(a), std::abs(b)))));
@@ -121,7 +120,6 @@ void test_binindex_helpers() {
     const double edge_low = get_loggrid_edge(minvalue, dlog, static_cast<double>(i));
     const double edge_high = get_loggrid_edge(minvalue, dlog, static_cast<double>(i + 1));
     edges_are_contiguous = edges_are_contiguous && (edge_high > edge_low);
-    // the geometric midpoint of a log-spaced bin must map back to that bin
     const double midvalue = std::sqrt(edge_low * edge_high);
     all_midpoints_match = all_midpoints_match && (get_logbinindex(midvalue, minvalue, dlog, nbins) == i);
   }
@@ -155,6 +153,10 @@ void test_range_chunks() {
   }
   check(all_partitions_valid, "get_range_chunk contiguously partitions any range into nearly-equal chunks");
 
+  constexpr auto largest_range = std::numeric_limits<ptrdiff_t>::max();
+  constexpr auto single_chunk = get_range_chunk(largest_range, 1, 0);
+  check(single_chunk == std::tuple{0Z, largest_range}, "One chunk can hold the largest range.");
+
   check(get_chunk_count(0, 5) == 0, "get_chunk_count of an empty range is zero");
   check(get_chunk_count(10, 5) == 2, "get_chunk_count with exact division");
   check(get_chunk_count(11, 5) == 3, "get_chunk_count rounds up");
@@ -183,7 +185,8 @@ void test_vector_geometry() {
   bool aberration_roundtrip = true;
   for (int trial = 0; trial < 100; trial++) {
     const auto dir_frame1 = get_rand_isotropic_unitvec(rngstate);
-    const auto vel = vec_scale(get_rand_isotropic_unitvec(rngstate), rng_uniform(rngstate) * 0.3 * CLIGHT);
+    const auto vel_dir = get_rand_isotropic_unitvec(rngstate);
+    const auto vel = vec_scale(vel_dir, rng_uniform(rngstate) * 0.3 * CLIGHT);
     const auto dir_frame2 = angle_ab(dir_frame1, vel);
     const auto dir_frame1_roundtrip = angle_ab(dir_frame2, vec_scale(vel, -1.));
     for (int d = 0; d < 3; d++) {
@@ -192,25 +195,52 @@ void test_vector_geometry() {
   }
   check(aberration_roundtrip, "angle_ab aberration with -v inverts aberration with +v");
 
+  constexpr double beta = 0.2;
+  constexpr Vec3d transverse_ray{1., 0., 0.};
+  constexpr Vec3d velocity{0., 0., beta * CLIGHT};
+  for (const auto& dir :
+       {angle_ab(transverse_ray, velocity), std::get<0>(frame_transform(transverse_ray, 0.3, 0.2, velocity))}) {
+    check_close(dir[0], std::sqrt(1. - pow2(beta)), 1e-14, "the transverse ray has an x component of 1 / gamma");
+    check(dir[1] == 0., "the transverse ray stays in the xz plane");
+    check_close(dir[2], -beta, 1e-14, "the transverse ray has a z component of -v / c");
+  }
+
   // a packet that moves radially outwards sees the longitudinal Doppler factor of the homologous flow
   const auto dir_rf = vec_norm(Vec3d{0.3, -0.1, 0.9});
   const double prop_time = 10. * DAY;
-  const double beta = 0.2;
-  const double doppler_radial = USE_RELATIVISTIC_DOPPLER_SHIFT ? std::sqrt((1. - beta) / (1. + beta)) : 1. - beta;
+  const auto doppler_radial = [](const double v_over_c) {
+    return USE_RELATIVISTIC_DOPPLER_SHIFT ? std::sqrt((1. - v_over_c) / (1. + v_over_c)) : 1. - v_over_c;
+  };
   check_close(calculate_doppler_nucmf_on_nurf(vec_scale(dir_rf, beta * CLIGHT * prop_time), dir_rf, prop_time),
-              doppler_radial, 1e-14, "calculate_doppler_nucmf_on_nurf gives the longitudinal Doppler factor");
+              doppler_radial(beta), 1e-14, "calculate_doppler_nucmf_on_nurf gives the longitudinal Doppler factor");
 
   // moving a packet must preserve the frame-invariant ratio e_cmf / nu_cmf = e_rf / nu_rf
   // (an outward-moving packet, so that the monotonic-nu_cmf clamp in move_pkt_withtime stays inactive)
   auto pos = vec_scale(dir_rf, 2.0e14);
-  double t_current = 10. * DAY;
+  double t_current = prop_time;
   const double nu_rf = 3e15;
   const double e_rf = 4e-12;
   const double dopplerfactor = calculate_doppler_nucmf_on_nurf(pos, dir_rf, t_current);
   double nu_cmf = nu_rf * dopplerfactor;
   double e_cmf = e_rf * dopplerfactor;
   move_pkt_withtime(pos, dir_rf, t_current, nu_rf, nu_cmf, e_rf, e_cmf, 3.0e13);
+  const double expected_time = prop_time + (3.0e13 / CLIGHT_PROP);
+  const double expected_doppler = doppler_radial(2.3e14 / (expected_time * CLIGHT));
+  check_close(vec_len(pos), 2.3e14, 1e-14, "the packet reaches the expected radius");
+  check_close(t_current, expected_time, 1e-14, "the packet travels at CLIGHT_PROP");
+  check_close(nu_cmf, nu_rf * expected_doppler, 1e-14, "the final velocity gives the packet frequency");
+  check_close(e_cmf, e_rf * expected_doppler, 1e-14, "the final velocity gives the packet energy");
   check_close(e_cmf / nu_cmf, e_rf / nu_rf, 1e-12, "move_pkt_withtime preserves e_cmf / nu_cmf = e_rf / nu_rf");
+}
+
+auto get_pos_on_path(const Vec3d& pos, const Vec3d& dir, const double distance) -> Vec3d {
+  return {pos[0] + (distance * dir[0]), pos[1] + (distance * dir[1]), pos[2] + (distance * dir[2])};
+}
+
+auto crossing_distance_agrees(const double distance, const double expected_distance, const double tolerance) -> bool {
+  return std::isfinite(distance) &&
+         ((expected_distance < 0.) ? distance < 0.
+                                   : std::abs(distance - expected_distance) <= tolerance * (1. + expected_distance));
 }
 
 void test_expanding_shell_intersection() {
@@ -313,7 +343,8 @@ void test_expanding_shell_intersection() {
   rngstate_type rngstate{747};
   bool roots_agree = true;
   for (int i = 0; i < 10000; i++) {
-    const auto pos = vec_scale(get_rand_isotropic_unitvec(rngstate), 2. * rng_uniform(rngstate));
+    const auto random_radial_dir = get_rand_isotropic_unitvec(rngstate);
+    const auto pos = vec_scale(random_radial_dir, 2. * rng_uniform(rngstate));
     const auto dir = get_rand_isotropic_unitvec(rngstate);
     const double packet_speed = 0.3 + (1.7 * rng_uniform(rngstate));
     const double shell_radius_at_tstart = 0.5 + rng_uniform(rngstate);
@@ -330,11 +361,7 @@ void test_expanding_shell_intersection() {
     const bool packet_inside_shell = c < 0.;
     double expected_distance = -1.;
     for (const double root : {(-b + std::sqrt(discriminant)) / (2 * a), (-b - std::sqrt(discriminant)) / (2 * a)}) {
-      const auto pos_at_root = Vec3d{
-          pos[0] + (root * dir[0]),
-          pos[1] + (root * dir[1]),
-          pos[2] + (root * dir[2]),
-      };
+      const auto pos_at_root = get_pos_on_path(pos, dir, root);
       const double radial_speed_at_root = dot(dir, pos_at_root) * packet_speed / vec_len(pos_at_root);
       const bool packet_overtakes_shell = radial_speed_at_root > shell_speed;
       if (root >= 0. && packet_overtakes_shell == packet_inside_shell &&
@@ -347,22 +374,12 @@ void test_expanding_shell_intersection() {
                                                   pos, dir, packet_speed, shell_radius_at_tstart, tstart)
                                             : grid::expanding_shell_intersection<grid::BoundaryType::LOWER>(
                                                   pos, dir, packet_speed, shell_radius_at_tstart, tstart);
-    roots_agree = roots_agree && ((expected_distance < 0.) ? distance_to_crossing < 0.
-                                                           : std::abs(distance_to_crossing - expected_distance) <=
-                                                                 1e-6 * (1. + expected_distance));
+    roots_agree = roots_agree && crossing_distance_agrees(distance_to_crossing, expected_distance, 1e-6);
   }
   check(roots_agree, "the selected root agrees with the reference for random paths");
 }
 
-// the polar angle theta from the +z axis and the azimuthal angle phi = atan2(y, x) in [0, 2 pi) of a position
-auto get_theta_phi(const Vec3d& pos) -> std::array<double, 2> {
-  const double phi = std::atan2(pos[1], pos[0]);
-  return {std::atan2(std::hypot(pos[0], pos[1]), pos[2]), (phi < 0.) ? phi + (2 * PI) : phi};
-}
-
-auto get_pos_on_path(const Vec3d& pos, const Vec3d& dir, const double distance) -> Vec3d {
-  return {pos[0] + (distance * dir[0]), pos[1] + (distance * dir[1]), pos[2] + (distance * dir[2])};
-}
+auto polar_angle_from_positive_z(const Vec3d& pos) -> double { return std::atan2(std::hypot(pos[0], pos[1]), pos[2]); }
 
 void test_spherical_angle_boundary_intersections() {
   std::println("cos(theta) cone and phi half-plane intersections...");
@@ -423,7 +440,8 @@ void test_spherical_angle_boundary_intersections() {
   bool halfplane_roots_agree = true;
   const double step_for_sense = 1e-6;
   for (int i = 0; i < 20000; i++) {
-    const auto pos = vec_scale(get_rand_isotropic_unitvec(rngstate), 0.1 + (2. * rng_uniform(rngstate)));
+    const auto random_radial_dir = get_rand_isotropic_unitvec(rngstate);
+    const auto pos = vec_scale(random_radial_dir, 0.1 + (2. * rng_uniform(rngstate)));
     const auto dir = get_rand_isotropic_unitvec(rngstate);
 
     // some cones are very near to the polar axis or to the plane z = 0, where a simple formula loses precision
@@ -443,8 +461,8 @@ void test_spherical_angle_boundary_intersections() {
       if (quarter_discriminant > 0.) {
         for (const double root :
              {(-half_b + std::sqrt(quarter_discriminant)) / a, (-half_b - std::sqrt(quarter_discriminant)) / a}) {
-          const double theta_before = get_theta_phi(get_pos_on_path(pos, dir, root - step_for_sense))[0];
-          const double theta_after = get_theta_phi(get_pos_on_path(pos, dir, root + step_for_sense))[0];
+          const double theta_before = polar_angle_from_positive_z(get_pos_on_path(pos, dir, root - step_for_sense));
+          const double theta_after = polar_angle_from_positive_z(get_pos_on_path(pos, dir, root + step_for_sense));
           const bool is_on_this_cone = (get_pos_on_path(pos, dir, root)[2] * cos_edge) > 0.;
           if (root >= 0. && is_on_this_cone && ((theta_after > theta_before) == theta_increases) &&
               (expected_distance < 0. || root < expected_distance)) {
@@ -459,15 +477,16 @@ void test_spherical_angle_boundary_intersections() {
       // the reference loses precision for a cone near the plane z = 0, and it has no result within one step of zero
       const bool reference_is_reliable = std::abs(cos_edge) > 1e-3 && std::abs(expected_distance) > 1e-4;
       if (reference_is_reliable) {
-        cone_roots_agree =
-            cone_roots_agree && ((expected_distance < 0.) ? distance_to_crossing < 0.
-                                                          : std::abs(distance_to_crossing - expected_distance) <=
-                                                                1e-6 * (1. + expected_distance));
+        cone_roots_agree = cone_roots_agree && crossing_distance_agrees(distance_to_crossing, expected_distance, 1e-6);
+      } else if (!std::isfinite(distance_to_crossing)) {
+        cone_roots_agree = false;
       } else if (distance_to_crossing >= 0.) {
         // the result must be a point of the cone, where theta changes in the sense of the boundary type
-        const double theta_before = get_theta_phi(get_pos_on_path(pos, dir, distance_to_crossing - step_for_sense))[0];
-        const double theta_after = get_theta_phi(get_pos_on_path(pos, dir, distance_to_crossing + step_for_sense))[0];
-        const double theta_at_crossing = get_theta_phi(get_pos_on_path(pos, dir, distance_to_crossing))[0];
+        const double theta_before =
+            polar_angle_from_positive_z(get_pos_on_path(pos, dir, distance_to_crossing - step_for_sense));
+        const double theta_after =
+            polar_angle_from_positive_z(get_pos_on_path(pos, dir, distance_to_crossing + step_for_sense));
+        const double theta_at_crossing = polar_angle_from_positive_z(get_pos_on_path(pos, dir, distance_to_crossing));
         cone_roots_agree = cone_roots_agree && std::abs(theta_at_crossing - theta_edge) < 1e-9 &&
                            ((theta_after > theta_before) == theta_increases);
       }
@@ -489,9 +508,7 @@ void test_spherical_angle_boundary_intersections() {
               ? grid::phi_halfplane_intersection<BoundaryType::UPPER>(pos, dir, std::cos(phi_edge), std::sin(phi_edge))
               : grid::phi_halfplane_intersection<BoundaryType::LOWER>(pos, dir, std::cos(phi_edge), std::sin(phi_edge));
       halfplane_roots_agree =
-          halfplane_roots_agree && ((expected_distance < 0.) ? distance_to_crossing < 0.
-                                                             : std::abs(distance_to_crossing - expected_distance) <=
-                                                                   1e-9 * (1. + expected_distance));
+          halfplane_roots_agree && crossing_distance_agrees(distance_to_crossing, expected_distance, 1e-9);
     }
   }
   check(cone_roots_agree, "the selected crossing of a cos(theta) cone agrees with the reference for random paths");
@@ -543,10 +560,6 @@ auto path_through_spherical_grid_is_consistent(const Vec3d& pos_start, const Vec
 }
 
 void test_spherical_grid_boundary_distance() {
-  if (GRID_TYPE_OVERRIDE.has_value() || FORCE_SPHERICAL_ESCAPE_SURFACE) {
-    std::println("spherical grid paths: no test, because the options select a different propagation grid");
-    return;
-  }
   std::println("packet paths through spherical grids...");
   globals::tmin = 1e5;
   globals::max_path_step = 1e35;
@@ -564,7 +577,6 @@ void test_spherical_grid_boundary_distance() {
   // the polar edges are values of cos(theta) from -1 to 1. These are uniform, with an edge at the plane z = 0
   const std::vector<double> costheta_edges_with_equator{-1., -0.5, 0., 0.5, 1.};
   const std::vector<double> costheta_edges_without_equator{-1., std::cos(2.0), std::cos(1.2), std::cos(0.3), 1.};
-  // these edges are uniform in the polar angle
   const std::vector<double> costheta_edges_uniform_in_theta{
       -1., std::cos(0.8 * PI), std::cos(0.6 * PI), std::cos(0.4 * PI), std::cos(0.2 * PI), 1.,
   };
@@ -579,25 +591,21 @@ void test_spherical_grid_boundary_distance() {
   };
   const std::vector<SphericalGridCase> gridcases{
       {
-          .gridtype = GridType::SPHERICAL3D,
           .vel_r_edges = get_uniform_edges(vmax, 6),
           .costheta_edges = costheta_edges_uniform_in_theta,
           .phi_edges = get_uniform_edges(2 * PI, 16),
       },
       {
-          .gridtype = GridType::SPHERICAL3D,
           .vel_r_edges = vel_r_edges_not_uniform,
           .costheta_edges = costheta_edges_with_equator,
           .phi_edges = get_uniform_edges(2 * PI, 2),
       },
       {
-          .gridtype = GridType::SPHERICAL3D,
           .vel_r_edges = vel_r_edges_not_uniform,
           .costheta_edges = costheta_edges_without_equator,
           .phi_edges = phi_edges_with_wide_cell,
       },
       {
-          .gridtype = GridType::SPHERICAL3D,
           .vel_r_edges = get_uniform_edges(vmax, 1),
           .costheta_edges = {-1., 1.},
           .phi_edges = get_uniform_edges(2 * PI, 1),
@@ -673,12 +681,25 @@ void test_spherical_grid_boundary_distance() {
           "paths through the centre, through the z axis, along the z direction, and in the plane z = 0 change cell "
           "at the cell boundaries");
 
+    if (num_cells == 1) {
+      const double initial_radius = 0.5 * globals::rmax;
+      const auto [distance, next_cellindex] =
+          grid::boundary_distance(Vec3d{1., 0., 0.}, Vec3d{initial_radius, 0., 0.}, globals::tmin, 0);
+      check(next_cellindex < 0, "a radial packet leaves the single cell in one step");
+      check_close(distance, (globals::rmax - initial_radius) / (1. - (vmax / CLIGHT_PROP)), 1e-12,
+                  "a radial packet reaches the outer shell at the analytic distance");
+      continue;
+    }
+
     // At normal incidence, a packet 3 cm inside an angular boundary has 3 cm to travel before it changes cell.
     bool angular_distances_agree = true;
     constexpr double distance_from_boundary = 3.;
     const double radius = 0.3 * globals::rmax;
-    const auto path_crosses_at_boundary = [radius](const Vec3d& pos, const Vec3d& pos_after_boundary,
-                                                   const Vec3d& dir) {
+    const auto path_crosses_at_boundary = [radius](const Vec3d& pos_on_boundary, const Vec3d& normal,
+                                                   const double sense) {
+      const auto pos = get_pos_on_path(pos_on_boundary, normal, -sense * distance_from_boundary);
+      const auto pos_after_boundary = get_pos_on_path(pos_on_boundary, normal, sense * distance_from_boundary);
+      const auto dir = vec_scale(normal, sense);
       const int cellindex = grid::get_cellindex_from_pos(pos, globals::tmin);
       const int cellindex_after = grid::get_cellindex_from_pos(pos_after_boundary, globals::tmin);
       const auto [distance, next_cellindex] = grid::boundary_distance(dir, pos, globals::tmin, cellindex);
@@ -692,11 +713,7 @@ void test_spherical_grid_boundary_distance() {
         const auto pos_on_cone =
             vec_scale(Vec3d{std::sin(theta) * std::cos(phi), std::sin(theta) * std::sin(phi), std::cos(theta)}, radius);
         const Vec3d dir_of_theta{std::cos(theta) * std::cos(phi), std::cos(theta) * std::sin(phi), -std::sin(theta)};
-        const auto pos_after_boundary = get_pos_on_path(pos_on_cone, dir_of_theta, sense * distance_from_boundary);
-        angular_distances_agree =
-            angular_distances_agree &&
-            path_crosses_at_boundary(get_pos_on_path(pos_on_cone, dir_of_theta, -sense * distance_from_boundary),
-                                     pos_after_boundary, vec_scale(dir_of_theta, sense));
+        angular_distances_agree = angular_distances_agree && path_crosses_at_boundary(pos_on_cone, dir_of_theta, sense);
       }
       for (auto edgeindex = 0Z; edgeindex < std::ssize(gridcase.phi_edges) - 1 && gridcase.phi_edges.size() > 2;
            edgeindex++) {
@@ -705,11 +722,8 @@ void test_spherical_grid_boundary_distance() {
         const auto pos_on_halfplane =
             vec_scale(Vec3d{std::sin(theta) * std::cos(phi), std::sin(theta) * std::sin(phi), std::cos(theta)}, radius);
         const Vec3d dir_of_phi{-std::sin(phi), std::cos(phi), 0.};
-        const auto pos_after_boundary = get_pos_on_path(pos_on_halfplane, dir_of_phi, sense * distance_from_boundary);
         angular_distances_agree =
-            angular_distances_agree &&
-            path_crosses_at_boundary(get_pos_on_path(pos_on_halfplane, dir_of_phi, -sense * distance_from_boundary),
-                                     pos_after_boundary, vec_scale(dir_of_phi, sense));
+            angular_distances_agree && path_crosses_at_boundary(pos_on_halfplane, dir_of_phi, sense);
       }
     }
     check(angular_distances_agree,
@@ -718,9 +732,6 @@ void test_spherical_grid_boundary_distance() {
 }
 
 void test_spherical_grid_grazing_paths() {
-  if (GRID_TYPE_OVERRIDE.has_value() || FORCE_SPHERICAL_ESCAPE_SURFACE) {
-    return;
-  }
   globals::tmin = 1.e5;
   globals::max_path_step = 1.e35;
   const std::array vel_r_edges{0., 1.e10};
@@ -796,9 +807,6 @@ void test_spherical_grid_grazing_paths() {
 }
 
 void test_spherical_grid_paths_near_centre_and_axis() {
-  if (GRID_TYPE_OVERRIDE.has_value() || FORCE_SPHERICAL_ESCAPE_SURFACE) {
-    return;
-  }
   constexpr std::array vel_r_edges{0., 2.e9, 4.e9, 6.e9, 8.e9, 1.e10};
   constexpr std::array costheta_edges{-1., -0.65, -0.2, 0.15, 0.7, 1.};
   constexpr std::array phi_edges{
@@ -846,9 +854,6 @@ void test_spherical_grid_paths_near_centre_and_axis() {
 // The polar index of a spherical grid counts from the -z axis. A test of paths alone does not find a grid with the
 // opposite sense, because such a grid agrees with itself.
 void test_spherical_grid_polar_sense() {
-  if (GRID_TYPE_OVERRIDE.has_value() || FORCE_SPHERICAL_ESCAPE_SURFACE) {
-    return;
-  }
   std::println("polar cells of a spherical grid from -z to +z...");
   globals::tmin = 1e5;
   globals::max_path_step = 1e35;
@@ -879,9 +884,6 @@ void test_spherical_grid_polar_sense() {
 }
 
 void test_cylindrical_grid_path_along_z_axis() {
-  if (GRID_TYPE_OVERRIDE.has_value() || FORCE_SPHERICAL_ESCAPE_SURFACE) {
-    return;
-  }
   std::println("paths along the z axis through a cylindrical grid...");
   globals::tmin = 2e4;
   globals::max_path_step = 1e35;
@@ -954,7 +956,8 @@ void test_frame_transform() {
     const double pol_angle = rng_uniform(rngstate) * 2. * PI;
     const double q0 = pol_p * std::cos(pol_angle);
     const double u0 = pol_p * std::sin(pol_angle);
-    const auto vel = vec_scale(get_rand_isotropic_unitvec(rngstate), rng_uniform(rngstate) * 0.2 * CLIGHT);
+    const auto vel_dir = get_rand_isotropic_unitvec(rngstate);
+    const auto vel = vec_scale(vel_dir, rng_uniform(rngstate) * 0.2 * CLIGHT);
 
     const auto [n_cmf, q_cmf, u_cmf] = frame_transform(n_rf, q0, u0, vel);
     const auto [n_rf2, q2, u2] = frame_transform(n_cmf, q_cmf, u_cmf, vec_scale(vel, -1.));
@@ -995,7 +998,8 @@ void test_meridian() {
       const auto dir = vec_norm(Vec3d{sin_polar, 0., pole});
       const auto [ref1, ref2] = meridian(dir);
       near_pole_orthogonal = near_pole_orthogonal && (std::abs(dot(ref1, dir)) < 1e-15) &&
-                             (std::abs(vec_len(ref1) - 1.) < 1e-15) && (std::abs(dot(ref2, dir)) < 1e-15);
+                             (std::abs(vec_len(ref1) - 1.) < 1e-15) && (std::abs(dot(ref2, dir)) < 1e-15) &&
+                             (std::abs(vec_len(ref2) - 1.) < 1e-15) && (std::abs(dot(ref1, ref2)) < 1e-15);
     }
   }
   check(near_pole_orthogonal, "meridian gives unit axes perpendicular to dir near both poles");
@@ -1104,7 +1108,6 @@ void test_item_replaces_sample() {
     }
   }
 
-  // each item is the final sample with the probability 1 / nitems
   check_counts_of_equally_likely_outcomes(
       nsequences_with_final_sample_at_item, nranks * npackets_per_rank,
       "item_replaces_sample keeps each item with equal probability to within 6 sigma");
@@ -1149,6 +1152,19 @@ void test_sample_rpkt_emission() {
             rpkt_emission_sample.em_pos[2] == static_cast<float>(pkt_at_sampled_emission.em_pos[2]) &&
             rpkt_emission_sample.em_time == pkt_at_sampled_emission.em_time,
         "sample_rpkt_emission keeps the values of the emission that item_replaces_sample selects");
+}
+
+void test_kappagrey_from_Ye() {
+  constexpr std::array Ye_upper{0.10F, 0.15F, 0.20F, 0.25F, 0.30F, 0.35F};
+  constexpr std::array kappa{19.5, 32.2, 22.3, 5.6, 5.36, 3.3, 0.96};
+  for (size_t i = 0; i < Ye_upper.size(); i++) {
+    check(grid::get_kappagrey_from_Ye(std::nextafter(Ye_upper[i], 0.F)) == kappa[i],
+          "The electron fraction below the upper limit selects the current row.");
+    check(grid::get_kappagrey_from_Ye(Ye_upper[i]) == kappa[i],
+          "The electron fraction at the upper limit selects the current row.");
+    check(grid::get_kappagrey_from_Ye(std::nextafter(Ye_upper[i], 1.F)) == kappa[i + 1],
+          "The electron fraction above the upper limit selects the next row.");
+  }
 }
 
 void test_planck() {
@@ -1295,7 +1311,6 @@ void test_bateman() {
   check_close(decay::calculate_decaychain(initabund, std::array{lambda_a, lambda_b}, time, false), nb_analytic, 1e-12,
               "two-step chain matches the analytic Bateman solution");
 
-  // with a stable sink at the end of the chain, everything eventually accumulates there
   check_close(decay::calculate_decaychain(initabund, std::array{lambda_a, 0.}, 1000. * 8.80 * DAY, false), initabund,
               1e-12, "a stable daughter eventually accumulates the whole initial abundance");
 
@@ -1308,27 +1323,6 @@ void test_bateman() {
     check_close(decay::calculate_decaychain(initabund, std::array{lambda_a, 0.}, x / lambda_a, true),
                 initabund * weighted_decaycount, 1e-12,
                 "expansion factor is the energy-weighted decay count of a chain into a stable sink");
-  }
-
-  // The initial temperature counts the time from the explosion: a decay at t_decay keeps t_decay / t of its
-  // energy. calc_decaypath_unitfactor() builds that weight from the decayed fraction and the interval-relative
-  // factor above. Check the combination against a numeric integral of lambda exp(-lambda t') (t_model + t') / t
-  // over the interval from t_model to t.
-  {
-    const double t_model = 0.7 / lambda_a;
-    const double timediff = 3.4 / lambda_a;
-    const double t_end = t_model + timediff;
-    const double combined = ((t_model * decay::calculate_decaychain(1., std::array{lambda_a, 0.}, timediff, false)) +
-                             (timediff * decay::calculate_decaychain(1., std::array{lambda_a, 0.}, timediff, true))) /
-                            t_end;
-    constexpr int nsteps = 200000;
-    const double dt = timediff / nsteps;
-    double integral = 0.;
-    for (int i = 0; i < nsteps; i++) {
-      const double t_decay = (i + 0.5) * dt;
-      integral += lambda_a * std::exp(-lambda_a * t_decay) * (t_model + t_decay) / t_end * dt;
-    }
-    check_close(combined, integral, 1e-9, "the combined expansion factor is the 1/t weight from the explosion");
   }
 
   // Below x of about 1e-3 the closed form is itself a difference of two quantities near one and
@@ -1466,11 +1460,16 @@ auto get_emissivity_integral_below(const std::span<const float> photoion_xs, con
   return emissivity_integral;
 }
 
+void set_photoionisation_table_grid(const int point_count, const double nu_over_edge_step,
+                                    const bool use_v2_grid = true) {
+  globals::NPHIXSPOINTS = point_count;
+  globals::NPHIXSNUINCREMENT = nu_over_edge_step;
+  set_phixs_integration_range(use_v2_grid);
+}
+
 void test_continuum_quantiles_structured_table() {
   std::println("free-bound quantiles of a table with structure against a fine integral...");
-  globals::NPHIXSPOINTS = 100;
-  globals::NPHIXSNUINCREMENT = 0.03;
-  last_phixs_nuovernuedge = 1. + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1));
+  set_photoionisation_table_grid(100, 0.03);
   // The cross-section is zero at the threshold and has a resonance.
   std::vector<float> photoion_xs(globals::NPHIXSPOINTS, 1e-18F);
   std::fill_n(photoion_xs.begin(), 10, 0.F);
@@ -1504,9 +1503,7 @@ void test_continuum_quantiles_structured_table() {
 
 void test_continuum_quantiles_zero_at_table_point() {
   std::println("free-bound quantiles where the cross-section is zero at one end of a table interval...");
-  globals::NPHIXSPOINTS = 2;
-  globals::NPHIXSNUINCREMENT = 0.03;
-  last_phixs_nuovernuedge = 1. + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1));
+  set_photoionisation_table_grid(2, 0.03);
   constexpr double nu_threshold = 13.6 * EV / H;
   const double nu_table_step = nu_threshold * globals::NPHIXSNUINCREMENT;
   // With the linear interpolation, the emissivity is zero at one end of the table interval, and the integral is
@@ -1534,12 +1531,23 @@ void test_continuum_quantiles_zero_at_table_point() {
   }
 }
 
+void test_continuum_quantiles_small_step() {
+  set_photoionisation_table_grid(2, 1.12e-16);
+  constexpr std::array photoion_xs{1e-18F, 1e-18F};
+  constexpr double nu_threshold = 1e15;
+  check(phixs_interval_count == 1, "A table with two points has one interval for a small step.");
+  for (const double probability : {0., 0.43, 1.}) {
+    const auto nu = get_continuum_nu_from_cumulative_probability(nu_threshold, 8000.F, photoion_xs, probability);
+    check(nu >= nu_threshold && nu <= nu_threshold + (nu_threshold * globals::NPHIXSNUINCREMENT),
+          "The sample stays in the interval of the table.");
+  }
+}
+
 void test_continuum_quantiles_range_below_last_table_point() {
   std::println("free-bound quantiles of a table with points above the upper limit of the range...");
   // the table of phixsdata.txt without phixsdata_v2.txt: the range ends at table point 90 of 100
-  globals::NPHIXSPOINTS = 100;
-  globals::NPHIXSNUINCREMENT = 0.1;
-  last_phixs_nuovernuedge = 10.;
+  set_photoionisation_table_grid(100, 0.1, false);
+  check(phixs_interval_count == 90 && last_phixs_nuovernuedge == 10., "The classic grid stops at ten times nu_edge.");
   // A sampler that uses the points above the range gives almost all samples there.
   std::vector<float> photoion_xs(globals::NPHIXSPOINTS, 1e-18F);
   std::fill(photoion_xs.begin() + 91, photoion_xs.end(), 1e-6F);
@@ -1566,9 +1574,7 @@ void test_continuum_distribution_independent() {
   std::println("free-bound distribution against an analytic integral...");
   constexpr double nu_threshold = 13.6 * EV / H;
   for (const int table_point_count : {20, 100}) {
-    globals::NPHIXSPOINTS = table_point_count;
-    globals::NPHIXSNUINCREMENT = 0.03;
-    last_phixs_nuovernuedge = 1. + (0.03 * (table_point_count - 1));
+    set_photoionisation_table_grid(table_point_count, 0.03);
     const std::vector<float> photoion_xs(table_point_count, 1e-18F);
     for (const float T_e : {500.F, 1000.F, 3000.F, 10000.F, 50000.F}) {
       const double thermal_width = T_e / HOVERKB;
@@ -1601,9 +1607,7 @@ void test_continuum_distribution_independent() {
 
 void test_phixs_table_lookup() {
   std::println("photoionisation cross-section table lookup...");
-  globals::NPHIXSPOINTS = 10;
-  globals::NPHIXSNUINCREMENT = 0.1;
-  last_phixs_nuovernuedge = 1.0 + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1));
+  set_photoionisation_table_grid(10, 0.1);
 
   std::vector<float> photoion_xs(globals::NPHIXSPOINTS);
   for (int i = 0; i < globals::NPHIXSPOINTS; i++) {
@@ -1614,27 +1618,23 @@ void test_phixs_table_lookup() {
   check(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge * 0.99) == 0.,
         "cross section is zero below the threshold");
 
+  // With interpolation, fast maths can move the table position at the threshold to either side of zero.
+  check(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge) == photoion_xs[0],
+        "the cross section at the threshold equals the first table value");
   if constexpr (PHIXS_CLASSIC_NO_INTERPOLATION) {
-    // classic mode compares nu == nu_edge directly, so the threshold value is exact in every build
-    check(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge) == photoion_xs[0],
-          "classic mode cross section at the threshold is the first table point");
     check(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge * (1. + 0.25)) == photoion_xs[2],
           "classic mode truncates to the nearest lower table point");
-    // scan the frequencies just below the upper limit of the tabulated range. The last few representable
-    // values fall in the final table cell, and each read must stay inside the table.
-    bool tail_reads_in_table = true;
+    // The last frequencies below the upper limit all lie in the last interval.
+    bool reads_last_interval = true;
     const double nu_out_bound = nu_edge * (1 + (globals::NPHIXSNUINCREMENT * globals::NPHIXSPOINTS));
     double nu = nu_out_bound * (1. - 1e-13);
     while (nu < nu_out_bound) {
       const auto sigma = photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu);
-      tail_reads_in_table = tail_reads_in_table && (std::ranges::find(photoion_xs, sigma) != photoion_xs.end());
+      reads_last_interval = reads_last_interval && (sigma == photoion_xs.back());
       nu = std::nextafter(nu, nu_out_bound);
     }
-    check(tail_reads_in_table, "classic mode reads within the table for every nu below the tabulated range's end");
+    check(reads_last_interval, "classic mode gives the last cross section just below the upper limit");
   } else {
-    // a fast-math build can round the table position at exactly nu_edge to either side of zero
-    check(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge) == photoion_xs[0],
-          "cross section at the threshold is the first table point");
     check_close(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge * (1. + 1e-9)), photoion_xs[0],
                 1e-6, "cross section just above the threshold is the first table point");
     check_close(photoionisation_crosssection_fromtable(photoion_xs, nu_edge, nu_edge * (1. + 0.05)),
@@ -1657,7 +1657,6 @@ void test_closest_transition_randomised() {
   std::println("closest_transition against a reference implementation...");
   rngstate_type rngstate{777};
 
-  // build a descending-frequency linelist
   std::vector<double> linelist_nu(500);
   for (auto& nu : linelist_nu) {
     nu = 1e14 + (rng_uniform(rngstate) * 1e15);
@@ -1825,6 +1824,12 @@ void test_seed64_distinct_states() {
   std::println("seed64 of consecutive seeds...");
   constexpr std::uint64_t nseeds = 1U << 16U;
   constexpr std::uint64_t firstseed = 1ULL << 40U;  // a seed above the 32-bit range
+  rngstate_type rngstate_low_seed{};
+  rngstate_type rngstate_high_seed{};
+  rngstate_low_seed.seed64(1);
+  rngstate_high_seed.seed64(firstseed + 1);
+  check(rngstate_low_seed != rngstate_high_seed, "seed64 distinguishes seeds that differ only in bit 40");
+
   std::vector<std::uint64_t> first_outputs;
   first_outputs.reserve(nseeds);
   for (std::uint64_t seed = firstseed; seed < firstseed + nseeds; seed++) {
@@ -1889,7 +1894,7 @@ void test_count_groundterm_levels() {
   // Fe I 5D4..0 (inverted) followed by 5F5 (g = 11)
   check(count({0., 0.0516, 0.0873, 0.1101, 0.1213, 0.8590, 0.9146}, {9.F, 7.F, 5.F, 3.F, 1.F, 11.F, 9.F}) == 5,
         "Fe I 5D4..0");
-  // Fe III 5D4..0 (inverted) followed by 3H6 (g = 13)
+  // In this test the next two levels after Fe III 5D4..0 have statistical weights of 5 and 13.
   check(count({0., 0.0541, 0.0916, 0.1156, 0.1274, 2.4059, 2.4860}, {9.F, 7.F, 5.F, 3.F, 1.F, 5.F, 13.F}) == 5,
         "Fe III 5D4..0");
   // Co I 4F9/2..3/2 (inverted), then 3d8 4s2 4F9/2 (g = 10) only 0.2 eV above it
@@ -1916,66 +1921,46 @@ void test_calculate_timesteps() {
   const double tmax = 50. * DAY;
   const int nts = 40;
 
-  const auto grid_is_valid = [](const std::vector<globals::TimeStep>& ts, const int ntimesteps, const double t_start,
-                                const double t_end) {
-    bool ok = std::ssize(ts) == ntimesteps + 1;
-    ok = ok && ts[0].start == t_start;
-    ok = ok && ts[ntimesteps].start == t_end && ts[ntimesteps].mid == t_end && ts[ntimesteps].width == 0.;
-    for (int n = 0; ok && n < ntimesteps; n++) {
-      ok = ok && ts[n].width > 0.;
-      ok = ok && ts[n].mid > ts[n].start && ts[n].mid < ts[n].start + ts[n].width;
-      const double ts_end = ts[n].start + ts[n].width;
-      const double next_start = (n < ntimesteps - 1) ? ts[n + 1].start : t_end;
-      ok = ok && std::abs((ts_end / next_start) - 1.) < 0.001;
+  const auto check_grid = [=](const std::span<const globals::TimeStep> ts, const int ntimesteps,
+                              const std::string_view grid_name, const auto& expected_time) {
+    check(std::ssize(ts) == ntimesteps + 1, std::format("{} has the expected number of timesteps", grid_name));
+    if (std::ssize(ts) != ntimesteps + 1) {
+      return;
     }
-    return ok;
+    bool contiguous =
+        ts.front().start == tmin && ts.back().start == tmax && ts.back().mid == tmax && ts.back().width == 0.;
+    bool spacing_correct = true;
+    for (int n = 0; n < ntimesteps; n++) {
+      const auto& step = ts[n];
+      const double next_start = ts[n + 1].start;
+      const double expected_start = expected_time(n);
+      const double expected_end = expected_time(n + 1.);
+      contiguous = contiguous && step.width > 0. && step.mid > step.start && step.mid < step.start + step.width &&
+                   std::abs(((step.start + step.width) / next_start) - 1.) < 1e-12;
+      spacing_correct = spacing_correct && std::abs((step.width / (expected_end - expected_start)) - 1.) < 1e-12 &&
+                        std::abs(((next_start / step.start) / (expected_end / expected_start)) - 1.) < 1e-12 &&
+                        std::abs((step.mid / expected_time(n + 0.5)) - 1.) < 1e-12;
+    }
+    check(contiguous, std::format("{} covers the full time interval without gaps", grid_name));
+    check(spacing_correct, std::format("{} has the expected widths, ratios and midpoints", grid_name));
   };
 
-  {
-    const auto ts = calculate_timesteps(TimeStepSizeMethod::LOGARITHMIC, tmin, tmax, nts, std::nullopt, std::nullopt);
-    check(grid_is_valid(ts, nts, tmin, tmax), "logarithmic grid is contiguous from tmin to tmax");
-    bool constant_ratio = true;
-    for (int n = 1; n < nts; n++) {
-      constant_ratio =
-          constant_ratio && std::abs(((ts[n].start / ts[n - 1].start) / (ts[1].start / ts[0].start)) - 1.) < 1e-10;
-    }
-    check(constant_ratio, "logarithmic timesteps have a constant start-time ratio");
-  }
-  {
-    const auto ts = calculate_timesteps(TimeStepSizeMethod::CONSTANT, tmin, tmax, nts, std::nullopt, std::nullopt);
-    check(grid_is_valid(ts, nts, tmin, tmax), "constant grid is contiguous from tmin to tmax");
-    bool equal_widths = true;
-    for (int n = 0; n < nts; n++) {
-      equal_widths = equal_widths && std::abs((ts[n].width / ts[0].width) - 1.) < 1e-10;
-    }
-    check(equal_widths, "constant timesteps have equal widths");
-  }
-  {
-    // 2 to 30 days logarithmic, then 1-day constant steps to 50 days
-    const auto ts = calculate_timesteps(TimeStepSizeMethod::LOGARITHMIC_THEN_CONSTANT, tmin, tmax, nts, 1., 30.);
-    check(grid_is_valid(ts, nts, tmin, tmax), "logarithmic-then-constant grid is contiguous from tmin to tmax");
-    // ceil((50 - 30) / 1) = 20 constant steps at the end
-    bool constant_tail = true;
-    for (int n = nts - 20; n < nts; n++) {
-      constant_tail = constant_tail && std::abs((ts[n].width / DAY) - 1.) < 1e-10;
-    }
-    check(constant_tail, "logarithmic-then-constant grid ends with the constant steps");
-  }
-  {
-    // 1-day constant steps from 2 to 30 days, then logarithmic to 50 days
-    const auto ts = calculate_timesteps(TimeStepSizeMethod::CONSTANT_THEN_LOGARITHMIC, tmin, tmax, nts, 1., 30.);
-    check(grid_is_valid(ts, nts, tmin, tmax), "constant-then-logarithmic grid is contiguous from tmin to tmax");
-    // ceil((30 - 2) / 1) = 28 constant steps at the start
-    bool constant_head = true;
-    for (int n = 0; n < 28; n++) {
-      constant_head = constant_head && std::abs((ts[n].width / DAY) - 1.) < 1e-10;
-    }
-    check(constant_head, "constant-then-logarithmic grid starts with the constant steps");
-  }
-  {
-    const auto ts = calculate_timesteps(TimeStepSizeMethod::LOGARITHMIC, tmin, tmax, 1, std::nullopt, std::nullopt);
-    check(grid_is_valid(ts, 1, tmin, tmax), "a single logarithmic timestep covers the whole time range");
-  }
+  check_grid(calculate_timesteps(TimeStepSizeMethod::LOGARITHMIC, tmin, tmax, nts, std::nullopt, std::nullopt), nts,
+             "the logarithmic grid", [=](const double n) { return tmin * std::pow(tmax / tmin, n / nts); });
+  check_grid(calculate_timesteps(TimeStepSizeMethod::CONSTANT, tmin, tmax, nts, std::nullopt, std::nullopt), nts,
+             "the uniform grid", [=](const double n) { return tmin + (n * (tmax - tmin) / nts); });
+  // The transition at 30 days leaves 20 logarithmic timesteps before the uniform part or 12 after it.
+  constexpr double transition = 30. * DAY;
+  check_grid(calculate_timesteps(TimeStepSizeMethod::LOGARITHMIC_THEN_CONSTANT, tmin, tmax, nts, 1., 30.), nts,
+             "the grid with a uniform end", [=](const double n) {
+               return n < 20. ? tmin * std::pow(transition / tmin, n / 20.) : transition + ((n - 20.) * DAY);
+             });
+  check_grid(calculate_timesteps(TimeStepSizeMethod::CONSTANT_THEN_LOGARITHMIC, tmin, tmax, nts, 1., 30.), nts,
+             "the grid with a uniform start", [=](const double n) {
+               return n < 28. ? tmin + (n * DAY) : transition * std::pow(tmax / transition, (n - 28.) / 12.);
+             });
+  check_grid(calculate_timesteps(TimeStepSizeMethod::LOGARITHMIC, tmin, tmax, 1, std::nullopt, std::nullopt), 1,
+             "the single logarithmic timestep", [=](const double n) { return tmin * std::pow(tmax / tmin, n); });
 }
 
 void test_rank_outfile_name() {
@@ -2072,13 +2057,15 @@ void test_anderson_accelerator() {
                           const std::array<double, 2>& fixedpoint) {
     AndersonAccelerator<2> acc(depth);
     int iterations = 0;
-    for (; iterations < 1000; iterations++) {
+    constexpr int max_iterations = 1000;
+    for (; iterations < max_iterations; iterations++) {
       const auto g = map(x);
-      if (std::max(std::abs(g[0] - fixedpoint[0]), std::abs(g[1] - fixedpoint[1])) < 1e-8) {
+      if (std::abs(g[0] - fixedpoint[0]) < 1e-8 && std::abs(g[1] - fixedpoint[1]) < 1e-8) {
         break;
       }
       x = acc.next(x, g);
     }
+    check(iterations < max_iterations, std::format("the iteration at depth {} converges before the limit", depth));
     return std::pair{iterations, x};
   };
   const std::array<double, 2> x0{0., 0.};
@@ -2096,14 +2083,22 @@ void test_anderson_accelerator() {
   check(iterations_depth4 == iterations_depth2 && x_depth4 == x_depth2,
         "Anderson depth 4 on a 2-D map is the same as depth 2");
 
-  // a map with a 2-cycle: x -> c - x never converges by itself, and with depth 2 the two stored
-  // residual differences are exact negatives. The accelerator must then use depth 1 and find the
-  // midpoint, which is the fixed point
   const auto cycle_map = [](const std::array<double, 2>& x) { return std::array<double, 2>{6. - x[0], 2. - x[1]}; };
-  const auto [iterations_cycle, x_cycle] = iterate(2, cycle_map, {0., 10.}, {3., 1.});
-  check(iterations_cycle < 10, "Anderson depth 2 solves a 2-cycle map with the depth 1 fallback");
+  const std::array<double, 2> cycle_start{0., 10.};
+  const auto cycle_end = cycle_map(cycle_start);
+  const auto [iterations_cycle, x_cycle] = iterate(2, cycle_map, cycle_start, {3., 1.});
+  check(iterations_cycle < 10, "Anderson acceleration solves a cycle of length two");
 
-  // with no history, or after a reset, the accelerator returns the plain map output
+  // Supply three states of the cycle. The two residual differences have opposite signs and equal magnitudes.
+  AndersonAccelerator<2> cycle_acc(2);
+  check(cycle_acc.next(cycle_start, cycle_end) == cycle_end, "the first step follows the cycle");
+  const auto midpoint = cycle_acc.next(cycle_end, cycle_start);
+  const auto midpoint_after_fallback = cycle_acc.next(cycle_start, cycle_end);
+  for (const auto& result : {midpoint, midpoint_after_fallback}) {
+    check_close(result[0], 3., 1e-12, "the step at depth one gives the first coordinate of the midpoint");
+    check_close(result[1], 1., 1e-12, "the step at depth one gives the second coordinate of the midpoint");
+  }
+
   AndersonAccelerator<2> acc(2);
   const std::array<double, 2> xa{1., 1.};
   const auto ga = linear_map(xa);
@@ -2111,18 +2106,17 @@ void test_anderson_accelerator() {
   const std::array<double, 2> x1{2., 3.};
   const auto g1 = linear_map(x1);
   check(acc.next(x1, g1) != g1, "the second Anderson step changes the iterate");
+  auto acc_with_history = acc;
   acc.reset();
-  check(acc.next(x1, g1) == g1, "after a reset the Anderson step returns the map output");
+  check(acc_with_history.next(xa, ga) != ga, "the history changes the next Anderson step");
+  check(acc.next(xa, ga) == ga, "after a reset the Anderson step returns the map output");
 
   // a state of a dimension that the caller knows only at run time: the accelerator uses the leading
   // entries and passes the other entries through, so a map of two active entries in a state of four
   // gives the same iterates as the state of two. The constructor limits the requested depth 4 to the dimension 2
   AndersonAccelerator<4> acc_dyn(4, 2);
   check(acc_dyn.get_dimension() == 2, "the accelerator keeps the dimension of the constructor");
-  const auto embed = [](const std::array<double, 2>& v, const double pad0, const double pad1) {
-    return std::array<double, 4>{v[0], v[1], pad0, pad1};
-  };
-  std::array<double, 4> x_dyn{0., 0., 7., -3.};
+  std::array<double, 4> x_dyn{};
   AndersonAccelerator<2> acc_ref(2);
   std::array<double, 2> x_ref{0., 0.};
   // The two accelerators do the same arithmetic on the leading entries, but the sums run over arrays
@@ -2133,17 +2127,16 @@ void test_anderson_accelerator() {
   bool embedded_matches = true;
   for (int i = 0; i < 6; i++) {
     const auto g_ref = linear_map(x_ref);
-    const auto g_dyn = embed(g_ref, 7., -3.);
+    const std::array g_dyn{g_ref[0], g_ref[1], 7. + i, -3. - i};
     x_ref = acc_ref.next(x_ref, g_ref);
     x_dyn = acc_dyn.next(x_dyn, g_dyn);
-    embedded_matches =
-        embedded_matches && close(x_dyn[0], x_ref[0]) && close(x_dyn[1], x_ref[1]) && x_dyn[2] == 7. && x_dyn[3] == -3.;
+    embedded_matches = embedded_matches && close(x_dyn[0], x_ref[0]) && close(x_dyn[1], x_ref[1]) &&
+                       x_dyn[2] == g_dyn[2] && x_dyn[3] == g_dyn[3];
   }
   check(embedded_matches, "a map of two active entries in a state of four gives the iterates of a state of two");
   check(std::abs(x_dyn[0] - 10.) < 1e-6 && std::abs(x_dyn[1] - 2.) < 1e-6,
         "the accelerator of a run-time dimension reaches the fixed point");
 
-  // a new dimension forgets the history, so the next step is the plain map output again
   acc_dyn.reset(4);
   check(acc_dyn.get_dimension() == 4, "a reset with a dimension changes the dimension");
   const std::array<double, 4> x4{1., 2., 3., 4.};
@@ -2185,8 +2178,7 @@ void test_gth_solver() {
   // A birth-death chain of adjacent states. rate_up[k] is the rate from state k to k + 1, and rate_down[k]
   // is the rate in the opposite direction. The function fills the matrix of the caller and does not return
   // one, because gcc 16.0.1 with LTO gives an incorrect maybe-uninitialized warning for a returned vector
-  // whose size comes from the data. make_threestate_matrix below returns a vector and gives no warning.
-  // Return a vector here again when the gcc version in CI changes.
+  // with a size that depends on the data. Test the return by value again after a change of gcc.
   const auto make_chain_matrix = [&set_rate](std::vector<double>& matrix, const std::span<const double> rate_up,
                                              const std::span<const double> rate_down) {
     const auto n = std::ssize(rate_up) + 1;
@@ -2291,13 +2283,9 @@ void test_gth_solver() {
   }
 
   {
-    // an infinite rate reaching a weight that the overflow rescaling has already driven to zero gives an inflow of
-    // 0 * inf = NaN, which no further rescaling can clear. The rescue must give up after a bounded number of
-    // passes and hand the non-finite result to the caller's population check: an unbounded loop hangs here rather
-    // than returning a wrong answer, so reaching the checks below at all is most of what this pins down.
-    // States 0 and 1 carry the beyond-range ratio that forces a rescale, and the rate from 0 to 2 is infinite.
-    // Row 2 is never rewritten by the elimination (it is eliminated first), so that infinity survives into the
-    // back-substitution for state 2.
+    // The ratio of the rates between states 0 and 1 forces the solver to reduce the weight of state 0 to zero.
+    // A further scale change cannot remove the non-finite product of that weight and the infinite rate.
+    // The solver removes state 2 first. The rate from 0 to 2 stays infinite for the back substitution.
     std::vector<double> matrix(3 * 3, 0.);
     set_rate(matrix, 3, 0, 1, 1e200);
     set_rate(matrix, 3, 1, 0, 1e-200);
@@ -2340,7 +2328,7 @@ void test_ionfractions_from_pop_ratios() {
 
   calculate_ionfractions_from_pop_ratios(std::array{std::numeric_limits<double>::infinity(), 2.}, ionfractions);
   check_close(ionfractions[0], 1., 1e-14, "an infinite population ratio puts the element into the lower ion");
-  check(ionfractions[1] < 1e-300 && ionfractions[2] < 1e-300,
+  check(ionfractions[1] >= 0. && ionfractions[1] < 1e-300 && ionfractions[2] >= 0. && ionfractions[2] < 1e-300,
         "an infinite population ratio leaves almost no population in the upper ions");
 }
 
@@ -2381,15 +2369,17 @@ void test_nonthermal_solve_upper_triangular() {
   nonthermal::solve_upper_triangular(uppertri, bvec, xvec);
 
   // back substitution on this diagonally dominant system is accurate to a small multiple of machine epsilon
-  double maxresidual = 0.;
+  bool residuals_are_small = true;
   for (int i = 0; i < sfpts; i++) {
     double matvecprod = 0.;
     for (int j = i; j < sfpts; j++) {
       matvecprod += uppertri[uppertriangular(i, j)] * xvec[j];
     }
-    maxresidual = std::max(maxresidual, std::fabs(bvec[i] - matvecprod));
+    const double residual = bvec[i] - matvecprod;
+    residuals_are_small =
+        residuals_are_small && std::isfinite(xvec[i]) && std::isfinite(residual) && std::abs(residual) < 1e-11;
   }
-  check(maxresidual < 1e-11, "small residual");
+  check(residuals_are_small, "each solution entry is finite and each residual is below 1e-11 in magnitude");
   check(std::ranges::all_of(std::span(xvec).last(8),
                             [](const double x) { return std::bit_cast<uint64_t>(x) == std::bit_cast<uint64_t>(0.); }),
         "exactly-zero rhs rows give exactly +0. solution values");
@@ -2521,9 +2511,7 @@ void test_simpson_integrator() {
   if constexpr (RATECOEFF_INTEGRALS_USE_SIMPSON_RULE) {
     // the table layout of a phixsdata.txt file without phixsdata_v2.txt, which has 90 table intervals below the upper
     // limit of the integrals
-    globals::NPHIXSPOINTS = 100;
-    globals::NPHIXSNUINCREMENT = 0.1;
-    last_phixs_nuovernuedge = 10.;
+    set_photoionisation_table_grid(100, 0.1, false);
     check_close(ratecoeff_integrator(zigzag_times_exp, 0., 0.9, 1e-10), integral_simpson, 1e-12,
                 "ratecoeff_integrator has a sample at each table point and at the middle of each table interval");
   }
@@ -2590,6 +2578,11 @@ class TemporaryWorkingFolder {
 
 #ifdef USE_ZSTD
 
+auto read_all_text(const std::string_view filename) -> std::string {
+  auto infile = istream_required(filename);
+  return {std::istreambuf_iterator<char>(infile), std::istreambuf_iterator<char>()};
+}
+
 // istream_required() opens the compressed file when the plain file is absent. The test writes the
 // file in two zstd frames, so the stream must continue over a frame boundary. The text is larger
 // than the decompression buffer.
@@ -2606,6 +2599,10 @@ void test_zstd_input_stream() {
   for (const auto part : {textview.substr(0, half), textview.substr(half)}) {
     std::string frame(ZSTD_compressBound(part.size()), '\0');
     const size_t framesize = ZSTD_compress(frame.data(), frame.size(), part.data(), part.size(), 3);
+    if (ZSTD_isError(framesize) != 0U) {
+      check(false, std::format("zstd compression failed with {}", ZSTD_getErrorName(framesize)));
+      return;
+    }
     compressed.append(frame, 0, framesize);
   }
 
@@ -2614,6 +2611,11 @@ void test_zstd_input_stream() {
   {
     auto outfile = std::ofstream(zstfilename, std::ios::binary);
     outfile.write(compressed.data(), std::ssize(compressed));
+    outfile.close();
+    if (outfile.fail()) {
+      check(false, "the test writes and closes the compressed input file");
+      return;
+    }
   }
 
   auto infile = istream_required(filename);
@@ -2621,9 +2623,7 @@ void test_zstd_input_stream() {
   check(static_cast<bool>(std::getline(infile, line)) && line == "line 0 value 0.000000e+00",
         "istream_required reads the first line of the compressed file");
 
-  auto infile_again = istream_required(filename);
-  const auto alltext = std::string(std::istreambuf_iterator<char>(infile_again), std::istreambuf_iterator<char>());
-  check(alltext == text, "the decompressed text matches the input text");
+  check(read_all_text(filename) == text, "the decompressed text matches the input text");
 
   check(inputfile_exists(filename), "inputfile_exists finds the compressed file");
   std::filesystem::remove(zstfilename);
@@ -2653,9 +2653,7 @@ void test_zstd_output_stream() {
     check(!outfile.fail(), "the compressed output file closes without an error");
   }
 
-  auto infile = istream_required(filename);
-  const auto readback = std::string(std::istreambuf_iterator<char>(infile), std::istreambuf_iterator<char>());
-  check(readback == text, "the compressed output file reads back as the written text");
+  check(read_all_text(filename) == text, "the compressed output file reads back as the written text");
   std::filesystem::remove(zstfilename);
 }
 
@@ -2670,19 +2668,13 @@ void test_zstd_output_empty_first_flush() {
     outfile << "" << std::flush;
     const auto size_after_first_flush = std::filesystem::file_size(zstfilename);
     check(size_after_first_flush > 0, "the first empty flush writes a frame");
-    {
-      auto infile = istream_required(filename);
-      const auto readback = std::string(std::istreambuf_iterator<char>(infile), std::istreambuf_iterator<char>());
-      check(readback.empty(), "the file of the open writer reads back as an empty text");
-    }
+    check(read_all_text(filename).empty(), "the file of the open writer reads back as an empty text");
     outfile << std::flush;
     check(std::filesystem::file_size(zstfilename) == size_after_first_flush, "a second empty flush adds no frame");
     outfile << "timestep 0 modelgridindex 0\n" << std::flush;
     outfile.close();
   }
-  auto infile = istream_required(filename);
-  const auto readback = std::string(std::istreambuf_iterator<char>(infile), std::istreambuf_iterator<char>());
-  check(readback == "timestep 0 modelgridindex 0\n", "the text after the empty frame reads back");
+  check(read_all_text(filename) == "timestep 0 modelgridindex 0\n", "the text after the empty frame reads back");
   std::filesystem::remove(zstfilename);
 }
 
@@ -2708,9 +2700,7 @@ void test_zstd_frame_sequence() {
     }
   }
 
-  auto infile = istream_required(filename);
-  const auto readback = std::string(std::istreambuf_iterator<char>(infile), std::istreambuf_iterator<char>());
-  check(readback == text, "the sequence of frames reads back as the texts in their order");
+  check(read_all_text(filename) == text, "the sequence of frames reads back as the texts in their order");
   std::filesystem::remove(zstfilename);
 }
 #endif
@@ -2757,7 +2747,8 @@ void write_gas_state_input_files(const std::filesystem::path& repository_data_fo
       {
           "model.txt",
           "format_version 2\ncoordinates spherical1d\ncells_per_axis 1\nt_model_init_days 5.0\n"
-          "vel_r_edges_kmps 0.0 150000.0\ncell_line_count 1\ncolumns inputcellid rho X_O_otherstable\n0 8e-12 1.0\n",
+          "vel_r_edges_kmps 0.0 150000.0\ncell_line_count 1\ncolumns inputcellid rho X_O_otherstable Ye\n0 8e-12 1.0 "
+          "0.5\n",
       },
   };
   for (const auto& [filename, text] : input_files) {
@@ -2770,14 +2761,9 @@ void write_gas_state_input_files(const std::filesystem::path& repository_data_fo
 // The same sequence of calls as read_input_and_initialise_simulation() in sn3d.cc, without the packets
 void initialise_one_cell_simulation() {
   globals::ntimesteps = 2;
-  globals::timestep_initial = 0;
-  globals::timestep_finish = 2;
   globals::tmin = 10. * DAY;
   globals::tmax = 11. * DAY;
-  globals::num_lte_timesteps = 0;
-  globals::num_grey_timesteps = 0;
   globals::simulation_continued_from_saved = false;
-  globals::nprocs_exspec = 1;
 
   read_atomicdata();
   chargetransfer::init();
@@ -2953,6 +2939,8 @@ void test_heating_and_cooling_rates(const int nonemptymgi) {
   for (int uniqueionindex = 0; uniqueionindex < get_includedions(); uniqueionindex++) {
     const auto [element, ion] = get_ionfromuniqueionindex(uniqueionindex);
     const auto ion_cooling = kpkt::calculate_ion_cooling_rates(nonemptymgi, element, ion);
+    check(get_ionstage(element, ion) == 1 ? ion_cooling.ff == 0. : ion_cooling.ff > 0.,
+          "only charged ions contribute to free-free cooling");
     cumulative_cooling += ion_cooling.ff + ion_cooling.fb + ion_cooling.collisional;
     check_close(ion_cooling_contribs[uniqueionindex], cumulative_cooling, 1e-12,
                 "the cumulative cooling of each ion is the sum of its cooling processes");
@@ -2974,6 +2962,15 @@ void test_heating_and_cooling_rates(const int nonemptymgi) {
 }
 
 void test_nlte_solution_is_saha_boltzmann(const int nonemptymgi) {
+  // The oxygen atom has two excited levels in each of the first two ions. The third ion has one.
+  constexpr int excited_levels = SINGLE_LEVEL_TOP_ION ? 4 : 5;
+  constexpr int expected_nlte_levels = ION_NLEVELS_EXCITED_NLTE(8, 1) > 0 ? excited_levels : 0;
+  const bool count_matches = globals::total_nlte_levels == expected_nlte_levels;
+  check(count_matches, std::format("the oxygen atom has {} NLTE levels. The preset requires {}.",
+                                   globals::total_nlte_levels, expected_nlte_levels));
+  if (!count_matches) {
+    return;
+  }
   if (globals::total_nlte_levels == 0) {
     std::println("NLTE solution: no test, because the options give no NLTE levels");
     return;
@@ -3006,6 +3003,35 @@ void test_nlte_solution_is_saha_boltzmann(const int nonemptymgi) {
       }
     }
   }
+}
+
+void test_decay_energy_after_expansion(const int nonemptymgi) {
+  // Co56 decays directly to a stable daughter. The power thus decreases exponentially.
+  const double t_model = grid::get_t_model();
+  const double t_end = t_model + (30. * DAY);
+  const int nucindex_co56 = decay::get_nucindex(27, 56);
+  const auto initial_power = decay::calc_ana_emission_power_per_mass(decay::calc_nuc_massfrac_coeffs(t_model, 1.));
+  const double power_co56 = initial_power.gamma[nucindex_co56] + initial_power.positron[nucindex_co56];
+  const double surviving_fraction = decay::calc_nuc_massfrac_coeffs(t_end, 1.).nuc_survivingfrac[nucindex_co56];
+  const double decay_rate = -std::log(surviving_fraction) / (t_end - t_model);
+
+  // The expansion reduces the energy of each decay by the factor t_decay / t_end.
+  constexpr int nsteps = 200000;
+  const double dt = (t_end - t_model) / nsteps;
+  double energy_per_mass = 0.;
+  for (int i = 0; i < nsteps; i++) {
+    const double elapsed = (i + 0.5) * dt;
+    energy_per_mass += power_co56 * std::exp(-decay_rate * elapsed) * (t_model + elapsed) / t_end * dt;
+  }
+
+  const int mgi = grid::get_mgi_of_nonemptymgi(nonemptymgi);
+  const float initial_co56_massfrac = grid::get_modelinitnucmassfrac(mgi, nucindex_co56);
+  grid::set_modelinitnucmassfrac(mgi, nucindex_co56, 1.F);
+  const auto energy_per_path = decay::calc_energy_per_massoftopnuc_decaypath_withexpansion(t_end, 1.);
+  check(energy_per_mass > 0., "Co56 releases energy before the end of the interval");
+  check_close(decay::get_modelcell_endecay_per_mass(nonemptymgi, energy_per_path), energy_per_mass, 1e-9,
+              "the decay energy after expansion agrees with the integral of the power from the model time");
+  grid::set_modelinitnucmassfrac(mgi, nucindex_co56, initial_co56_massfrac);
 }
 
 void test_decays_in_proper_time() {
@@ -3094,6 +3120,150 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
   grid::set_modelinitnucmassfrac(mgi, nucindex_ni56, initial_ni56_massfrac);
 }
 
+// The line search of RPKT_USE_BINNED_OPACITIES with a macro atom. The bins that the packet crosses only in part must
+// give an event at the Sobolev optical depths of the lines on the path. A complete bin must give an event at the
+// optical depth of the bin.
+void test_line_search_in_opacity_bins(const int nonemptymgi) {
+  std::println("line search in the opacity bins...");
+  if constexpr (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value()) {
+    return;  // this mode does not trace the lines
+  }
+  constexpr auto nu_of_binposition = [](const double binposition) {
+    return 1e8 * CLIGHT / (expopac_lambdamin + (binposition * expopac_deltalambda));
+  };
+  // the position of each line in bin widths from expopac_lambdamin, and its Sobolev optical depth
+  constexpr auto first_bin = 247;
+  constexpr auto last_bin = static_cast<double>(expopac_nbins - 1);
+  constexpr std::array line_binposition{247.2, 247.6, 248.5, 249.3, 249.7, last_bin + 0.25, last_bin + 1.25};
+  constexpr std::array line_tau{3., 0.5, 5., 0.4, 2., 1., 5.};
+  constexpr auto nlines = std::ssize(line_tau);
+
+  const double prop_time = globals::timesteps[globals::timestep].mid;
+  const double proper_time = prop_time / grid::get_lorentz_factor(nonemptymgi);
+  MPI_shared_array<double> line_nu(nlines);
+  MPI_shared_array<int> line_elementindex(nlines);
+  MPI_shared_array<float> line_B_ul(nlines);
+  MPI_shared_array<float> line_B_lu(nlines);
+  MPI_shared_array<float> bin_kappa(expopac_nbins * grid::get_nonempty_npts_model());
+  for (int lineindex = 0; lineindex < nlines; lineindex++) {
+    line_nu[lineindex] = nu_of_binposition(line_binposition[lineindex]);
+    line_B_ul[lineindex] = 0.F;
+    // each level has a population of one
+    line_B_lu[lineindex] = static_cast<float>(line_tau[lineindex] / (HCLIGHTOVERFOURPI * proper_time));
+  }
+  // the binned optical depth of a complete bin with the EXPANSION weights
+  std::vector<double> bin_tau(expopac_nbins, 0.);
+  for (int lineindex = 0; lineindex < nlines; lineindex++) {
+    if (const auto binindex = static_cast<ptrdiff_t>(line_binposition[lineindex]); binindex < expopac_nbins) {
+      bin_tau[binindex] += 1. - std::exp(-line_tau[lineindex]);
+    }
+  }
+  for (ptrdiff_t binindex = 0; binindex < expopac_nbins; binindex++) {
+    const double nu_lower = get_expopac_bin_nu_lower(binindex);
+    const double path_of_bin = CLIGHT * prop_time * (get_expopac_bin_nu_upper(binindex) - nu_lower) / nu_lower;
+    bin_kappa[(nonemptymgi * expopac_nbins) + binindex] =
+        static_cast<float>(bin_tau[binindex] / (grid::get_rho(nonemptymgi) * path_of_bin));
+  }
+
+  // use the lines of the test, and keep the state of the simulation
+  auto saved_linelist = std::move(globals::linelist);
+  auto saved_expansionopacities = std::move(expansionopacities);
+  auto saved_cellcache = std::exchange(globals::cellcache, std::vector<globals::CellCache>(1));
+  const int saved_nlines = std::exchange(globals::nlines, static_cast<int>(nlines));
+  MPI_shared_array<int> line_ionindex(nlines);
+  MPI_shared_array<int> line_uniquelevelindex_lower(nlines);
+  MPI_shared_array<int> line_uniquelevelindex_upper(nlines);
+  std::vector<double> levelpops(get_includedlevels(), 1.);
+  globals::linelist = globals::TransitionLines{
+      .nu = std::move(line_nu),
+      .elementindex = std::move(line_elementindex),
+      .ionindex = std::move(line_ionindex),
+      .uniquelevelindex_lower = std::move(line_uniquelevelindex_lower),
+      .uniquelevelindex_upper = std::move(line_uniquelevelindex_upper),
+      .B_ul = std::move(line_B_ul),
+      .B_lu = std::move(line_B_lu),
+  };
+  expansionopacities = std::move(bin_kappa);
+  auto& cacheslot = get_cellcache(nonemptymgi);
+  cacheslot.nonemptymgi = nonemptymgi;
+  cacheslot.alllevels_pops = levelpops;
+
+  // A packet moves from binposition_start to binposition_abort with the optical depth target tau_rnd.
+  // Return the ratio of the event distance to the abort distance, and the index of the line or -1 for no line event.
+  const auto find_event = [&](const double binposition_start, const double binposition_abort, const double tau_rnd,
+                              const double tau_cont = 0., const int next_trans = -1) -> std::pair<double, int> {
+    Packet pkt{};
+    pkt.pos = {0., 0., 0.};
+    pkt.dir = {1., 0., 0.};
+    pkt.prop_time = prop_time;
+    pkt.nu_cmf = nu_of_binposition(binposition_start);
+    pkt.nu_rf = pkt.nu_cmf;
+    pkt.e_cmf = 1.;
+    pkt.e_rf = 1.;
+    pkt.next_trans = next_trans;
+    const double nu_cmf_abort = nu_of_binposition(binposition_abort);
+    const double dnu_on_dl = -pkt.nu_cmf / (CLIGHT * prop_time);
+    const double abort_dist = get_linedistance(prop_time, pkt.nu_cmf, nu_cmf_abort, dnu_on_dl);
+    ContinuumOpacity chi_rpkt_cont{false};
+    chi_rpkt_cont.chi_escatter = tau_cont / abort_dist;
+    MacroAtomState mastate{};
+    const auto [edist, event_is_boundbound] = get_possible_event_expansion_opacity(
+        nonemptymgi, pkt, chi_rpkt_cont, mastate, tau_rnd, abort_dist, nu_cmf_abort, dnu_on_dl, 1.);
+    return {edist / abort_dist, (event_is_boundbound && edist <= abort_dist) ? mastate.activatingline : -1};
+  };
+  const auto finds_line = [&](const double binposition_start, const double binposition_abort, const double tau_rnd,
+                              const int lineindex) {
+    const auto [distance_ratio, event_lineindex] = find_event(binposition_start, binposition_abort, tau_rnd);
+    return event_lineindex == lineindex && (distance_ratio <= 1.) == (lineindex >= 0);
+  };
+
+  // the margins of the targets are larger than the change of the Sobolev optical depth along the path
+  check(finds_line(first_bin + 0.4, first_bin + 0.8, 0.48, 1), "a partial bin gives the line on the path");
+  check(finds_line(first_bin + 0.4, first_bin + 0.8, 0.53, -1), "a partial bin ignores the lines behind the packet");
+  check(finds_line(first_bin + 0.4, first_bin + 0.5, 0.01, -1), "a partial bin ignores the lines after the abort");
+  check(finds_line(first_bin + 0.7, first_bin + 0.8, 0.01, -1), "a path with no line has no event");
+
+  const double tau_after_complete_bin = 0.5 + bin_tau[first_bin + 1];
+  check(finds_line(first_bin + 0.4, first_bin + 2.8, tau_after_complete_bin - 0.05, 2),
+        "a complete bin gives an event below the optical depth of the bin");
+  check(finds_line(first_bin + 0.4, first_bin + 2.1, tau_after_complete_bin + 0.05, -1),
+        "a complete bin gives no event above the optical depth of the bin");
+  check(finds_line(first_bin + 0.4, first_bin + 2.8, tau_after_complete_bin + 0.35, 3),
+        "the last partial bin keeps the optical depth of the earlier bins");
+  check(finds_line(first_bin + 0.4, first_bin + 2.8, tau_after_complete_bin + 0.45, 4),
+        "the last partial bin adds the optical depth of a passed line");
+  check(finds_line(first_bin + 0.4, first_bin + 2.8, tau_after_complete_bin + 2.45, -1),
+        "the last partial bin gives no event above the optical depth of its lines");
+
+  check(finds_line(last_bin + 0.1, last_bin + 6., 0.95, 5), "the last bin of the grid gives its line");
+  check(finds_line(last_bin + 0.1, last_bin + 6., 1.05, -1), "a line beyond the last bin of the grid gives no event");
+
+  check(find_event(line_binposition[0], first_bin + 0.4, 0.01, 0., 0).second == 0,
+        "a packet on a line interacts with that line");
+  check(find_event(line_binposition[0], first_bin + 0.4, 0.01, 0., 1).second == -1,
+        "a packet does not interact with its emission line again");
+
+  // the continuum in a bin with no line on the path, and before and after a line
+  check_close(find_event(first_bin + 0.7, first_bin + 0.8, 0.2, 0.4).first, 0.5, 1e-9,
+              "a continuum event in a partial bin has the correct distance");
+  check_close(find_event(first_bin + 0.4, first_bin + 0.8, 0.1, 0.4).first, 0.25, 1e-9,
+              "a continuum event before a line has the correct distance");
+  check_close(find_event(first_bin + 0.4, first_bin + 0.8, 0.8, 0.4).first, 0.75, 5e-3,
+              "a continuum event after a line includes the optical depth of the line");
+
+  // restore the state of the simulation. The assignment needs an empty array.
+  {
+    const auto test_linelist = std::move(globals::linelist);
+  }
+  {
+    const auto test_expansionopacities = std::move(expansionopacities);
+  }
+  globals::linelist = std::move(saved_linelist);
+  expansionopacities = std::move(saved_expansionopacities);
+  globals::cellcache = std::move(saved_cellcache);
+  globals::nlines = saved_nlines;
+}
+
 // The NLTE solver, the thermal balance, and the cooling list must give the known solution of thermodynamic
 // equilibrium. The test starts MPI, because the initialisation of the shared arrays uses MPI barriers.
 // The tests leave out these terms:
@@ -3126,8 +3296,10 @@ void test_gas_state_in_thermodynamic_equilibrium(int& argc, char**& argv) {
     test_detailed_balance_of_rates(nonemptymgi, T_e);
     test_heating_and_cooling_rates(nonemptymgi);
     test_nlte_solution_is_saha_boltzmann(nonemptymgi);
+    test_decay_energy_after_expansion(nonemptymgi);
     test_decays_in_proper_time();
     test_pellet_decays_in_proper_time(nonemptymgi);
+    test_line_search_in_opacity_bins(nonemptymgi);
   }
   MPI_Finalize();
 }
@@ -3140,11 +3312,16 @@ auto main(int argc, char* argv[]) -> int {
   test_vector_geometry();
   test_expanding_shell_intersection();
   test_spherical_angle_boundary_intersections();
-  test_spherical_grid_boundary_distance();
-  test_spherical_grid_polar_sense();
-  test_spherical_grid_grazing_paths();
-  test_spherical_grid_paths_near_centre_and_axis();
-  test_cylindrical_grid_path_along_z_axis();
+  if (GRID_TYPE_OVERRIDE.has_value() || FORCE_SPHERICAL_ESCAPE_SURFACE) {
+    std::println(
+        "The options select a different propagation grid. The tests omit the spherical and cylindrical paths.");
+  } else {
+    test_spherical_grid_boundary_distance();
+    test_spherical_grid_polar_sense();
+    test_spherical_grid_grazing_paths();
+    test_spherical_grid_paths_near_centre_and_axis();
+    test_cylindrical_grid_path_along_z_axis();
+  }
   test_escapedirectionbin();
   test_frame_transform();
   test_zero_polarisation_intensity();
@@ -3152,6 +3329,7 @@ auto main(int argc, char* argv[]) -> int {
   test_random_sampling();
   test_item_replaces_sample();
   test_sample_rpkt_emission();
+  test_kappagrey_from_Ye();
   test_planck();
   test_nuclide_names();
   test_bateman();
@@ -3161,6 +3339,7 @@ auto main(int argc, char* argv[]) -> int {
   test_phixs_table_lookup();
   test_continuum_quantiles_structured_table();
   test_continuum_quantiles_zero_at_table_point();
+  test_continuum_quantiles_small_step();
   test_continuum_quantiles_range_below_last_table_point();
   test_continuum_distribution_independent();
   test_closest_transition_randomised();

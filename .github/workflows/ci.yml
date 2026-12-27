@@ -85,7 +85,6 @@ jobs:
     # The results of two pull requests that change the results do not add, so the combined code needs new checksums.
     # This job fails in seconds for such a merge group. The other jobs do not wait for it.
     # The merge queue removes the pull request only if this job is a required check.
-    # The job also stops a merge group whose tests/artistools_requirement.txt names no release of artistools.
     queue_checksums_base:
         if: github.event_name == 'merge_group'
         runs-on: ubuntu-26.04-arm
@@ -123,14 +122,23 @@ jobs:
                   echo "::error::Pull request ${pr_number} has checksums from an older main branch. Merge main into the branch. Let CI complete. Then run updatechecksums.yml."
                   exit 1
 
-            - name: Accept only a release of artistools in the merge group
+    # A pull request can name a branch of artistools, but main must name a release.
+    artistools_release:
+        if: github.event_name == 'merge_group' || github.ref == 'refs/heads/main'
+        runs-on: ubuntu-26.04-arm
+        timeout-minutes: 5
+        name: main names a release of artistools
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Accept only a release of artistools
               run: |
                   artistools_requirement=$(grep -v -e '^#' -e '^$' tests/artistools_requirement.txt)
                   if [[ ! "$artistools_requirement" =~ ^artistools(@latest|@[0-9][0-9A-Za-z.]*|==[0-9][0-9A-Za-z.]*)?$ ]]; then
                       echo "::error::tests/artistools_requirement.txt names '${artistools_requirement}', which is not a release of artistools. Release artistools. Then change the file to artistools@latest."
                       exit 1
                   fi
-                  echo "The merge group installs the artistools release '${artistools_requirement}'."
+                  echo "CI installs the artistools release '${artistools_requirement}'."
 
     testmodels:
         needs: text_only_change
@@ -388,6 +396,11 @@ jobs:
                       cmp "$RUNNER_TEMP/${basename}_twojobs.txt" "$RUNNER_TEMP/${basename}_onejob.txt"
                   done
                   trap - EXIT
+
+            - name: Compare the values of the Quickstart page with the test run
+              # docs/quickstart.md and docs/planning.md quote values of this test, e.g. the range of the arrival times
+              if: always() && matrix.testname == 'kilonova_1d' && inputs.testmode != 'ON' && env.TEXT_ONLY_CHANGE != 'true'
+              run: python3 scripts/check_docs.py --quickstart-testrun tests/${{ matrix.testname }}_testrun
 
             - name: Prepare for next steps
               if: always() && env.TEXT_ONLY_CHANGE != 'true'

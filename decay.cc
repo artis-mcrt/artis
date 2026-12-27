@@ -1160,6 +1160,17 @@ void add_custom_and_daughter_nuclides(const std::span<const int> custom_zlist,
       }
     }
   }
+  // the model gives the custom nuclides, and a radioactive nuclide without decay data does not decay
+  std::string model_nuclides_without_decay_data;
+  for (const auto [z, a] : std::views::zip(custom_zlist, custom_alist)) {
+    if (!nuc_exists(z, a)) {
+      model_nuclides_without_decay_data += std::format(" {}{}", get_elname(z), a);
+    }
+  }
+  if (!model_nuclides_without_decay_data.empty()) {
+    printlnlog("The model nuclides without decay data do not decay:{}", model_nuclides_without_decay_data);
+  }
+
   // add any required nuclides (assume they are stable)
   for (const auto& [z, a] : nuclides_ensure_list) {
     if (!nuc_exists(z, a)) {
