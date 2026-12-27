@@ -203,8 +203,12 @@ The setup script does these steps:
    `artisoptions_base.h` to the preset, so the log can compare the options with the committed preset.
 6. It changes some options with `setoption`.
 
-`tests/setupfuncs.sh` holds these functions, and also `setnlevelsmax`, which sets the maximum number of levels of each
-ion in `compositiondata.txt`.
+`tests/setupfuncs.sh` holds these functions of the setup scripts:
+
+- `getatomicdata` gets an atomic data archive;
+- `copypreset` copies a preset and makes the symlink `artisoptions_base.h`;
+- `setoption` changes the value of an option in `artisoptions.h`;
+- `setnlevelsmax` sets the maximum number of levels of each ion in `compositiondata.txt`.
 
 The setup script of a variant first copies the input folder of the other test. Then it copies its own input folder
 with `rsync --ignore-times`. The input folder must hold at least one file. Git keeps no empty folder.

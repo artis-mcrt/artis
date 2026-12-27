@@ -584,6 +584,8 @@ void require_increasing_shell_radii_at_tmin(const std::span<const double> vel_r_
 }
 
 void setup_grid_spherical_1d() {
+  assert_always(get_modelgridtype() == GridType::SPHERICAL1D);
+
   ncoordgrid = {get_npts_model(), 1, 1};
 
   ngrid = static_cast<ptrdiff_t>(ncoordgrid[0]) * ncoordgrid[1] * ncoordgrid[2];
@@ -600,6 +602,8 @@ void setup_grid_spherical_1d() {
 
 void setup_grid_cylindrical_2d() {
   require_subluminal_corners(sqrt(2 * pow2(globals::vmax)));
+
+  assert_always(get_modelgridtype() == GridType::CYLINDRICAL2D);
 
   ncoordgrid = ncoord_model;
   if (model_mirror_z) {
@@ -625,6 +629,7 @@ void setup_grid_cylindrical_2d() {
 // Set up a 2D spherical or a 3D spherical propagation grid with the cell edges of the model. A 2D spherical grid is
 // a 3D spherical grid with one phi cell from 0 to 2 pi, thus one geometry code serves both.
 void setup_grid_spherical() {
+  assert_always(has_spherical_angle_axes(get_modelgridtype()));
   assert_always(get_propgridtype() == get_modelgridtype());
 
   // The propagation grid of a mirrored model has the polar cells of both halves. The edges of the half with z < 0

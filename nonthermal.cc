@@ -86,10 +86,15 @@ struct ShellParams {
   double auger_g_accumulated = 0.;
 
   // probability of 0, 1, ..., NT_MAX_AUGER_ELECTRONS Auger electrons being ejected when the shell is ionised
-  std::array<double, NT_MAX_AUGER_ELECTRONS + 1> prob_num_auger{1.};
+  std::array<double, NT_MAX_AUGER_ELECTRONS + 1> prob_num_auger{};
 
   // the average kinetic energy released in Auger electrons after making a hole in this shell
   float en_auger_ev{NAN};
+
+  ShellParams() {
+    std::ranges::fill(prob_num_auger, 0.);
+    prob_num_auger[0] = 1.;
+  }
 };
 
 std::vector<ShellParams> colliondata;
@@ -244,9 +249,16 @@ auto calculate_ion_shell_occupancies(const int atomic_number, const int nbound,
   for (auto shellindex = 0ZU; shellindex < shellcount; shellindex++) {
     const int electronsinshell_neutral = element_shells_q_neutral.at(shellindex);
 
-    const int electronsinshell = std::min(electronsinshell_neutral, nbound - electron_count);
+    int electronsinshell = 0;
+    if ((electron_count + electronsinshell_neutral) <= nbound) {
+      electronsinshell = electronsinshell_neutral;
+    } else {
+      electronsinshell = nbound - electron_count;
+    }
+    assert_always(electronsinshell <= electronsinshell_neutral);
     element_shells_q[shellindex] = electronsinshell;
     electron_count += electronsinshell;
+    assert_always(electron_count <= nbound);
   }
 
   return element_shells_q;
@@ -494,6 +506,8 @@ void read_auger_data() {
             collionrow.prob_num_auger[a] =
                 (oldweight * collionrow.prob_num_auger[a]) + (newweight * (prob_num_auger[a] / prob_sum));
           }
+          const double prob_sum_final = std::ranges::fold_left(collionrow.prob_num_auger, 0.0, std::plus<>());
+          assert_always(fabs(prob_sum_final - 1.0) < 0.001);
 
           if (found_existing_data) {
             printlog("  same NL shell already has data from another X-ray shell. New g-weighted values: P(n_Auger)");
@@ -1845,6 +1859,7 @@ void sfmatrix_add_ionisation(std::span<double> sfmatrixuppertri, std::span<doubl
       assert_always(ionpot_ev >= SF_EMIN);
 
       const int xsstartindex = get_xs_ionisation_vector(vec_xs_ionisation, collionrow);
+      assert_always(xsstartindex >= 0);
       // The max in atan_integral below sets the antiderivative to zero for an epsilon below I, which keeps the energy
       // transfer physical. This max is necessary and not defensive: the lower limit (j - i) * DELTA_E of the first
       // integral is below I in the first columns of each row. Without the max, those terms include an energy transfer

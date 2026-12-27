@@ -104,14 +104,22 @@ struct RateMatrices {
 
     assert_always(std::cmp_less_equal(used_dim_squared, summed_rates.capacity()));
     summed_rates.resize(used_dim_squared);
+    assert_always(std::cmp_less_equal(used_dim_squared, rad_bb.capacity()));
     rad_bb.assign(used_dim_squared, 0.);
+    assert_always(std::cmp_less_equal(used_dim_squared, coll_bb.capacity()));
     coll_bb.assign(used_dim_squared, 0.);
+    assert_always(std::cmp_less_equal(used_dim_squared, ntcoll_bb.capacity()));
     ntcoll_bb.assign(used_dim_squared, 0.);
+    assert_always(std::cmp_less_equal(used_dim_squared, rad_bf.capacity()));
     rad_bf.assign(used_dim_squared, 0.);
+    assert_always(std::cmp_less_equal(used_dim_squared, coll_bf.capacity()));
     coll_bf.assign(used_dim_squared, 0.);
+    assert_always(std::cmp_less_equal(used_dim_squared, ntcoll_bf.capacity()));
     ntcoll_bf.assign(used_dim_squared, 0.);
+    assert_always(std::cmp_less_equal(used_dim_squared, autoion.capacity()));
     autoion.assign(used_dim_squared, 0.);
     if constexpr (ENABLE_CHARGE_TRANSFER_REACTIONS) {
+      assert_always(std::cmp_less_equal(used_dim_squared, chargetransfer.capacity()));
       chargetransfer.assign(used_dim_squared, 0.);
     }
   }

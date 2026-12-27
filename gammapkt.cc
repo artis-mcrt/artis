@@ -750,6 +750,7 @@ void transport_gamma(Packet& pkt, const double t2) {
   if ((boundarydist <= tdist) && (boundarydist <= edist)) {
     move_pkt_withtime(pkt, boundarydist / 2.);
 
+    // Move it into the new cell.
     if (chi_tot > 0) {
       update_gamma_dep(pkt, nonemptymgi, boundarydist);
     }

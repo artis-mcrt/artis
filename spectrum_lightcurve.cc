@@ -339,6 +339,7 @@ void init_spectra(Spectra& spectra, const std::string_view label, const double n
                   const bool do_emission_absorption, const bool do_true_emission) {
   // set up the frequency bins with a logarithmic spacing. The time bins are the timesteps.
 
+  assert_always(MNUBINS > 0);
   const double dlognu = (log(nu_max) - log(nu_min)) / MNUBINS;
 
   spectra.dlognu = dlognu;
@@ -357,19 +358,26 @@ void init_spectra(Spectra& spectra, const std::string_view label, const double n
   if (spectra.fluxalltimesteps.empty()) {
     spectra.fluxalltimesteps = MPI_shared_array<double>(globals::ntimesteps * MNUBINS);
   }
+  assert_always(std::ssize(spectra.fluxalltimesteps) == globals::ntimesteps * MNUBINS);
 
   if (do_emission_absorption) {
     if (spectra.absorptionalltimesteps.empty()) {
       spectra.absorptionalltimesteps =
           MPI_shared_array<double>(globals::ntimesteps * MNUBINS * get_nelements() * get_max_nions());
     }
+    assert_always(std::ssize(spectra.absorptionalltimesteps) ==
+                  globals::ntimesteps * MNUBINS * get_nelements() * get_max_nions());
 
     if (spectra.emissionalltimesteps.empty()) {
       spectra.emissionalltimesteps = MPI_shared_array<double>(globals::ntimesteps * MNUBINS * get_proccount());
     }
+    assert_always(std::ssize(spectra.emissionalltimesteps) == globals::ntimesteps * MNUBINS * get_proccount());
 
-    if (do_true_emission && spectra.trueemissionalltimesteps.empty()) {
-      spectra.trueemissionalltimesteps = MPI_shared_array<double>(globals::ntimesteps * MNUBINS * get_proccount());
+    if (do_true_emission) {
+      if (spectra.trueemissionalltimesteps.empty()) {
+        spectra.trueemissionalltimesteps = MPI_shared_array<double>(globals::ntimesteps * MNUBINS * get_proccount());
+      }
+      assert_always(std::ssize(spectra.trueemissionalltimesteps) == globals::ntimesteps * MNUBINS * get_proccount());
     }
   }
 

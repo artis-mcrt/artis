@@ -577,6 +577,7 @@ inline void MPI_Bcast_safe(R&& data, const int root, MPI_Comm comm) {
     const auto chunksize_mpitype = std::ssize(chunk_span) * sizefactor;
     assert_always(chunksize_mpitype <= MPI_COUNT_MAX);
     const auto int_chunksize_mpitype = static_cast<int>(chunksize_mpitype);
+    assert_always(std::cmp_equal(int_chunksize_mpitype, chunksize_mpitype));
     assert_always(MPI_Bcast(chunk_span.data(), int_chunksize_mpitype, mpi_datatype, root, comm) == MPI_SUCCESS);
     items_processed += chunksize;
   }
@@ -796,7 +797,10 @@ class ALIGNAS_AVOID_FALSE_SHARING PaddedMutex {
   constexpr PaddedMutex() = default;
 };
 
+static_assert(!align_to_avoid_false_sharing || alignof(PaddedMutex) >= DESTRUCTIVE_INTERFERENCE_SIZE);
 static_assert(!align_to_avoid_false_sharing || alignof(PaddedMutex) % DESTRUCTIVE_INTERFERENCE_SIZE == 0);
+static_assert(!align_to_avoid_false_sharing || sizeof(PaddedMutex) >= DESTRUCTIVE_INTERFERENCE_SIZE);
+static_assert(!align_to_avoid_false_sharing || sizeof(PaddedMutex) % DESTRUCTIVE_INTERFERENCE_SIZE == 0);
 
 class ScopedMutex {
  private:

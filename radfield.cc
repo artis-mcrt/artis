@@ -186,11 +186,14 @@ void add_detailed_line(const int lineindex) {
   detailed_linecount++;
   for (int nonemptymgi = 0; nonemptymgi < grid::get_nonempty_npts_model(); nonemptymgi++) {
     prev_Jb_lu_normed[nonemptymgi].push_back({.value = 0, .contribcount = -1});
+    assert_always(detailed_linecount == std::ssize(prev_Jb_lu_normed[nonemptymgi]));
 
     // zero_estimators() only clears the entries, so the slot must exist first
     Jb_lu_raw[nonemptymgi].push_back({.value = 0, .contribcount = 0});
+    assert_always(detailed_linecount == std::ssize(Jb_lu_raw[nonemptymgi]));
   }
   detailed_lineindices.push_back(lineindex);
+  assert_always(detailed_linecount == std::ssize(detailed_lineindices));
 }
 
 // get the normalised J value for a bin

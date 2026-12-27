@@ -420,6 +420,8 @@ auto find_decaypaths(const std::set<std::tuple<int, int>>& standard_and_custom_n
     assert_always(std::all_of(decaypath.nucindex.cbegin(), decaypath.nucindex.cend() - 1,
                               [](const auto nucindex) { return get_meanlife(nucindex) > 0.; }));
 
+    assert_always(decaypath.decaytypes.back() == DecayType::DECAYTYPE_NONE);
+
     // convert mean lifetimes to decay constants
     decaypath.lambdas.resize(decaypath.nucindex.size(), -1.);
     std::ranges::transform(decaypath.nucindex, decaypath.lambdas.begin(), [](const auto nucindex) {

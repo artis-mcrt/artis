@@ -183,6 +183,8 @@ static_assert(count_groundterm_levels(std::array{0., 0.0477, 0.0828, 0.1070, 0.1
               5);  // Fe II 6D9/2..1/2 then a4F
 static_assert(count_groundterm_levels(std::array{0., 0.0176, 0.0517, 0.0996, 0.1590, 2.9825, 3.0912},
                                       std::array{1.F, 3.F, 5.F, 7.F, 9.F, 1.F, 9.F}) == 5);  // Fe V 5D0..4 (normal)
+static_assert(count_groundterm_levels(std::array{0., 0.94, 0.96, 0.97}, std::array{7.F, 5.F, 1.F, 3.F}) ==
+              1);  // Cr I 7S3 then 5S2 then 5D0,1
 static_assert(count_groundterm_levels(std::array{0., 0., 0.0209, 1.4283}, std::array{4.F, 4.F, 6.F, 4.F}) ==
               1);  // repeated statistical weight ends the multiplet
 static_assert(count_groundterm_levels(std::array{0., 0.0254, 0.1091, 0.1652, 0.2124},
