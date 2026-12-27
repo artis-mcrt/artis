@@ -29,7 +29,9 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
   [Output files](outputfiles.md)).
 - `tar_rm_logs.sh`: the script archives the log files of the ranks into `logfiles.tar.zst`. It then removes them,
   except `output_0-0.txt`.
-- `rsyncnooutput.sh`: copy a {term}`model folder` with rsync, without the output files.
+- `rsyncnooutput.sh`: copy a {term}`model folder` with rsync, without the output files and the restart files. After a
+  job, `input.txt` holds the values of a resumed run. To start a new simulation in the copy, copy `input-newrun.txt` to
+  `input.txt`.
 - `new-model-folder.sh`: make a model folder with the ARTIS source in its subfolder `artis` and an `input.txt` from
   `input-template.txt`. The script clones the branch `release`, or with `--symlink` it makes a symlink to the source
   that holds the script.
