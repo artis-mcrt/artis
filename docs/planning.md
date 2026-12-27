@@ -190,9 +190,9 @@ the sum of the excited NLTE levels and of the superlevels over all ions:
 
 ## Reference costs
 
-The notes of each [release](https://github.com/artis-mcrt/artis/releases) give the core hours of two production runs.
-This table holds the values of the release `v2026.11.9`. Both runs used 960 cores of AMD EPYC 9654 processors on the
-Virgo cluster:
+This table gives the core hours of two production runs from the
+[notes of the release `v2026.11.9`](https://github.com/artis-mcrt/artis/releases/tag/v2026.11.9). Both runs used 960
+cores of AMD EPYC 9654 processors on the Virgo cluster:
 
 | Model | Mode | Time range [days] | `NUM_PACKETS` | Core hours |
 | --- | --- | --- | --- | --- |
