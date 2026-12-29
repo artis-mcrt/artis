@@ -142,8 +142,8 @@ MPI_shared_array<double> thermal_emission_line_part{};
   const auto proper_time_since_explosion =
       globals::timesteps[globals::timestep].mid / grid::get_lorentz_factor(nonemptymgi);
   const auto T_e = grid::Te_allcells[nonemptymgi];
-  // the target in the units of the summed weights
-  const double target =
+  // the sampled position within the summed weights nu B_nu (1 - exp(-tau)) of the lines of the bin
+  const double sampled_line_thermal_emission_weight =
       rng_uniform(rngstate) * bin_line_thermal_emission / get_line_thermal_emission_factor(nonemptymgi);
   const auto nu_lower = get_expopac_bin_nu_lower(binindex);
 
@@ -155,13 +155,13 @@ MPI_shared_array<double> thermal_emission_line_part{};
         lineindex, get_tau_sobolev(lineindex, levelpops, proper_time_since_explosion), T_e);
     weight_sum += weight;
     if (weight > 0.) {
-      if (weight_sum > target) {
+      if (weight_sum > sampled_line_thermal_emission_weight) {
         return lineindex;
       }
       last_lineindex_with_emission = lineindex;
     }
   }
-  // rounding kept the sum below the target
+  // rounding kept the sum below the sampled weight
   assert_always(last_lineindex_with_emission >= 0);
   return last_lineindex_with_emission;
 }
