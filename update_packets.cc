@@ -343,7 +343,10 @@ constexpr auto packetprop_update_required(const Packet& pkt, const double ts_end
 }
 
 // Return the id of the cell cache group that this packet belongs to, or an empty std::optional if the
-// packet does not use the cell cache at all (the types in nocache_packettypes, empty cells, thick cells).
+// packet does not use the cell cache at all. These packets do not use it:
+// - the types in nocache_packettypes;
+// - a pre-k-packet without THERMAL_EMISSION_AT_LINE_FREQUENCIES;
+// - a packet in an empty cell or in a thick cell.
 // In single-slot mode the group id is the nonemptymgi, because packets of a given cell must be processed
 // together while that cell occupies the rank's one cache slot. In multi-slot mode every cell has its own
 // persistent slot, so no partitioning is needed and all cache-using packets share group 0.

@@ -45,8 +45,8 @@ static_assert(get_expopac_bin_nu_lower(0) == get_expopac_bin_nu_upper(1));  // b
 // the options that read the expansionopacities array of each cell
 constexpr bool expansionopacities_array_on = RPKT_USE_BINNED_OPACITIES || VPKT_USE_BINNED_OPACITIES;
 
-// the options that need the binned opacities of each cell. The thermalisation option stores only the Planck
-// cumulative of the bins.
+// The options that need the binned opacities of each cell. The thermalisation option stores the cumulative thermal
+// emission of the bins, and with THERMAL_EMISSION_AT_LINE_FREQUENCIES also the line part of each bin.
 constexpr bool expopac_bins_on = expansionopacities_array_on || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value();
 
 // The thermal emission of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY uses the bin weights. A line-by-line r-packet
@@ -134,7 +134,7 @@ struct ThermalEmissionSample {
     -> ThermalEmissionSample;
 // The true absorption opacity [cm^2/g] of the continuum at nu: the free-free opacity plus the heating part of the
 // bound-free opacity. This is the continuum term of the thermal emission of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.
-auto calculate_kappa_continuum_trueabsorption(int nonemptymgi, double nu) -> double;
+auto calculate_kappa_continuum_true_absorption(int nonemptymgi, double nu) -> double;
 void allocate_binned_opacities();
 // Convert Sobolev line optical depths in each wavelength bin into a binned mass opacity. When requested, also
 // construct the Planck-weighted cumulative distribution used to sample thermal re-emission frequencies.
@@ -144,6 +144,8 @@ void calculate_binned_opacities(int nonemptymgi);
 void MPI_Bcast_binned_opacities(ptrdiff_t nstart_nonempty, ptrdiff_t ndo_nonempty, int root_node_id);
 // Walk the wavelength bins of RPKT_USE_BINNED_OPACITIES from the packet to nu_cmf_abort with the optical depth
 // tau_rnd. Return the distance to the event, or the largest double for no event, and true for a bound-bound event.
+// With THERMAL_EMISSION_AT_LINE_FREQUENCIES, the walk also sets pkt.next_trans: the line after the last line that the
+// packet reached in the bin of the line that emitted it, or -1 when the packet is past that bin.
 auto get_possible_event_expansion_opacity(int nonemptymgi, Packet& pkt, const ContinuumOpacity& chi_rpkt_cont,
                                           MacroAtomState& mastate, double tau_rnd, double nu_cmf_abort,
                                           double dnu_on_dl, double doppler) -> std::tuple<double, bool>;

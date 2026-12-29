@@ -19,13 +19,14 @@ CI also runs them for the NLTE nebular preset with these three relativistic opti
 - [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length)
 
 CI also runs them for the NLTE nebular preset with a
-[RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](options.md#rpkt_boundbound_thermalisation_probability) of 1,
-[THERMAL_EMISSION_AT_LINE_FREQUENCIES](options.md#thermal_emission_at_line_frequencies) true, and
-[RPKT_USE_BINNED_OPACITIES](options.md#rpkt_use_binned_opacities) true. With these options, the tests of the one-cell
-model also compare the sampled frequencies of the thermal emission with the Sobolev emission of each line and with the
-continuum emission of each wavelength bin. They also check the bin walk of a packet that a line emitted: the optical
-depth to the red edge of the bin leaves out the emitting line and the lines behind the packet, and the packet keeps
-its line position until it passes the red edge of the bin.
+[RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](options.md#rpkt_boundbound_thermalisation_probability) of 1 and
+[THERMAL_EMISSION_AT_LINE_FREQUENCIES](options.md#thermal_emission_at_line_frequencies) true, once with
+[RPKT_USE_BINNED_OPACITIES](options.md#rpkt_use_binned_opacities) true and once with false. With these options, the
+tests of the one-cell model also compare the sampled frequencies of the thermal emission with the Sobolev emission of
+each line and with the continuum emission of each wavelength bin. With the binned opacities, they also check the bin
+walk of a packet that a line emitted. The optical depth to the red edge of the bin is the sum of the Sobolev optical
+depths of the lines ahead of the packet, and the sum is the same when two steps divide the path. The packet keeps its
+line position until it passes the red edge of the bin.
 
 The last tests write a small model atom and a model with one cell into a temporary folder, and run the initialisation
 of `sn3d`. The cell has a Planck radiation field with T_R = T_e and a dilution factor W = 1. In this thermodynamic

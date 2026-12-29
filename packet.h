@@ -151,17 +151,20 @@ struct Packet {
   double e_cmf{0.};  // The energy the packet carries in the co-moving frame.
   double nu_rf{0.};  // The frequency in the rest frame.
   double e_rf{0.};  // The energy the packet carries in the rest frame.
-  int next_trans{-1};  // This keeps track of the next possible line interaction of a rpkt by storing
-                       // its linelist index (to overcome numerical problems in propagating the rpkts).
+  // The index in the line list of the next line that the r-packet can interact with. The index prevents a second
+  // interaction with the same line after a rounding error of nu_cmf. -1 means that the next step finds the line from
+  // nu_cmf. With RPKT_USE_BINNED_OPACITIES and THERMAL_EMISSION_AT_LINE_FREQUENCIES, the index is the next line of
+  // the line-by-line walk through the bin of the line that emitted the packet, and -1 when the packet is past that bin.
+  int next_trans{-1};
   // The number of electron scatterings of an r-packet since its last emission. A grey event in a thick cell also
   // adds one, because the code treats it as a coherent scattering. The grey opacity (see RPKT_GREY_TYPE) includes
   // the line opacity, so a grey event can also be a line interaction.
   int nscatterings{0};
 
   // The process of the MOST RECENT emission, one of the two keys exspec decomposes the spectra by (see
-  // trueemissiontype below). Overwritten by each emission rather than cleared when the packet re-enters the
-  // thermal pool, except under RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY, where the thermal frequency
-  // redistribution resets it to EMTYPE_NOTSET.
+  // trueemissiontype below). Each emission overwrites it, and the return to the thermal pool does not clear it. The
+  // thermal frequency redistribution of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY sets it to EMTYPE_NOTSET, or with
+  // THERMAL_EMISSION_AT_LINE_FREQUENCIES to the index of the line that emits the packet.
   int emissiontype{EMTYPE_NOTSET};
   // Position of the last emission (x,y,z). A scattering also sets it: electron scattering of an r-packet, and
   // Compton scattering of a gamma packet.
@@ -174,7 +177,8 @@ struct Packet {
   double absorptionfreq{};
   double stokes_q{0.};  // normalised Stokes q = Q/I
   double stokes_u{0.};  // normalised Stokes u = U/I
-  // The last emission out of the THERMAL POOL. A k-packet emission sets it. Scatterings and radiative macro-atom
+  // The last emission out of the THERMAL POOL. A k-packet emission sets it, and so does the thermal frequency
+  // redistribution of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY. Scatterings and radiative macro-atom
   // deactivations keep it, so it gives the escaped energy to the place of thermalisation, not to the last
   // scattering. Each site that hands the packet from the thermal pool to a macro-atom sets it to EMTYPE_NOTSET,
   // so the next radiative emission starts a fresh record. A collisional macro-atom deactivation to a k-packet

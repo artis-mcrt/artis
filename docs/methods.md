@@ -751,9 +751,10 @@ not become a k-packet. With the remaining probability, the packet scatters and k
       [LINE_BINNED_CAPPED_TAU_MAX](options.md#line_binned_capped_tau_max) select the weight of a line.
     - [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](options.md#rpkt_boundbound_thermalisation_probability) sets the
       thermalisation probability.
-    - [THERMAL_EMISSION_AT_LINE_FREQUENCIES](options.md#thermal_emission_at_line_frequencies) emits each thermal
-      packet at the frequency of a line, with the probability of the Sobolev emission of that line, instead of at a
-      uniform frequency within the wavelength bin. The packet then cannot interact with that line again.
+    - [THERMAL_EMISSION_AT_LINE_FREQUENCIES](options.md#thermal_emission_at_line_frequencies) emits the line part
+      of the thermal emission at the frequencies of the lines, each with the probability of the Sobolev emission of
+      that line, instead of at a uniform frequency within the wavelength bin. The continuum part keeps a uniform
+      frequency within the bin. The packet cannot interact with the line that emitted it again.
 - References:
     - the {term}`expansion opacity`: Eastman & Pinto (1993), ApJ, 412, 731-751, doi:10.1086/172957;
     - the line-binned opacity, and the thermal emission at the line frequencies (appendix B3): Fontes, Fryer,

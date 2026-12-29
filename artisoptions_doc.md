@@ -615,21 +615,30 @@ constexpr bool FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL;
 // No value keeps the macroatom.
 constexpr std::optional<float> RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY;
 
-// Emit each thermal r-packet of a cell that is not thick at the frequency of a line, instead of at a uniform frequency
-// within its wavelength bin. This needs a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY. In the Sobolev
-// approximation, a line i with the frequency nu_i emits
-// j_i = B_nu(nu_i, T_e) w(tau_i) nu_i / (c t)
-// per unit volume, time, and solid angle, where w is the weight of BINNED_OPACITY_LINE_WEIGHT (Fontes, Fryer,
-// Hungerford, Wollaeger & Korobkin 2020, MNRAS, 493, 4143-4171, doi:10.1093/mnras/staa485, appendix B3). The
-// thermal emission of a bin is the sum of these terms over its lines, times RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY,
-// plus the continuum term of the bin. sn3d selects a bin from the cumulative of these sums. In the bin, it selects the
-// continuum with the probability of the continuum term, and then a uniform frequency within the bin. Otherwise it
-// selects a line with a probability proportional to its term j_i, and emits the packet at the frequency of that
-// line. The emission type and the true emission type of the packet are then the index of the line. The packet starts
-// after that line in the line list, so it cannot interact with the line again. With RPKT_USE_BINNED_OPACITIES, the
-// opacity of the rest of the bin is the sum of the weights of the lines ahead of the packet while the packet is in the
-// bin of the emitting line, and not the fraction of the binned opacity.
-// The Sobolev optical depths of the lines are those at the middle of the timestep, as in the binned opacities.
+// Emit the line part of the thermal emission of a cell that is not thick at the frequencies of the lines, instead of
+// at a uniform frequency within each wavelength bin. This needs a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY
+// and the EXPANSION weight of BINNED_OPACITY_LINE_WEIGHT. In the Sobolev approximation, a line i with the frequency
+// nu_i emits
+// j_i = B_nu(nu_i, T_e) (1 - exp(-tau_i)) nu_i / (c t)
+// per unit volume, time, and solid angle (Fontes, Fryer, Hungerford, Wollaeger & Korobkin 2020, MNRAS, 493,
+// 4143-4171, doi:10.1093/mnras/staa485, appendix B3). The factor 1 - exp(-tau_i) is also the fraction that the line
+// absorbs from a packet that crosses it, so the emission and the absorption of each line are in balance.
+//
+// The thermal emission of a bin is the sum of these terms over its lines, times
+// RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY, plus the continuum term of the bin. sn3d selects a bin from the
+// cumulative of these sums. In the bin, it selects the continuum with the probability of the continuum term, and then
+// a uniform frequency within the bin. Otherwise it selects a line with a probability proportional to its term j_i, and
+// emits the packet at the frequency of that line. The emission type and the true emission type of the packet are then
+// the index of the line. The selection of the line reads each line of the bin, so a large line list makes each
+// thermal emission more expensive.
+//
+// The packet starts after the line that emitted it in the line list, so it cannot interact with that line again. With
+// RPKT_USE_BINNED_OPACITIES, the packet passes the rest of the bin of that line one line at a time, with the Sobolev
+// optical depth of each line at its resonance. The packet keeps this line position over a cell boundary and over the
+// end of a timestep. When the packet is past the red edge of the bin, the bin walk uses the binned opacities again.
+// The Sobolev optical depths of the thermal emission are those at the middle of the timestep, as in the binned
+// opacities.
+//
 // With false, the frequency is uniform within the bin, and the Planck function of each bin has its value at the
 // middle of the bin.
 constexpr bool THERMAL_EMISSION_AT_LINE_FREQUENCIES;
