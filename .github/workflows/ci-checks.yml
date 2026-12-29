@@ -212,9 +212,11 @@ jobs:
                   rm -f artisoptions.h
                   sed -E -e 's/(RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY);/\1 = 1.F;/' \
                       -e 's/(THERMAL_EMISSION_AT_LINE_FREQUENCIES) = false;/\1 = true;/' \
+                      -e 's/(RPKT_USE_BINNED_OPACITIES) = false;/\1 = true;/' \
                       artisoptions_nltenebular.h > artisoptions.h
                   grep "RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY = 1.F;" artisoptions.h
                   grep "THERMAL_EMISSION_AT_LINE_FREQUENCIES = true;" artisoptions.h
+                  grep "RPKT_USE_BINNED_OPACITIES = true;" artisoptions.h
                   make OPTIMIZE=OFF -j$(nproc) unittests
                   ./unittests
 

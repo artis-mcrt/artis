@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <tuple>
 
 #include "artisoptions.h"
 #include "constants.h"
@@ -141,6 +142,11 @@ void allocate_binned_opacities();
 // 161-178, doi:10.1086/155241.
 void calculate_binned_opacities(int nonemptymgi);
 void MPI_Bcast_binned_opacities(ptrdiff_t nstart_nonempty, ptrdiff_t ndo_nonempty, int root_node_id);
+// Walk the wavelength bins of RPKT_USE_BINNED_OPACITIES from the packet to nu_cmf_abort with the optical depth
+// tau_rnd. Return the distance to the event, or the largest double for no event, and true for a bound-bound event.
+auto get_possible_event_expansion_opacity(int nonemptymgi, Packet& pkt, const ContinuumOpacity& chi_rpkt_cont,
+                                          MacroAtomState& mastate, double tau_rnd, double nu_cmf_abort,
+                                          double dnu_on_dl, double doppler) -> std::tuple<double, bool>;
 auto calculate_chi_ffheat_nnionpart(int nonemptymgi) -> double;
 
 [[nodiscard]] constexpr auto get_linedistance(const double prop_time, const double nu_cmf, const double nu_trans,

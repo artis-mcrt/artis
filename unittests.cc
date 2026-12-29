@@ -3095,6 +3095,223 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
   grid::set_modelinitnucmassfrac(mgi, nucindex_ni56, initial_ni56_massfrac);
 }
 
+// With RPKT_USE_BINNED_OPACITIES, a packet that a line emitted must not interact with that line again. While the
+// packet is in the bin of the line, the bin walk sums the lines ahead of the packet instead of the binned opacity
+// of the whole bin (see get_chi_bb_lines_to_bin_edge() in rpkt.cc). The test measures the optical depth of the walk
+// to the red edge of the bin as the threshold of tau_rnd between an event and no event, and compares it with the
+// walk from the binned opacity. It also checks the line position of the packet after a step that ends inside the
+// bin and after a step that passes the red edge of the bin. The packet starts at the origin, where the comoving frame
+// is the rest frame, and moves outwards, so its comoving frequency decreases along the path.
+void test_binned_transport_after_line_emission(const int nonemptymgi, const std::span<const double> levelpops) {
+  if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES && RPKT_USE_BINNED_OPACITIES &&
+                BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION) {
+    std::println("binned transport after a line emission...");
+    const double t_mid = globals::timesteps[globals::timestep].mid;
+    const double proper_time = t_mid / grid::get_lorentz_factor(nonemptymgi);
+
+    // lambda (1 - exp(-tau)) of each line within the wavelength bins: the term of the line in the binned opacity
+    std::vector<double> line_opacity_terms(globals::nlines, 0.);
+    for (int lineindex = 0; lineindex < globals::nlines; lineindex++) {
+      const double nu_line = globals::linelist.nu[lineindex];
+      const double lambda_line = 1e8 * CLIGHT / nu_line;
+      if (lambda_line < expopac_lambdamin || lambda_line > expopac_lambdamax) {
+        continue;
+      }
+      const double n_l = levelpops[globals::linelist.uniquelevelindex_lower[lineindex]];
+      const double n_u = levelpops[globals::linelist.uniquelevelindex_upper[lineindex]];
+      const double tau_line = ((globals::linelist.B_lu[lineindex] * n_l) - (globals::linelist.B_ul[lineindex] * n_u)) *
+                              HCLIGHTOVERFOURPI * proper_time;
+      line_opacity_terms[lineindex] = lambda_line * -std::expm1(-std::max(tau_line, 0.));
+    }
+
+    // the sum of the terms of the lines of the bin binindex from lineindex_start that are at or below nu_cmf. The
+    // bins of calculate_binned_opacities() hold the lines with nu_lower <= nu < nu_upper, and the first bin also
+    // holds a line at its upper edge.
+    const auto sum_bin_terms = [&](const ptrdiff_t binindex, const int lineindex_start, const double nu_cmf) {
+      const double nu_lower = get_expopac_bin_nu_lower(binindex);
+      const double nu_upper = get_expopac_bin_nu_upper(binindex);
+      double sum = 0.;
+      for (int lineindex = lineindex_start; lineindex < globals::nlines; lineindex++) {
+        const double nu_line = globals::linelist.nu[lineindex];
+        const bool in_bin = (nu_line >= nu_lower) && ((nu_line < nu_upper) || (binindex == 0 && nu_line == nu_upper));
+        if (in_bin && nu_line <= nu_cmf) {
+          sum += line_opacity_terms[lineindex];
+        }
+      }
+      return sum;
+    };
+    const auto get_bin_of_line = [](const int lineindex) {
+      return get_linearbinindex(1e8 * CLIGHT / globals::linelist.nu[lineindex], expopac_lambdamin, expopac_deltalambda);
+    };
+
+    // The emitting line is the line with the largest sum of the terms of the lines after it in its bin, so that the
+    // walk sums lines ahead of the packet. If each bin has one line, it is the line with the largest term.
+    int emitting_lineindex = -1;
+    double largest_terms_after_line = -1.;
+    for (int lineindex = 0; lineindex < globals::nlines; lineindex++) {
+      if (line_opacity_terms[lineindex] <= 0.) {
+        continue;
+      }
+      const double terms_after_line =
+          sum_bin_terms(get_bin_of_line(lineindex), lineindex + 1, globals::linelist.nu[lineindex]);
+      if (terms_after_line > largest_terms_after_line ||
+          (terms_after_line == largest_terms_after_line &&
+           line_opacity_terms[lineindex] > line_opacity_terms[emitting_lineindex])) {
+        emitting_lineindex = lineindex;
+        largest_terms_after_line = terms_after_line;
+      }
+    }
+    check(emitting_lineindex >= 0, "the test cell has a line with optical depth");
+    const double nu_emitting_line = globals::linelist.nu[emitting_lineindex];
+    const auto binindex = get_bin_of_line(emitting_lineindex);
+    const double nu_lower = get_expopac_bin_nu_lower(binindex);
+    const double nu_upper = get_expopac_bin_nu_upper(binindex);
+    const double bin_terms_total = sum_bin_terms(binindex, 0, nu_upper);
+    std::println(
+        "  emitting line {} at {:.2f} Angstroms in bin {} ({:.0f} to {:.0f} Angstroms), lines after it hold "
+        "{:.3f} of the bin opacity",
+        emitting_lineindex, 1e8 * CLIGHT / nu_emitting_line, binindex, 1e8 * CLIGHT / nu_upper, 1e8 * CLIGHT / nu_lower,
+        largest_terms_after_line / bin_terms_total);
+
+    const Vec3d dir{1., 0., 0.};
+    const auto make_packet = [&](const Vec3d pos, const double prop_time, const double nu_cmf, const int next_trans) {
+      Packet pkt{};
+      pkt.type = TYPE_RPKT;
+      pkt.pos = pos;
+      pkt.dir = dir;
+      pkt.prop_time = prop_time;
+      pkt.nu_rf = nu_emitting_line;
+      pkt.nu_cmf = nu_cmf;
+      pkt.e_rf = 1.;
+      pkt.e_cmf = 1.;
+      pkt.next_trans = next_trans;
+      return pkt;
+    };
+
+    // The step of a packet that ends where the first-order Doppler shift gives the comoving frequency nu_cmf_end.
+    // With pos = x dir at the time t, nu_cmf = nu_rf (1 - x / (c t)). Returns the abort distance, the comoving
+    // frequency at the abort distance, and the frequency change per unit distance, as do_rpkt_step() defines them.
+    struct PacketStep {
+      double abort_dist;
+      double nu_cmf_abort;
+      double dnu_on_dl;
+    };
+    const auto make_step = [&](const Packet& pkt, const double nu_cmf_end) {
+      const double x_start = pkt.pos[0];
+      const double fraction = 1. - (nu_cmf_end / pkt.nu_rf);
+      const double abort_dist = ((fraction * CLIGHT * pkt.prop_time) - x_start) / (1. - fraction);
+      assert_always(abort_dist > 0.);
+      const Vec3d abort_pos{x_start + abort_dist, 0., 0.};
+      const double abort_time = pkt.prop_time + (abort_dist / CLIGHT_PROP);
+      const double nu_cmf_abort = pkt.nu_rf * calculate_doppler_nucmf_on_nurf(abort_pos, dir, abort_time);
+      return PacketStep{
+          .abort_dist = abort_dist,
+          .nu_cmf_abort = nu_cmf_abort,
+          .dnu_on_dl = (nu_cmf_abort - pkt.nu_cmf) / abort_dist,
+      };
+    };
+
+    const ContinuumOpacity no_continuum_opacity{};
+    const auto walk_finds_event = [&](const Packet& pkt_start, const PacketStep& step, const double tau_rnd) {
+      Packet pkt = pkt_start;
+      MacroAtomState mastate{};
+      const auto [edist, event_is_boundbound] = get_possible_event_expansion_opacity(
+          nonemptymgi, pkt, no_continuum_opacity, mastate, tau_rnd, step.nu_cmf_abort, step.dnu_on_dl, 1.);
+      const bool found = edist < std::numeric_limits<double>::max();
+      check(!found || event_is_boundbound, "an event of the bin walk without continuum opacity is bound-bound");
+      return found;
+    };
+
+    // the optical depth of the bin walk over a step that ends inside the bin: the walk finds an event for a smaller
+    // tau_rnd and no event for a larger one
+    const auto walk_optical_depth = [&](const Packet& pkt_start, const PacketStep& step) {
+      double tau_lower = 0.;
+      double tau_upper = 1.;
+      int ndoublings = 0;
+      while (walk_finds_event(pkt_start, step, tau_upper)) {
+        tau_upper *= 2.;
+        ndoublings++;
+        assert_always(ndoublings < 1000);
+      }
+      for (int iteration = 0; iteration < 100; iteration++) {
+        const double tau_mid = (tau_lower + tau_upper) / 2.;
+        if (walk_finds_event(pkt_start, step, tau_mid)) {
+          tau_lower = tau_mid;
+        } else {
+          tau_upper = tau_mid;
+        }
+      }
+      return (tau_lower + tau_upper) / 2.;
+    };
+
+    // the binned opacity of the bin is a float, so the ratio of the two walks has a rounding error near 1e-7
+    constexpr double tolerance = 1e-5;
+
+    // first step: from the emission to the middle of the rest of the bin
+    const auto pkt_emitted = make_packet({0., 0., 0.}, t_mid, nu_emitting_line, emitting_lineindex + 1);
+    const auto step_inside_bin = make_step(pkt_emitted, (nu_emitting_line + nu_lower) / 2.);
+    check(step_inside_bin.nu_cmf_abort > nu_lower && step_inside_bin.nu_cmf_abort < nu_emitting_line,
+          "the first step ends inside the bin");
+    auto pkt_binned = pkt_emitted;
+    pkt_binned.next_trans = -1;
+    const double tau_lines_ahead = walk_optical_depth(pkt_emitted, step_inside_bin);
+    const double tau_binned = walk_optical_depth(pkt_binned, step_inside_bin);
+    // the walk with the binned opacity covers the terms of the whole bin over the frequency interval of the bin. The
+    // walk from the line position covers the terms of the lines ahead of the packet over the interval to the red edge
+    const double expected_ratio = sum_bin_terms(binindex, emitting_lineindex + 1, nu_emitting_line) *
+                                  (nu_upper - nu_lower) / ((nu_emitting_line - nu_lower) * bin_terms_total);
+    std::println(
+        "  optical depth to the red edge: lines ahead of the packet {:.6e}, binned {:.6e}, ratio {:.6f} "
+        "(expected {:.6f})",
+        tau_lines_ahead, tau_binned, tau_lines_ahead / tau_binned, expected_ratio);
+    check(tau_binned > 0., "the binned opacity of the bin of the emitting line is positive");
+    check(std::abs(tau_lines_ahead - (expected_ratio * tau_binned)) <= tolerance * tau_binned,
+          "the bin walk after a line emission sums the lines after the emitting line");
+
+    // the step ends inside the bin without an event, so the packet keeps its line position
+    auto pkt_inside_bin = pkt_emitted;
+    MacroAtomState mastate{};
+    const auto [edist_no_event, event_is_boundbound_no_event] =
+        get_possible_event_expansion_opacity(nonemptymgi, pkt_inside_bin, no_continuum_opacity, mastate, 1e30,
+                                             step_inside_bin.nu_cmf_abort, step_inside_bin.dnu_on_dl, 1.);
+    check(edist_no_event == std::numeric_limits<double>::max() && !event_is_boundbound_no_event,
+          "a very large tau_rnd gives no event");
+    check(pkt_inside_bin.next_trans == emitting_lineindex + 1,
+          "the packet keeps its line position after a step that ends inside the bin of the emitting line");
+
+    // second step from the end of the first step: the lines between the emitting line and the packet are behind it
+    pkt_inside_bin.pos = {step_inside_bin.abort_dist, 0., 0.};
+    pkt_inside_bin.prop_time += step_inside_bin.abort_dist / CLIGHT_PROP;
+    pkt_inside_bin.nu_cmf = step_inside_bin.nu_cmf_abort;
+    const auto second_step_inside_bin = make_step(pkt_inside_bin, (pkt_inside_bin.nu_cmf + nu_lower) / 2.);
+    check(second_step_inside_bin.nu_cmf_abort > nu_lower && second_step_inside_bin.nu_cmf_abort < pkt_inside_bin.nu_cmf,
+          "the second step ends inside the bin");
+    auto pkt_inside_bin_binned = pkt_inside_bin;
+    pkt_inside_bin_binned.next_trans = -1;
+    const double tau_lines_ahead_second = walk_optical_depth(pkt_inside_bin, second_step_inside_bin);
+    const double tau_binned_second = walk_optical_depth(pkt_inside_bin_binned, second_step_inside_bin);
+    const double expected_ratio_second = sum_bin_terms(binindex, emitting_lineindex + 1, pkt_inside_bin.nu_cmf) *
+                                         (nu_upper - nu_lower) / ((pkt_inside_bin.nu_cmf - nu_lower) * bin_terms_total);
+    std::println("  second step: lines ahead of the packet {:.6e}, binned {:.6e}, ratio {:.6f} (expected {:.6f})",
+                 tau_lines_ahead_second, tau_binned_second, tau_lines_ahead_second / tau_binned_second,
+                 expected_ratio_second);
+    check(
+        std::abs(tau_lines_ahead_second - (expected_ratio_second * tau_binned_second)) <= tolerance * tau_binned_second,
+        "the bin walk of a later step sums the lines ahead of the packet");
+
+    // a step past the red edge of the bin ends the exclusion
+    auto pkt_past_edge = pkt_inside_bin;
+    const auto step_past_edge = make_step(pkt_past_edge, nu_lower - ((nu_upper - nu_lower) / 2.));
+    check(step_past_edge.nu_cmf_abort < nu_lower, "the third step ends in the next bin");
+    const auto [edist_past_edge, event_is_boundbound_past_edge] =
+        get_possible_event_expansion_opacity(nonemptymgi, pkt_past_edge, no_continuum_opacity, mastate, 1e30,
+                                             step_past_edge.nu_cmf_abort, step_past_edge.dnu_on_dl, 1.);
+    check(edist_past_edge == std::numeric_limits<double>::max() && !event_is_boundbound_past_edge,
+          "a very large tau_rnd gives no event over two bins");
+    check(pkt_past_edge.next_trans == -1, "the line position is -1 after the packet passes the red edge of the bin");
+  }
+}
+
 // With THERMAL_EMISSION_AT_LINE_FREQUENCIES, the thermal emission of the cell selects a line i with a probability
 // proportional to P gamma nu_i B_nu(nu_i, T_e) (1 - exp(-tau_i)) / (c t_mid rho), where P is the thermalisation
 // probability, and the continuum of a bin with a probability proportional to kappa_cont B_nu(nu_mid) delta_nu. The
@@ -3221,6 +3438,9 @@ void test_thermal_emission_at_line_frequencies(const int nonemptymgi) {
     }
     check(continuum_bin_counts_match, "the continuum emission of each bin follows kappa times the Planck function");
     check(continuum_uniform_within_bins, "the continuum emission is uniform within each bin");
+
+    // the cell cache slot refers to levelpops, so this test runs while levelpops exists
+    test_binned_transport_after_line_emission(nonemptymgi, levelpops);
   }
 }
 
