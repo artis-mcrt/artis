@@ -25,8 +25,6 @@ class AndersonAccelerator {
   using State = std::array<double, MAXN>;
   static constexpr std::size_t max_depth = MAXDEPTH;
 
-  explicit constexpr AndersonAccelerator(const std::size_t depth) : AndersonAccelerator(depth, MAXN) {}
-
   constexpr AndersonAccelerator(const std::size_t depth, const std::size_t dimension)
       : depth_requested_(depth), depth_(std::min({depth, MAXDEPTH, dimension})), dimension_(dimension) {}
 

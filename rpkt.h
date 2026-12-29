@@ -111,6 +111,15 @@ struct ContinuumOpacity {
 };
 
 DEVICE_FUNC void do_rpkt(Packet& pkt, double t2, ContinuumOpacity& chi_rpkt_cont);
+// Find the first event on the path with the binned opacities. Return the distance to the event and true for a
+// bound-bound event. A distance above abort_dist means that the path has no event. Only do_rpkt_step() and the unit
+// tests call this function. With THERMAL_EMISSION_AT_LINE_FREQUENCIES, the walk also sets pkt.next_trans: the line
+// after the last line that the packet reached in the bin of the line that emitted it, or -1 when the packet is past
+// that bin.
+auto get_possible_event_expansion_opacity(int nonemptymgi, Packet& pkt, const ContinuumOpacity& chi_rpkt_cont,
+                                          MacroAtomState& mastate, double tau_rnd, double abort_dist,
+                                          double nu_cmf_abort, double dnu_on_dl, double doppler)
+    -> std::tuple<double, bool>;
 DEVICE_FUNC void emit_rpkt(Packet& pkt, int emissiontype);
 // Count the r-packet emission of pkt, and make it the sample with the probability that keeps the sample uniform (see
 // SAMPLE_RPKT_EMISSION). Only emit_rpkt() calls this function, with pkt.rpkt_emission_sample. The unit tests give a
@@ -142,13 +151,6 @@ void allocate_binned_opacities();
 // 161-178, doi:10.1086/155241.
 void calculate_binned_opacities(int nonemptymgi);
 void MPI_Bcast_binned_opacities(ptrdiff_t nstart_nonempty, ptrdiff_t ndo_nonempty, int root_node_id);
-// Walk the wavelength bins of RPKT_USE_BINNED_OPACITIES from the packet to nu_cmf_abort with the optical depth
-// tau_rnd. Return the distance to the event, or the largest double for no event, and true for a bound-bound event.
-// With THERMAL_EMISSION_AT_LINE_FREQUENCIES, the walk also sets pkt.next_trans: the line after the last line that the
-// packet reached in the bin of the line that emitted it, or -1 when the packet is past that bin.
-auto get_possible_event_expansion_opacity(int nonemptymgi, Packet& pkt, const ContinuumOpacity& chi_rpkt_cont,
-                                          MacroAtomState& mastate, double tau_rnd, double nu_cmf_abort,
-                                          double dnu_on_dl, double doppler) -> std::tuple<double, bool>;
 auto calculate_chi_ffheat_nnionpart(int nonemptymgi) -> double;
 
 [[nodiscard]] constexpr auto get_linedistance(const double prop_time, const double nu_cmf, const double nu_trans,
@@ -240,7 +242,7 @@ static_assert(closest_transition(8., 0, test_closest_transition_linelist_nu) == 
 static_assert(closest_transition(8., 4, test_closest_transition_linelist_nu) == -1);  // no more line interactions
 
 // Whether a bound-free continuum contributes to the opacity of a cell, i.e. whether the cell contains enough
-// of the involved atomic species. See CellCache::allcont_nnlevel for how the cell cache stores the result.
+// of the involved atomic species. See CellCache::allcont_keepbits for how the cell cache stores the result.
 // nnetot is passed in rather than looked up here so that callers can hoist it out of their loop: it is
 // [[gnu::pure]] but defined in another translation unit, so LICM cannot lift it over a loop that stores.
 [[gnu::pure]] [[nodiscard]] inline auto keep_this_cont(const int element, const int ion, const int level,

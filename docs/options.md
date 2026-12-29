@@ -336,17 +336,15 @@ Select the quadrature of the rate coefficient integrals over the frequency range
 
 The values of the option select these quadratures:
 
-- false: adaptive 61-point Gauss-Kronrod quadrature over the frequency range of the integral. The quadrature compares its error estimate with a tolerance on the scale of the frequency interval in Hz, so it never divides the interval. A table has NPHIXSPOINTS table points, usually more than 61, so the quadrature does not resolve the structure of the cross section. For the Fe I ground state of a test data set with 500 table points in each table, the spontaneous recombination coefficient is 9% too low at 10000 K.
+- false: one 61-point Gauss-Kronrod quadrature over the whole frequency range. It does not resolve the structure of a cross section with more table points than that, so a coefficient can be wrong by some percent.
 
-- true: the composite Simpson rule with a sample at each table point and at the middle of each table interval. The integral over a table interval from nu_a to nu_b is (nu_b - nu_a) / 6 * (f(nu_a) + 4 f(nu_mid) + f(nu_b)). Here f is the integrand, and nu_mid is the middle of the interval. The rule needs about 16 times more evaluations of the integrand for 500 table points.
+- true: the composite Simpson rule with a sample at each table point and at the middle of each table interval. It resolves the cross section, but it needs more evaluations of the integrand. It is accurate only if a table interval is not wider than approximately k T / h, so the error increases at a low temperature.
 
 The frequency range of each integral starts at the threshold frequency nu_edge and ends at the last table point. For a phixsdata.txt file without phixsdata_v2.txt, it ends at 10 times nu_edge.
 
-The Simpson rule is accurate only when the Boltzmann factor of the integrand changes little in one table interval. Let x = h delta_nu / (k T), where delta_nu is the width of a table interval. For the Fe IV ground state of the same data set, x is 1.1 at 6000 K and 3.2 at 2000 K. At 6000 K, the spontaneous recombination coefficient of each continuum is within 0.05% of the sum of one Gauss-Kronrod quadrature for each table interval. At 2000 K, the spontaneous recombination coefficient of Fe IV is 2.7% too high, and its bound-free cooling coefficient is 6.9% too low. The Gauss-Kronrod quadrature of false has errors of 0.15% and 0.8% there.
+Do not use the value true with [PHIXS_CLASSIC_NO_INTERPOLATION](#phixs_classic_no_interpolation). The cross section then has a step at each table point, and the error of the Simpson rule can be tens of percent.
 
-With [PHIXS_CLASSIC_NO_INTERPOLATION](#phixs_classic_no_interpolation), the cross section is a step function with a step at each table point. The error of the Simpson rule is then up to 33% for the same data set. The rounding of each sample position selects the value at a step, so the result can also change by some percent between compilers and CPUs.
-
-A GPU build uses the Simpson rule for both values. For false, it has 2 * NPHIXSPOINTS + 1 equally spaced samples, and most of them do not lie on a table point. Neither quadrature has a break point at an edge of a radiation field bin, so the integrals with the binned radiation field keep an error from the steps of the field.
+A GPU build uses the Simpson rule for both values. For false, it has 2 * NPHIXSPOINTS + 1 equally spaced samples, and most of them do not lie on a table point.
 
 **Every preset:** `false`
 
@@ -650,7 +648,7 @@ Give each line of an ion with Boltzmann level populations at T_e the heat of a t
 
 Two groups of ions have such populations. The first group is the ions without NLTE levels. The second group is the ions of an element whose last NLTE solve in the cell fell back to LTE. For each line of these ions, the term of the collisional heating is the energy flow of a two-level macro atom: [n_l C_lu + (n_l B_lu - n_u B_ul) beta J_nu] dE C_ul / (beta A_ul + C_ul). With false, the term is n_u C_ul dE, so the lines of these ions have no net cooling.
 
-The first factor is the rate of the excitations of the upper level by collisions and by the net absorption of radiation. C_ul / (beta A_ul + C_ul) is the probability of a collisional de-excitation. The populations are the Boltzmann populations, as for the line opacity, so the formula is different from the statistical equilibrium of the two levels. It uses only the rates of the line, so it ignores the cascades through the other levels of the ion. It also has no term for a macro atom that an ionisation or a recombination activates.
+The first factor is the rate of the excitations of the upper level by collisions and by the net absorption of radiation. C_ul / (beta A_ul + C_ul) is the probability of a collisional de-excitation. The populations are the Boltzmann populations, as for the line opacity, so the formula is different from the statistical equilibrium of the two levels. It uses only the rates of the line, so it ignores the cascades through the other levels of the ion. It also has no term for a macro atom that an ionisation or a recombination activates. With a Planck field at T_e, the net cooling of a line is zero.
 
 The symbols of the formula are:
 
@@ -662,7 +660,7 @@ The symbols of the formula are:
 
 - dE: the energy of the line;
 
-- beta: the Sobolev escape probability of Kromer & Sim (2009), MNRAS, 398, 1809-1826, doi:10.1111/j.1365-2966.2009.15256.x;
+- beta: the Sobolev escape probability (1 - exp(-tau)) / tau of Kromer & Sim (2009), MNRAS, 398, 1809-1826, doi:10.1111/j.1365-2966.2009.15256.x, with the optical depth tau of the line at the middle of the timestep;
 
 - J_nu: the mean intensity of the radiation field model of the cell.
 
@@ -831,7 +829,7 @@ For example, with num_lte_timesteps = 2, timestep 2 has the approximation and ti
 
 The fractional change of nne per ion that gives a new Spencer-Fano solution in a later NLTE iteration of the same timestep. The value 0.5 means 50 percent, and nne per ion is nne divided by the total ion density.
 
-From timestep num_lte_timesteps + 1, the code solves the Spencer-Fano equation at the first NLTE iteration of each timestep. Before that timestep, the code uses the work function approximation. A later iteration of the same timestep keeps that solution, unless nne per ion changed by this fraction or more. A value of 0 gives a new solution at each iteration. With [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops), an iteration also makes a new solution after an element falls back to LTE or leaves the LTE fallback. This value has an effect only with NT_SPENCERFANO.
+From timestep num_lte_timesteps + 1, the code solves the Spencer-Fano equation at the first NLTE iteration of each timestep. A later iteration of the same timestep keeps that solution, unless nne per ion changed by this fraction or more. A value of 0 gives a new solution at each iteration. With [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops), an iteration also makes a new solution after an element falls back to LTE or leaves the LTE fallback. This value has an effect only with NT_SPENCERFANO.
 
 **Every preset:** `0.05`
 
@@ -1023,7 +1021,7 @@ With true, these quantities change:
 
 - the Sobolev optical depth of a line, tau = (B_lu n_l - B_ul n_u) (h c / 4 pi) t / gamma, because the comoving velocity gradient of a relativistic homologous flow is gamma / t in each direction (Jeffery 1995, ApJ, 440, 810-814, doi:10.1086/175315). The detailed line estimators of [DETAILED_LINE_ESTIMATORS_ON](#detailed_line_estimators_on) use the same time;
 
-- the adiabatic cooling rate 3 p gamma / t, and the time interval of [NLTE_TIME_DEPENDENT_FIRST_TIMESTEP](#nlte_time_dependent_first_timestep);
+- the adiabatic cooling rate 3 p gamma / t, and the time interval of [NLTE_TIME_DEPENDENT_FIRST_TIMESTEP](#nlte_time_dependent_first_timestep), which is a factor gamma shorter;
 
 - the decays and their energy release, which are slower by a factor gamma in the rest frame;
 

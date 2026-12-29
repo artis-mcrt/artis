@@ -10,8 +10,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <format>
 #include <functional>
@@ -441,12 +439,9 @@ void read_phixs_file(const int phixs_file_version, const int phixs_groundstate_i
     printlnlog(
         "using NPHIXSPOINTS = {} and NPHIXSNUINCREMENT = {:g} from phixsdata_v2.txt to interpolate phixsdata.txt data",
         globals::NPHIXSPOINTS, globals::NPHIXSNUINCREMENT);
-    last_phixs_nuovernuedge = (1.0 + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1)));
   } else if (phixs_file_version == 1) {
     globals::NPHIXSPOINTS = 100;
     globals::NPHIXSNUINCREMENT = .1;
-    // not exactly where the last point is, but classic integrals go from nu_edge to 10*nu_edge
-    last_phixs_nuovernuedge = 10;
     printlnlog("using NPHIXSPOINTS = {} and NPHIXSNUINCREMENT = {:g} set in input.cc", globals::NPHIXSPOINTS,
                globals::NPHIXSNUINCREMENT);
   } else {
@@ -461,7 +456,6 @@ void read_phixs_file(const int phixs_file_version, const int phixs_groundstate_i
           "NPHIXSNUINCREMENT, but the values are {} and {:g}",
           globals::NPHIXSPOINTS, globals::NPHIXSNUINCREMENT);
     }
-    last_phixs_nuovernuedge = (1.0 + (globals::NPHIXSNUINCREMENT * (globals::NPHIXSPOINTS - 1)));
   }
 
   int Z = -1;
@@ -754,6 +748,18 @@ void read_ion_transitions(std::istream& ftransitiondata, const int ion_transitio
   }
 }
 
+// skip the lines of the transition table of one ion
+void skip_ion_transitions(std::istream& ftransitiondata, const int ion_transition_count_in_file, const int atomicnumber,
+                          const int ionstage) {
+  std::string line;
+  for (int i = 0; i < ion_transition_count_in_file; i++) {
+    if (!getline(ftransitiondata, line)) {
+      fatal_crash("transitiondata.txt ends after {} of the {} transitions of Z={} ionstage {}", i,
+                  ion_transition_count_in_file, atomicnumber, ionstage);
+    }
+  }
+}
+
 void add_transitions_to_unsorted_linelist(const int element, const int ion,
                                           const std::span<const IonTransitionsInput> iontransitiontable,
                                           std::vector<TempLineTransitionInput>& temp_linelist,
@@ -794,9 +800,6 @@ void add_transitions_to_unsorted_linelist(const int element, const int ion,
       const int upperlevel = transition.upper;
       const int lowerlevel = transition.lower;
 
-      if ((lowerlevel >= nlevels) || (upperlevel >= nlevels)) {
-        continue;
-      }
       const double nu_trans = (ion_levels[upperlevel].epsilon - ion_levels[lowerlevel].epsilon) / H;
       if (!(nu_trans > 0)) {
         continue;
@@ -1132,16 +1135,11 @@ void read_autoion_data() {
 
   std::vector<globals::LevelAutoion> temp_allautoion;
 
-  // only the node leaders parse the file, counting transitions into rank-local arrays and publishing them to the
-  // node-shared arrays below
-  std::vector<int> temp_nautoiondowntrans;
-  std::vector<int> temp_allautoion_start;
   ptrdiff_t nautoion_stored = 0;  // for the collective node-shared allocation below
 
+  // only the node leaders parse the file. They write the start index and the transition count of each level into the
+  // node-shared arrays
   if (have_autoion_file && globals::rank_in_node == 0) {
-    temp_nautoiondowntrans.assign(uniquelevelcount, 0);
-    temp_allautoion_start.assign(uniquelevelcount, -1);
-
     printlnlog("Reading autoion.txt for autoionisation data.");
     auto autoionfile = istream_required("autoion.txt");
     std::string autoionline;
@@ -1240,11 +1238,12 @@ void read_autoion_data() {
 
       const auto lower_uniquelevelindex = get_uniquelevelindex(element, lowerion, lowerlevel);
 
-      if (temp_allautoion_start[lower_uniquelevelindex] < 0) {
+      auto& allautoion_start = alllevels_allautoion_start[lower_uniquelevelindex];
+      auto& nautoiondowntrans = alllevels_nautoiondowntrans[lower_uniquelevelindex];
+      if (allautoion_start < 0) {
         //  this is the first autoionizing transition for this level, so set the start index
-        temp_allautoion_start[lower_uniquelevelindex] = static_cast<int>(temp_allautoion.size());
-      } else if (temp_allautoion_start[lower_uniquelevelindex] + temp_nautoiondowntrans[lower_uniquelevelindex] !=
-                 std::ssize(temp_allautoion)) {
+        allautoion_start = static_cast<int>(temp_allautoion.size());
+      } else if (allautoion_start + nautoiondowntrans != std::ssize(temp_allautoion)) {
         // the readers of allautoion take the transitions of a level as one block from its start index
         fatal_crash(
             "autoion.txt: Z={} ionstage {} level {} has a transition after the transitions of a different "
@@ -1252,7 +1251,7 @@ void read_autoion_data() {
             get_atomicnumber(element), get_ionstage(element, lowerion), lowerlevel);
       }
 
-      temp_nautoiondowntrans[lower_uniquelevelindex] += 1;
+      nautoiondowntrans++;
 
       temp_allautoion.push_back({
           .autoion_A = static_cast<float>(transition_in.autoion_A),
@@ -1277,8 +1276,6 @@ void read_autoion_data() {
   globals::allautoion = MPI_shared_array<globals::LevelAutoion>(nautoion_stored);
   if (globals::rank_in_node == 0) {
     std::ranges::copy(temp_allautoion, globals::allautoion.begin());
-    std::ranges::copy(temp_nautoiondowntrans, alllevels_nautoiondowntrans.begin());
-    std::ranges::copy(temp_allautoion_start, alllevels_allautoion_start.begin());
   }
   MPI_Barrier_node();
   globals::alllevels.allautoion_start = std::move(alllevels_allautoion_start);
@@ -1338,7 +1335,6 @@ void read_phixs_data() {
   };
 
   // read in photoionisation cross sections
-  phixs_file_version_exists[0] = false;
   phixs_file_version_exists[1] = inputfile_exists(phixsdata_filenames[1]);
   phixs_file_version_exists[2] = inputfile_exists(phixsdata_filenames[2]);
 
@@ -1347,11 +1343,6 @@ void read_phixs_data() {
   if (!phixs_file_version_exists[1] && !phixs_file_version_exists[2]) {
     fatal_crash("the photoionisation data needs {} or {}. Put one of these files in the model folder.",
                 phixsdata_filenames[1], phixsdata_filenames[2]);
-  }
-  if (phixs_file_version_exists[1] && phixs_file_version_exists[2]) {
-    printlnlog(
-        "Reading two phixs files: Reading phixsdata_v2.txt first so we use NPHIXSPOINTS and NPHIXSNUINCREMENT from "
-        "phixsdata_v2.txt to interpolate the phixsdata.txt data");
   }
 
   // per phixs file version: lowest level of each included ion that the file supplies a cross-section table for,
@@ -1414,7 +1405,7 @@ void read_phixs_data() {
   // (the node-shared level lists are synchronised by the barrier)
   MPI_Bcast_safe(globals::NPHIXSPOINTS, 0, globals::mpi_comm_node);
   MPI_Bcast_safe(globals::NPHIXSNUINCREMENT, 0, globals::mpi_comm_node);
-  MPI_Bcast_safe(last_phixs_nuovernuedge, 0, globals::mpi_comm_node);
+  set_phixs_integration_range(phixs_file_version_exists[2]);
   MPI_Bcast_safe(globals::nbfcontinua, 0, globals::mpi_comm_node);
   MPI_Bcast_safe(globals::nbfcontinua_ground, 0, globals::mpi_comm_node);
   MPI_Barrier_node();
@@ -1691,13 +1682,7 @@ void read_levels_and_transitions(std::vector<TempEnergyLevel>& temp_alllevels,
       int transdata_ionstage_in = -1;
       int ion_transition_count_in_file = 0;
       while (transdata_Z_in != atomicnumber || transdata_ionstage_in != ionstage) {
-        // skip over table
-        for (int i = 0; i < ion_transition_count_in_file; i++) {
-          if (!getline(ftransitiondata, line)) {
-            fatal_crash("transitiondata.txt ends after {} of the {} transitions of Z={} ionstage {}", i,
-                        ion_transition_count_in_file, transdata_Z_in, transdata_ionstage_in);
-          }
-        }
+        skip_ion_transitions(ftransitiondata, ion_transition_count_in_file, transdata_Z_in, transdata_ionstage_in);
         // get_noncommentline to skip over blank lines
         if (!get_noncommentline(ftransitiondata, line)) {
           fatal_crash(
@@ -1723,12 +1708,7 @@ void read_levels_and_transitions(std::vector<TempEnergyLevel>& temp_alllevels,
       // load transition table for the current ion to temporary memory
       if (nlevelskept <= 1) {
         // we will not read in any transitions, just skip past these lines in the file
-        for (int i = 0; i < ion_transition_count_in_file; i++) {
-          if (!getline(ftransitiondata, line)) {
-            fatal_crash("transitiondata.txt ends after {} of the {} transitions of Z={} ionstage {}", i,
-                        ion_transition_count_in_file, atomicnumber, ionstage);
-          }
-        }
+        skip_ion_transitions(ftransitiondata, ion_transition_count_in_file, atomicnumber, ionstage);
       } else {
         // first nlevels_requiretransitions levels will be fully connected with higher levels
         // by addition of forbidden collisional transitions for any missing transitions
@@ -1985,13 +1965,10 @@ void read_atomicdata_files() {
 
   sort_temp_linelist(temp_linelist);
 
-  // create a shared level list and copy data across, freeing the local copy
   create_shared_levellist(temp_alllevels);
 
-  // create a linelist shared on node and then copy data across, freeing the local copy
   create_shared_linelist(temp_linelist);
 
-  // create the shared transitions list and point each transition at the sorted linelist
   create_shared_alltranslist(temp_alltranslist);
 
   for (int element = 0; element < get_nelements(); element++) {
@@ -2094,13 +2071,11 @@ void setup_nlte_levels() {
               get_atomicnumber(element), get_ionstage(element, ion), nlevels);
         }
 
-        // use the same definition as ion_has_superlevel(): autoionising levels get their own
-        // NLTE-solver slots, so they must not count towards needing a superlevel
+        // autoionising levels have their own NLTE-solver slots, so they do not count towards a superlevel
         const bool has_superlevel = ion_has_superlevel(element, ion);
         if (has_superlevel) {
-          // If there are more levels that the ground state + the number of NLTE levels then we need an extra
-          // slot to store data for the "superlevel", which is a representation of all the other levels that
-          // are not treated in detail.
+          // the extra slot holds the superlevel, which represents all levels that are not the ground level, not NLTE,
+          // and not autoionising
           globals::total_nlte_levels++;
           n_super_levels++;
         }
@@ -2196,7 +2171,6 @@ void read_parameterfile(std::span<Packet> packets) {
 #endif
     // half of the range keeps the sum with the rank offset below inside the 32-bit range of the seed
     pre_zseed = get_rng_random_seed() / 2;
-    // broadcast randomly-generated seed from rank 0 to all ranks
     MPI_Bcast_safe(pre_zseed, 0, MPI_COMM_WORLD);
     printlnlog("randomly-generated random number seed is {}", pre_zseed);
   }
@@ -2204,10 +2178,9 @@ void read_parameterfile(std::span<Packet> packets) {
   if (!packets.empty()) {
 #ifdef GPU_ON
     // Give every packet its own independently-seeded generator. Each rank starts at the index of its
-    // first packet in the NUM_PACKETS of all ranks, so that the seed ranges do not overlap. get_max_threads() is one
-    // for a GPU build, so spacing the ranks by 13 as the host generator below does would leave
-    // neighbouring ranks sharing all but 13 of their seeds, and two packets given the same seed
-    // follow identical histories because the grid state that they see is rank-invariant.
+    // first packet in the NUM_PACKETS of all ranks, so that the seed ranges do not overlap. With the
+    // rank_seed_step of the host generator below, neighbouring ranks would share most of their seeds. Two packets
+    // with the same seed follow identical histories because the grid state that they see is rank-invariant.
     const auto [firstpktindex_thisrank, npkts_thisrank] =
         get_range_chunk(NUM_PACKETS, globals::nprocs, globals::my_rank);
     assert_always(std::ssize(packets) <= npkts_thisrank);
@@ -2221,7 +2194,7 @@ void read_parameterfile(std::span<Packet> packets) {
     // This runs on the main thread only; OpenMP/stdpar worker threads get their own randomly-seeded
     // thread_local generators on first use (see get_rngstate()), so multi-threaded runs are not
     // reproducible (they also accumulate to shared memory in a non-deterministic order)
-    const auto rank_seed_step = std::int64_t{13} * get_max_threads();
+    constexpr std::int64_t rank_seed_step = 13;
     const auto seed_with_distinct_rank_rngstates =
         get_seed_with_distinct_rank_rngstates(pre_zseed, rank_seed_step, globals::nprocs);
     if (!seed_with_distinct_rank_rngstates.has_value()) {
@@ -2642,11 +2615,7 @@ auto calculate_timesteps(const TimeStepSizeMethod method, const double tmin, con
   return timesteps;
 }
 
-// initialise the timesteps
 void setup_timesteps() {
-  // t=globals::tmin is the start of the calculation. t=globals::tmax is the end of the calculation.
-  // globals::ntimesteps is the number of timesteps
-
   globals::timesteps = calculate_timesteps(TIMESTEP_SIZE_METHOD, globals::tmin, globals::tmax, globals::ntimesteps,
                                            TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS, TIMESTEP_SIZE_TRANSITION_TIME_DAYS);
 

@@ -26,9 +26,6 @@ if [ ! -x "$PIXI_HOME/envs/gxx/bin/g++" ]; then
 fi
 
 eval `spack load --first --sh openmpi%gcc`
-# ARTIS no longer uses GSL. An older version needs both of these lines.
-#eval `spack load --first --sh gsl%gcc`
-#export LD_LIBRARY_PATH=$(gsl-config --prefix)/lib/:$LD_LIBRARY_PATH
 
 # the line of the CPU type below uses this compiler
 export OMPI_CXX="$PIXI_HOME/envs/gxx/bin/g++"

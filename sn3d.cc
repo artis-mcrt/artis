@@ -28,15 +28,11 @@
 #include <memory>
 #include <print>
 #include <regex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <type_traits>
-
-#ifdef STDPAR_ON
-#include <ranges>
-#endif
-#include <span>
 #include <vector>
 
 #pragma clang unsafe_buffer_usage begin
@@ -100,22 +96,8 @@ void setup_cellcache() {
   assert_always(globals::nbfcontinua >= 0);
   const auto nbfcontinua = static_cast<size_t>(globals::nbfcontinua);
 
-  auto allphixstargetcount = 0ZU;
-  auto chtransblocksize = 0ZU;
-  for (int element = 0; element < get_nelements(); element++) {
-    const int nions = get_nions(element);
-    for (int ion = 0; ion < nions; ion++) {
-      const int nlevels = get_nlevels(element, ion);
-
-      for (int level = 0; level < nlevels; level++) {
-        allphixstargetcount += get_nphixstargets(element, ion, level);
-
-        const int ndowntrans = get_ndowntrans(element, ion, level);
-        const int nuptrans = get_nuptrans(element, ion, level);
-        chtransblocksize += ((2 * ndowntrans) + nuptrans);
-      }
-    }
-  }
+  // The macro-atom stores two rates for the downward transition and one rate for the upward transition of each line.
+  const auto chtransblocksize = 3 * static_cast<size_t>(globals::nlines);
   assert_always(chtransblocksize <= std::numeric_limits<int>::max());
 
   const auto nslots = static_cast<size_t>(num_cellcache_slots);
@@ -133,7 +115,7 @@ void setup_cellcache() {
   const auto nkeepwords = static_cast<size_t>(get_allcont_keepwordcount());
   backing.allcont_keepbits.allocate(static_cast<ptrdiff_t>(nkeepwords * nslots));
   backing.chi_ff_nnionpart.allocate(static_cast<ptrdiff_t>(nslots));
-  backing.allphixstargets_corrphotoioncoeff.allocate(static_cast<ptrdiff_t>(allphixstargetcount * nslots));
+  backing.allphixstargets_corrphotoioncoeff.allocate(static_cast<ptrdiff_t>(nbfcontinua * nslots));
 
   auto mem_usage_cellcache = 0ZU;
   for (int cellcachenum = 0; cellcachenum < num_cellcache_slots; cellcachenum++) {
@@ -157,7 +139,7 @@ void setup_cellcache() {
     cacheslot.allcont_keepbits = backing.allcont_keepbits.subspan(s * nkeepwords, nkeepwords);
     cacheslot.chi_ff_nnionpart = backing.chi_ff_nnionpart.subspan(s, 1);
     cacheslot.allphixstargets_corrphotoioncoeff =
-        backing.allphixstargets_corrphotoioncoeff.subspan(s * allphixstargetcount, allphixstargetcount);
+        backing.allphixstargets_corrphotoioncoeff.subspan(s * nbfcontinua, nbfcontinua);
 
     if (cellcache_singleslot && cellcachenum == globals::rank_in_node) {
       // the lazy mutex-guarded rate calculation is only used in single-slot mode, and each rank only
@@ -326,6 +308,8 @@ void write_deposition_file() {
   }
 
   if (my_rank == 0) {
+    const bool any_alpha_decay = decay::decaytype_is_used(decay::DECAYTYPE_ALPHA);
+    const bool any_betaminus_decay = decay::decaytype_is_used(decay::DECAYTYPE_BETAMINUS);
     const bool any_fission = decay::decaytype_is_used(decay::DECAYTYPE_SPONTFISSION);
 
     // each deposition.out column after the timestep number: the header name paired with the function computing
@@ -353,12 +337,36 @@ void write_deposition_file() {
         {.header = "gammadep_Lsun", .value = [](const auto& ts) { return ts.gamma_dep / ts.width / LSUN; }},
         {.header = "positrondep_Lsun", .value = [](const auto& ts) { return ts.positron_dep / ts.width / LSUN; }},
         {.header = "eps_positron_ana_Lsun", .value = [](const auto& ts) { return ts.eps_positron_ana_power / LSUN; }},
-        {.header = "elecdep_Lsun", .value = [](const auto& ts) { return ts.electron_dep / ts.width / LSUN; }},
-        {.header = "eps_elec_Lsun", .value = [](const auto& ts) { return ts.electron_emission / ts.width / LSUN; }},
-        {.header = "eps_elec_ana_Lsun", .value = [](const auto& ts) { return ts.eps_electron_ana_power / LSUN; }},
-        {.header = "alphadep_Lsun", .value = [](const auto& ts) { return ts.alpha_dep / ts.width / LSUN; }},
-        {.header = "eps_alpha_Lsun", .value = [](const auto& ts) { return ts.alpha_emission / ts.width / LSUN; }},
-        {.header = "eps_alpha_ana_Lsun", .value = [](const auto& ts) { return ts.eps_alpha_ana_power / LSUN; }},
+        {
+            .header = "elecdep_Lsun",
+            .value = [](const auto& ts) { return ts.electron_dep / ts.width / LSUN; },
+            .enabled = any_betaminus_decay,
+        },
+        {
+            .header = "eps_elec_Lsun",
+            .value = [](const auto& ts) { return ts.electron_emission / ts.width / LSUN; },
+            .enabled = any_betaminus_decay,
+        },
+        {
+            .header = "eps_elec_ana_Lsun",
+            .value = [](const auto& ts) { return ts.eps_electron_ana_power / LSUN; },
+            .enabled = any_betaminus_decay,
+        },
+        {
+            .header = "alphadep_Lsun",
+            .value = [](const auto& ts) { return ts.alpha_dep / ts.width / LSUN; },
+            .enabled = any_alpha_decay,
+        },
+        {
+            .header = "eps_alpha_Lsun",
+            .value = [](const auto& ts) { return ts.alpha_emission / ts.width / LSUN; },
+            .enabled = any_alpha_decay,
+        },
+        {
+            .header = "eps_alpha_ana_Lsun",
+            .value = [](const auto& ts) { return ts.eps_alpha_ana_power / LSUN; },
+            .enabled = any_alpha_decay,
+        },
         {
             .header = "eps_spfission_ana_Lsun",
             .value = [](const auto& ts) { return ts.eps_spfission_ana_power / LSUN; },
@@ -368,8 +376,13 @@ void write_deposition_file() {
         {
             .header = "Qdot_betaminus_ana_erg/s/g",
             .value = [&](const auto& ts) { return ts.qdot_betaminus / grid::ejecta_mass; },
+            .enabled = any_betaminus_decay,
         },
-        {.header = "Qdotalpha_ana_erg/s/g", .value = [&](const auto& ts) { return ts.qdot_alpha / grid::ejecta_mass; }},
+        {
+            .header = "Qdotalpha_ana_erg/s/g",
+            .value = [&](const auto& ts) { return ts.qdot_alpha / grid::ejecta_mass; },
+            .enabled = any_alpha_decay,
+        },
         {
             .header = "Qdotspfission_ana_erg/s/g",
             .value = [&](const auto& ts) { return ts.qdot_spfission / grid::ejecta_mass; },
@@ -392,10 +405,12 @@ void write_deposition_file() {
         {
             .header = "elecdep_discrete_Lsun",
             .value = [](const auto& ts) { return ts.electron_dep_discrete / ts.width / LSUN; },
+            .enabled = any_betaminus_decay,
         },
         {
             .header = "alphadep_discrete_Lsun",
             .value = [](const auto& ts) { return ts.alpha_dep_discrete / ts.width / LSUN; },
+            .enabled = any_alpha_decay,
         },
         {
             .header = "spfission_dep_discrete_Lsun",
@@ -415,6 +430,20 @@ void write_deposition_file() {
 
     for (int i = 0; i <= nts; i++) {
       const auto& ts = globals::timesteps[i];
+      if (!any_alpha_decay) {
+        assert_testmodeonly(ts.alpha_dep == 0.);
+        assert_testmodeonly(ts.alpha_dep_discrete == 0.);
+        assert_testmodeonly(ts.alpha_emission == 0.);
+        assert_testmodeonly(ts.eps_alpha_ana_power == 0.);
+        assert_testmodeonly(ts.qdot_alpha == 0.);
+      }
+      if (!any_betaminus_decay) {
+        assert_testmodeonly(ts.electron_dep == 0.);
+        assert_testmodeonly(ts.electron_dep_discrete == 0.);
+        assert_testmodeonly(ts.electron_emission == 0.);
+        assert_testmodeonly(ts.eps_electron_ana_power == 0.);
+        assert_testmodeonly(ts.qdot_betaminus == 0.);
+      }
       if (!any_fission) {
         assert_testmodeonly(ts.eps_spfission_ana_power == 0.);
         assert_testmodeonly(ts.qdot_spfission == 0.);
@@ -430,8 +459,7 @@ void write_deposition_file() {
     dep_file.close();
     assert_always(!dep_file.fail());  // e.g. a full disk
 
-    // std::filesystem::rename replaces an existing target atomically, so one call is sufficient.
-    // This saves one metadata operation on a network file system.
+    // the rename replaces an existing file atomically, so a reader never finds a partial deposition.out
     std::error_code ec;
     const auto tmppath = output_filepath("deposition.out.tmp");
     const auto finalpath = output_filepath("deposition.out");
@@ -478,8 +506,6 @@ void write_timestep_file() {
 }
 
 void mpi_communicate_grid_properties() {
-  const int nincludedions = get_includedions();
-  const auto nelements = get_nelements();
   for (int root = 0; root < globals::nprocs; root++) {
     MPI_Barrier_allranks();
 
@@ -509,42 +535,37 @@ void mpi_communicate_grid_properties() {
 
     MPI_Barrier_allranks();
     if (globals::rank_in_node == 0) {
-      MPI_Bcast_safe(grid::rho_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::Te_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::TJ_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::TR_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::W_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::nne_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::nnetot_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::kappagrey_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::grey_depth_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
-      MPI_Bcast_safe(grid::thick_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                     globals::mpi_comm_internode);
+      // The size of each array is a multiple of the number of non-empty cells.
+      const auto broadcast_cells_of_root = [&](auto& values_allcells) {
+        const ptrdiff_t nonempty_npts_model = grid::get_nonempty_npts_model();
+        assert_always(values_allcells.ssize() % nonempty_npts_model == 0);
+        const auto values_per_cell = values_allcells.ssize() / nonempty_npts_model;
+        MPI_Bcast_safe(
+            values_allcells.subspan(root_nstart_nonempty * values_per_cell, root_ndo_nonempty * values_per_cell),
+            root_node_id, globals::mpi_comm_internode);
+      };
+
+      broadcast_cells_of_root(grid::rho_allcells);
+      broadcast_cells_of_root(grid::Te_allcells);
+      broadcast_cells_of_root(grid::TJ_allcells);
+      broadcast_cells_of_root(grid::TR_allcells);
+      broadcast_cells_of_root(grid::W_allcells);
+      broadcast_cells_of_root(grid::nne_allcells);
+      broadcast_cells_of_root(grid::nnetot_allcells);
+      broadcast_cells_of_root(grid::kappagrey_allcells);
+      broadcast_cells_of_root(grid::grey_depth_allcells);
+      broadcast_cells_of_root(grid::thick_allcells);
       if constexpr (USE_MICROCLUMPING) {
-        MPI_Bcast_safe(grid::clumpfactor_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                       globals::mpi_comm_internode);
+        broadcast_cells_of_root(grid::clumpfactor_allcells);
       }
 
       if (USE_LUT_PHOTOION && globals::nbfcontinua_ground > 0) {
         assert_always(globals::corrphotoionrenorm.data() != nullptr);
-        MPI_Bcast_safe(globals::corrphotoionrenorm.subspan(root_nstart_nonempty * globals::nbfcontinua_ground,
-                                                           root_ndo_nonempty * globals::nbfcontinua_ground),
-                       root_node_id, globals::mpi_comm_internode);
+        broadcast_cells_of_root(globals::corrphotoionrenorm);
       }
 
       if (globals::total_nlte_levels > 0) {
-        MPI_Bcast_safe(nltepops_allcells.subspan(root_nstart_nonempty * globals::total_nlte_levels,
-                                                 root_ndo_nonempty * globals::total_nlte_levels),
-                       root_node_id, globals::mpi_comm_internode);
+        broadcast_cells_of_root(nltepops_allcells);
       }
 
       if constexpr (grid::NLTE_TRACK_SOLUTION_RANGES) {
@@ -554,33 +575,17 @@ void mpi_communicate_grid_properties() {
 
       if constexpr (NLTE_TIME_DEPENDENT_FIRST_TIMESTEP.has_value()) {
         // rank 0 writes the solution times of every cell into the restart file
-        MPI_Bcast_safe(solution_time_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty), root_node_id,
-                       globals::mpi_comm_internode);
+        broadcast_cells_of_root(solution_time_allcells);
       }
 
       // the packets of every node read the k-packet energy factor of every cell
-      MPI_Bcast_safe(kpkt::radiative_energy_factor_allcells.subspan(root_nstart_nonempty, root_ndo_nonempty),
-                     root_node_id, globals::mpi_comm_internode);
+      broadcast_cells_of_root(kpkt::radiative_energy_factor_allcells);
 
-      MPI_Bcast_safe(
-          grid::elem_meanweight_allcells.subspan(root_nstart_nonempty * nelements, root_ndo_nonempty * nelements),
-          root_node_id, globals::mpi_comm_internode);
-
-      MPI_Bcast_safe(
-          grid::elem_massfracs_allcells.subspan(root_nstart_nonempty * nelements, root_ndo_nonempty * nelements),
-          root_node_id, globals::mpi_comm_internode);
-
-      MPI_Bcast_safe(grid::ion_groundlevelpops_allcells.subspan(root_nstart_nonempty * nincludedions,
-                                                                root_ndo_nonempty * nincludedions),
-                     root_node_id, globals::mpi_comm_internode);
-
-      MPI_Bcast_safe(grid::ion_partfuncts_allcells.subspan(root_nstart_nonempty * nincludedions,
-                                                           root_ndo_nonempty * nincludedions),
-                     root_node_id, globals::mpi_comm_internode);
-
-      MPI_Bcast_safe(kpkt::ion_cooling_contribs_allcells.subspan(root_nstart_nonempty * nincludedions,
-                                                                 root_ndo_nonempty * nincludedions),
-                     root_node_id, globals::mpi_comm_internode);
+      broadcast_cells_of_root(grid::elem_meanweight_allcells);
+      broadcast_cells_of_root(grid::elem_massfracs_allcells);
+      broadcast_cells_of_root(grid::ion_groundlevelpops_allcells);
+      broadcast_cells_of_root(grid::ion_partfuncts_allcells);
+      broadcast_cells_of_root(kpkt::ion_cooling_contribs_allcells);
     }
 
     MPI_Barrier_allranks();
@@ -696,6 +701,10 @@ auto walltime_sufficient_for_timestep(const int nts, const int nts_prev, const i
 
     // communicate whatever decision the rank 0 process decided, just in case they differ
     MPI_Bcast_safe(enough_walltime_for_timestep, 0, MPI_COMM_WORLD);
+    if (globals::my_rank != 0) {
+      // the times of this rank can disagree with the decision of rank 0, so only rank 0 logs the comparison
+      return enough_walltime_for_timestep;
+    }
     if (enough_walltime_for_timestep) {
       printlnlog(
           "TIMED_RESTARTS: sn3d continues. The remaining time {} s is at least 1.5 times the time {:.1f} s of "
@@ -773,15 +782,11 @@ void zero_estimators() {
   std::ranges::fill(globals::dep_estimator_alpha, 0.);
 
   if constexpr (USE_LUT_PHOTOION) {
-    if (globals::nbfcontinua_ground > 0) {
-      std::ranges::fill(globals::gammaestimator, 0.);
-    }
+    std::ranges::fill(globals::gammaestimator, 0.);
   }
 
   if constexpr (USE_ION_BFHEATING_ESTIMATORS) {
-    if (globals::nbfcontinua_ground > 0) {
-      std::ranges::fill(globals::bfheatingestimator, 0.);
-    }
+    std::ranges::fill(globals::bfheatingestimator, 0.);
   }
 }
 
@@ -823,8 +828,6 @@ auto do_timestep(const int nts, std::vector<Packet>& packets, const int walltime
   zero_estimators();
 
   if (enough_walltime_for_timestep) {
-    // Now process the packets.
-
     update_packets(nts, packets);
     macroatom_write_timestep_text();
 
@@ -945,9 +948,8 @@ void setup_jobfolder() {
       }
     }
 
-    // clear out per-rank output files (and any leftover log symlink) from a previous run of this folder, so
-    // that e.g. a rerun with fewer ranks does not leave a mixture of new estimator files and stale ones from
-    // ranks that no longer exist. The loop also removes the combined files, e.g. estimators_allranks.out, and the
+    // remove the per-rank output files of an earlier attempt, because a continued job that starts again from the same
+    // timestep writes them again. The loop also removes the combined files, e.g. estimators_allranks.out, and the
     // parquet caches that artistools makes from the estimator files, so that no stale copy stays beside the new
     // files. The loop removes only exact matches of these filenames.
     for (const auto& entry : std::filesystem::directory_iterator(globals::jobfolder, ec)) {
@@ -1118,7 +1120,7 @@ auto parse_command_line(const int argc, char* const* argv) -> CommandLineOptions
       options.spectrum_times_days.push_back(spectrum_time_days);
     } else if (opt == 'w') {
       char* parse_end = nullptr;
-      const float walltime_limit_hours = strtof(optarg, &parse_end);  // NOLINT(misc-include-cleaner)
+      const double walltime_limit_hours = strtod(optarg, &parse_end);  // NOLINT(misc-include-cleaner)
       if (parse_end == optarg || *parse_end != '\0' || !std::isfinite(walltime_limit_hours) ||
           walltime_limit_hours <= 0.) {
         // silently accepting a bad value would disable the wall time limit instead of applying it
@@ -1131,7 +1133,7 @@ auto parse_command_line(const int argc, char* const* argv) -> CommandLineOptions
             progname, std::format("wall time limit of {} hours is outside the range of 1 second to {} seconds", optarg,
                                   std::numeric_limits<int>::max()));
       }
-      options.walltime_limit_seconds = static_cast<int>(walltime_limit_seconds_exact);
+      options.walltime_limit_seconds = static_cast<int>(std::round(walltime_limit_seconds_exact));
       options.walltime_limit_hours_str = optarg;
     } else if (opt == ':') {
       // NOLINTNEXTLINE(misc-include-cleaner)
@@ -1166,7 +1168,6 @@ void open_log_files_and_log_job_configuration(const CommandLineOptions& options)
 #pragma omp parallel
 #endif
   {
-    // initialise the thread and rank specific output file
     set_log_file(get_jobfolder_filepath(std::format("output_{}-{}.txt", globals::my_rank, get_thread_num())));
 
 #ifdef _OPENMP
@@ -1238,7 +1239,6 @@ void open_log_files_and_log_job_configuration(const CommandLineOptions& options)
 }
 
 void read_input_and_initialise_simulation(std::span<Packet> packets) {
-  // Read in parameters from input.txt
   read_parameterfile(packets);
 
   if (globals::simulation_continued_from_saved) {
@@ -1254,7 +1254,6 @@ void read_input_and_initialise_simulation(std::span<Packet> packets) {
     }
   }
 
-  // Read in parameters from vpkt.txt
   if constexpr (VPKT_ON) {
     vpkt::read_vpktparameterfile();
   }
@@ -1270,11 +1269,6 @@ void read_input_and_initialise_simulation(std::span<Packet> packets) {
   }
 
   printlnlog("timesteps {}", globals::ntimesteps);
-
-  // Precalculate the rate coefficients for spontaneous and stimulated recombination
-  // and for photoionisation. With the nebular approximation they only depend on T_e
-  // T_R and W. W is easily factored out. For stimulated recombination we must assume
-  // T_e = T_R for this precalculation.
 
   ratecoefficients_init();
 
@@ -1322,10 +1316,6 @@ void read_input_and_initialise_simulation(std::span<Packet> packets) {
 }
 
 void log_job_end(const bool terminate_early) {
-  // The main calculation is now over. The packets now have all stored the time, place and direction
-  // at which they left the grid. Also their rest frame energies and frequencies.
-  // sn3d has written the spectra and light curves. exspec can make them again from the packet files.
-
   MPI_Barrier_allranks();
 
   if (terminate_early) {

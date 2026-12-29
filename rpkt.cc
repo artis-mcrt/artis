@@ -10,7 +10,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <functional>
 #include <limits>
 #include <span>
@@ -187,8 +186,9 @@ auto get_nu_cmf_abort(const Vec3d& pos, const Vec3d& dir, const double prop_time
   return nu_cmf_abort;
 }
 
-// Find the first line or continuum event before nu_cmf_abort or abort_dist. Return the distance to the event, the
-// value for pkt.next_trans, true for a line event, and the sum of the Sobolev optical depths of the passed lines.
+// Find the first line or continuum event before nu_cmf_abort or abort_dist.
+// Return the distance, the next line index, the flag for a line event and the optical depth of the lines already
+// passed.
 auto get_possible_event(const int nonemptymgi, const Packet& pkt, const ContinuumOpacity& chi_rpkt_cont,
                         MacroAtomState& mastate,
                         const double tau_rnd,  // random optical depth until which the packet travels
@@ -272,6 +272,180 @@ auto get_possible_event(const int nonemptymgi, const Packet& pkt, const Continuu
   }
 }
 
+// Return the index of the first line on the path in the bin, or the size of the list if there is no such line.
+constexpr auto first_line_in_bin(const std::span<const double> linelistnu, const ptrdiff_t binindex,
+                                 const double nu_cmf, const int next_trans, const double nu_cmf_abort) -> int {
+  // calculate_expansion_opacities() assigns a line on a shared edge to the bin at the higher frequency.
+  const auto nu_upper = get_expopac_bin_nu_upper(binindex);
+  const auto first_line =
+      binindex > 0 && nu_cmf >= nu_upper
+          ? std::ranges::upper_bound(linelistnu, nu_upper, std::ranges::greater{})
+          : std::ranges::lower_bound(linelistnu, std::min(nu_cmf, nu_upper), std::ranges::greater{});
+  // Keep the line position of the packet to exclude its emission line.
+  const auto lineindex = std::max(next_trans, static_cast<int>(first_line - linelistnu.begin()));
+  const auto nlines = static_cast<int>(linelistnu.size());
+  const auto nu_lower = std::max(get_expopac_bin_nu_lower(binindex), nu_cmf_abort);
+  return lineindex < nlines && linelistnu[lineindex] >= nu_lower ? lineindex : nlines;
+}
+
+static_assert([] {
+  constexpr auto last_bin = expopac_nbins - 1;
+  // the frequency at a distance in bin widths from the lower wavelength edge of the last bin
+  constexpr auto nu = [](const double binwidths_from_edge) {
+    return 1e8 * CLIGHT /
+           (expopac_lambdamin + ((static_cast<double>(last_bin) + binwidths_from_edge) * expopac_deltalambda));
+  };
+  // a line on the edge, a line in the last bin, and a line beyond the last bin
+  constexpr std::array lines{nu(0.), nu(0.25), nu(1.25)};
+  return first_line_in_bin(lines, last_bin, nu(0.5), -1, nu(6.)) == 3 &&
+         first_line_in_bin(lines, last_bin, nu(0.), -1, nu(6.)) == 1 &&
+         first_line_in_bin(lines, last_bin, nu(0.), -1, nu(0.125)) == 3 &&
+         first_line_in_bin(lines, last_bin, nu(0.25), 2, nu(6.)) == 3;
+}());
+
+}  // anonymous namespace
+
+// NOLINTNEXTLINE(misc-const-correctness): get_rngstate() needs a Packet that is not const on the GPU
+auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, const ContinuumOpacity& chi_rpkt_cont,
+                                          MacroAtomState& mastate, const double tau_rnd, const double abort_dist,
+                                          const double nu_cmf_abort, const double dnu_on_dl, const double doppler)
+    -> std::tuple<double, bool> {
+  auto pos = pkt.pos;
+  const auto nu_rf = pkt.nu_rf;
+  auto nu_cmf = pkt.nu_cmf;
+  const auto e_rf = pkt.e_rf;
+  auto e_cmf = pkt.e_cmf;
+  auto prop_time = pkt.prop_time;
+
+  assert_always(get_cellcache(nonemptymgi).nonemptymgi == nonemptymgi);
+  double dist = 0.;
+  double tau = 0.;
+  // -1 means below the wavelength grid, in which case there is continuum opacity but no binned opacity
+  const auto binindex_start =
+      std::max(get_linearbinindex(1e8 * CLIGHT / nu_cmf, expopac_lambdamin, expopac_deltalambda), -1Z);
+
+  if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+    // A line position next_trans >= 0 means that the packet is in the bin of the line that emitted it, which is the
+    // line before next_trans. After an empty or a thick cell, the packet can be past the red edge of that bin.
+    if (pkt.next_trans >= 0 && get_linearbinindex(1e8 * CLIGHT / globals::linelist.nu[std::max(pkt.next_trans - 1, 0)],
+                                                  expopac_lambdamin, expopac_deltalambda) != binindex_start) {
+      pkt.next_trans = -1;
+    }
+  }
+
+  for (auto binindex = binindex_start; binindex < expopac_nbins; binindex++) {
+    // binindex could be -1, in which case we have only the continuum opacity and no binned opacity
+    const auto next_bin_edge_nu = (binindex < 0) ? get_expopac_bin_nu_upper(0) : get_expopac_bin_nu_lower(binindex);
+    const auto binedgedist = get_linedistance(prop_time, nu_cmf, next_bin_edge_nu, dnu_on_dl);
+
+    const double chi_cont = chi_rpkt_cont.total() * doppler;
+    double chi_bb_expansionopac = 0.;
+    if (binindex >= 0) {
+      // opacity in units of [cm^2/g]
+      const auto kappa = expansionopacities[(nonemptymgi * expopac_nbins) + binindex];
+      // absorption coefficient in units of [1/cm]
+      chi_bb_expansionopac =
+          kappa * grid::get_rho(nonemptymgi) * get_expopac_pathfactor(prop_time, next_bin_edge_nu, dnu_on_dl);
+    }
+
+    const double chi_tot = chi_cont + chi_bb_expansionopac;
+
+    double tau_bin = chi_tot * binedgedist;
+    const double distance_in_bin = std::min(binedgedist, abort_dist - dist);
+    if constexpr (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value()) {
+      if (THERMAL_EMISSION_AT_LINE_FREQUENCIES && pkt.next_trans >= 0) {
+        // The packet is in the bin of the line that emitted it, so the walk through the rest of this bin is line by
+        // line from next_trans, with the Sobolev optical depth of each line at its resonance. The lines behind the
+        // packet are then excluded, and the optical depth of each line ahead is the same for any division of the path
+        // into steps. The binned opacity of the bin would include the lines behind the packet.
+        assert_testmodeonly(dist == 0.);
+        const auto [edist_in_bin, next_trans_after_bin, event_is_boundbound, tau_lines] =
+            get_possible_event(nonemptymgi, pkt, chi_rpkt_cont, mastate, tau_rnd - tau, distance_in_bin,
+                               std::max(next_bin_edge_nu, nu_cmf_abort), dnu_on_dl, doppler, globals::linelist);
+        // nlines + 1 marks a continuum event after the last line
+        pkt.next_trans = std::min(next_trans_after_bin, globals::nlines);
+        if (!(edist_in_bin > distance_in_bin)) {
+          return {edist_in_bin, event_is_boundbound};
+        }
+        if (distance_in_bin < binedgedist) {
+          // the step ends inside the bin, so the packet keeps its line position
+          return {std::numeric_limits<double>::max(), false};
+        }
+        // the packet passes the red edge of the bin, so the next bins use the binned opacity
+        pkt.next_trans = -1;
+        tau_bin = tau_lines + (chi_cont * binedgedist);
+      } else if (tau_bin > tau_rnd - tau) {
+        const auto edist = std::max(dist + ((tau_rnd - tau) / chi_tot), 0.);
+        // strict comparison, so that a draw of exactly zero cannot select the bound-bound channel
+        // when its opacity is zero (rng_uniform() rejects one but can return zero). Otherwise a
+        // wavelength bin with no line opacity could take the thermalisation branch, and in a cell
+        // with no line opacity at all the Planck sampling that follows has nothing to sample from.
+        const bool event_is_boundbound = rng_uniform(get_rngstate(pkt)) < chi_bb_expansionopac / chi_tot;
+        return {edist, event_is_boundbound};
+      }
+    } else if (chi_bb_expansionopac == 0.) {
+      // This also covers a packet that starts below the first wavelength bin.
+      if (chi_cont > 0. && chi_cont * distance_in_bin >= tau_rnd - tau) {
+        return {dist + ((tau_rnd - tau) / chi_cont), false};
+      }
+    } else if (tau_bin >= tau_rnd - tau || distance_in_bin < binedgedist ||
+               (binindex == binindex_start && nu_cmf < get_expopac_bin_nu_upper(binindex))) {
+      // A partial bin can contain lines that the packet cannot reach. Trace only the part of the bin on the path.
+      auto pkt_bin_start = pkt;
+      pkt_bin_start.nu_cmf = nu_cmf;
+      // The retrace runs at the time of the packet, the same as the bin walk above. The bin opacity holds the
+      // Sobolev optical depths at t_mid over a path length of c t_mid. The bin walk multiplies it by the path
+      // length at the packet time, so the bin optical depth scales with t / t_mid. The line-by-line Sobolev
+      // optical depths scale in the same way with the packet time. A retrace at t_mid would instead give each
+      // line distance a scale of t_mid / t.
+      pkt_bin_start.prop_time = prop_time;
+      pkt_bin_start.next_trans =
+          first_line_in_bin(globals::linelist.nu, binindex, pkt.nu_cmf, pkt.next_trans, nu_cmf_abort);
+      const auto [edist_in_bin, next_trans_after_bin, event_is_boundbound, tau_lines] =
+          get_possible_event(nonemptymgi, pkt_bin_start, chi_rpkt_cont, mastate, tau_rnd - tau, distance_in_bin,
+                             std::max(next_bin_edge_nu, nu_cmf_abort), dnu_on_dl, doppler, globals::linelist);
+      if (!(edist_in_bin > distance_in_bin)) {
+        return {dist + edist_in_bin, event_is_boundbound};
+      }
+      // Continue with the same optical depth target. Only the lines that the packet passed contribute.
+      tau_bin = tau_lines + (chi_cont * distance_in_bin);
+    }
+    if (!RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value() && distance_in_bin < binedgedist) {
+      return {std::numeric_limits<double>::max(), false};
+    }
+
+    tau += tau_bin;
+    dist += binedgedist;
+
+    if constexpr (!USE_RELATIVISTIC_DOPPLER_SHIFT) {
+      move_pkt_withtime(pos, pkt.dir, prop_time, nu_rf, nu_cmf, e_rf, e_cmf, binedgedist);
+    } else {
+      // avoid move_pkt_withtime() to skip the standard Doppler shift calculation
+      // and use the linear approx instead
+      prop_time += binedgedist / CLIGHT_PROP;
+      nu_cmf = pkt.nu_cmf + (dnu_on_dl * dist);  // equals next_bin_edge_nu up to rounding
+      assert_testmodeonly(nu_cmf <= pkt.nu_cmf);
+    }
+
+    if (nu_cmf <= nu_cmf_abort) {
+      // hit edge of cell or timestep limit
+      return {std::numeric_limits<double>::max(), false};
+    }
+  }
+
+  // no more binned opacity bins (the packet is redshifting past the red end of the wavelength
+  // grid), but the continuum processes (electron scattering, bound-free, free-free) still provide
+  // opacity, so sample the remaining optical depth against them (cf. the vpkt tracer, which adds
+  // the continuum opacity independently of the binned opacity range)
+  const double chi_cont = chi_rpkt_cont.total() * doppler;
+  if (chi_cont > 0.) {
+    return {dist + ((tau_rnd - tau) / chi_cont), false};
+  }
+  return {std::numeric_limits<double>::max(), false};
+}
+
+namespace {
+
 // Give an r-packet a new direction that is isotropic in the comoving frame, and set its rest-frame frequency and
 // energy. The packet is then unpolarised.
 DEVICE_FUNC void set_isotropic_cmf_direction(Packet& pkt) {
@@ -284,8 +458,6 @@ DEVICE_FUNC void set_isotropic_cmf_direction(Packet& pkt) {
   // negative time since we want the backwards transformation here
 
   pkt.dir = angle_ab(dir_cmf, vel_vec);
-
-  // set the rest-frame energy and frequency
 
   set_pkt_restframe_from_cmf(pkt);
 
@@ -379,8 +551,6 @@ void electron_scatter_rpkt(Packet& pkt) {
   // Check unit vector
   assert_testmodeonly(fabs(vec_len(pkt.dir) - 1.) < 1.e-6);
 
-  // set the rest-frame energy and frequency
-
   set_pkt_restframe_from_cmf(pkt);
 
   // a scattering keeps emissiontype (see emit_rpkt()), but it sets the position and the time of the last emission
@@ -406,8 +576,6 @@ void rpkt_event_continuum(Packet& pkt, ContinuumOpacity& chi_rpkt_cont) {
   const double chi_escatter = chi_rpkt_cont.chi_escatter;
   const double chi_ff = chi_rpkt_cont.chi_freefree_heat;
   const double chi_bf = chi_rpkt_cont.chi_boundfree;
-
-  // continuum process happens. select due to its probabilities sigma/chi_cont, chi_ff/chi_cont, chi_bf/chi_cont
 
   const auto chi_rnd = rng_uniform(get_rngstate(pkt)) * chi_cont;
   if (chi_rnd < chi_escatter) {
@@ -591,7 +759,7 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
       edist = std::numeric_limits<double>::max();
     } else if constexpr (RPKT_USE_BINNED_OPACITIES) {
       std::tie(edist, event_is_boundbound) = get_possible_event_expansion_opacity(
-          nonemptymgi, pkt, chi_rpkt_cont, pktmastate, tau_rnd, nu_cmf_abort, dnu_on_dl, doppler);
+          nonemptymgi, pkt, chi_rpkt_cont, pktmastate, tau_rnd, abort_dist, nu_cmf_abort, dnu_on_dl, doppler);
       if constexpr (!THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
         // the bin walk passes lines without a line position, so the next step searches from nu_cmf. With
         // THERMAL_EMISSION_AT_LINE_FREQUENCIES, the bin walk sets the line position itself.
@@ -605,12 +773,16 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
   }
   assert_always(edist >= 0);
 
+  // move to the nearest of the three events, and update the estimators at the midpoint of the path
+  const double distance = std::min(abort_dist, edist);
+  move_pkt_withtime(pkt, distance / 2.);
+  if (nonemptymgi >= 0) {
+    update_estimators(pkt, distance, nonemptymgi, chi_rpkt_cont, thickcell);
+  }
+  move_pkt_withtime(pkt, distance / 2.);
+
   if ((edist < boundarydist) && (edist <= tdist)) [[likely]] {
     // bound-bound or continuum event occurs before cell crossing or end of timestep
-    move_pkt_withtime(pkt, edist / 2.);
-    update_estimators(pkt, edist, nonemptymgi, chi_rpkt_cont, thickcell);
-    move_pkt_withtime(pkt, edist / 2.);
-
     // The previously selected event occurs
     stats::increment(stats::Counter::INTERACTIONS);
     if (thickcell) {
@@ -648,20 +820,17 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
         // after an emission by a line, the packet starts after that line, so that it cannot interact with it
         pkt.next_trans = (emitting_lineindex >= 0) ? emitting_lineindex + 1 : -1;
         // a thermal re-emission at a new frequency, so the packet no longer traces back to the previous emission
-        const int emissiontype = (emitting_lineindex >= 0) ? emitting_lineindex : EMTYPE_NOTSET;
-        pkt.trueemissiontype = emissiontype;
+        reset_last_thermal_emission(pkt);
 
         // re-emit rather than scatter, so that this event is not counted as an electron scattering
         pkt.nscatterings = 0;
 
-        emit_rpkt(pkt, emissiontype);
+        emit_rpkt(pkt, (emitting_lineindex >= 0) ? emitting_lineindex : EMTYPE_NOTSET);
         if (emitting_lineindex >= 0) {
           // the true emission record points to this line emission, as after a k-packet emission
+          pkt.trueemissiontype = emitting_lineindex;
           pkt.trueem_pos = pkt.em_pos;
           pkt.trueem_time = pkt.em_time;
-        } else {
-          pkt.trueem_pos = {NAN, NAN, NAN};
-          pkt.trueem_time = -1.;
         }
       } else {
         // pure line scattering, so the packet keeps its comoving frequency in a new direction. nscatterings stays
@@ -681,12 +850,6 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
 
   if ((boundarydist <= tdist) && (boundarydist <= edist)) {
     // cell crossing event occurs before interaction or end of timestep
-    move_pkt_withtime(pkt, boundarydist / 2.);
-    if (nonemptymgi >= 0) {
-      update_estimators(pkt, boundarydist, nonemptymgi, chi_rpkt_cont, thickcell);
-    }
-    move_pkt_withtime(pkt, boundarydist / 2.);
-
     if (next_cellindex != pkt.cellindex) {
       grid::change_cell_or_escape(pkt, next_cellindex);
       if (next_cellindex < 0) {
@@ -703,11 +866,6 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
 
   if ((tdist < boundarydist) && (tdist <= edist)) [[unlikely]] {
     // reaches end of timestep before cell boundary or interaction
-    move_pkt_withtime(pkt, tdist / 2.);
-    if (nonemptymgi >= 0) {
-      update_estimators(pkt, tdist, nonemptymgi, chi_rpkt_cont, thickcell);
-    }
-    move_pkt_withtime(pkt, tdist / 2.);
     pkt.prop_time = t2;
 
     return false;
@@ -757,7 +915,7 @@ auto calculate_chi_bf_gammacontr(const int nonemptymgi, const double nu, Phixsli
   const auto T_e = grid::Te_allcells[nonemptymgi];
   const auto clumpednne = grid::get_nne(nonemptymgi) * grid::get_clumpfactor(nonemptymgi);
   // only the no-cellcache instantiation applies keep_this_cont per continuum; the cellcache path reads
-  // populations that were already filtered, so it never needs this
+  // the stored result from allcont_keepbits, so it never needs this
   const auto nnetot = USECELLHISTANDUPDATEPHIXSLIST ? 0.F : grid::get_nnetot(nonemptymgi);
   const auto& allcont_nu_edge = globals::allcont.nu_edge;
 
@@ -964,150 +1122,6 @@ auto calculate_chi_bf_gammacontr(const int nonemptymgi, const double nu, Phixsli
 }
 
 }  // anonymous namespace
-
-// NOLINTNEXTLINE(misc-const-correctness): get_rngstate() needs a Packet that is not const on the GPU
-auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, const ContinuumOpacity& chi_rpkt_cont,
-                                          MacroAtomState& mastate, const double tau_rnd, const double nu_cmf_abort,
-                                          const double dnu_on_dl, const double doppler) -> std::tuple<double, bool> {
-  auto pos = pkt.pos;
-  const auto nu_rf = pkt.nu_rf;
-  auto nu_cmf = pkt.nu_cmf;
-  const auto e_rf = pkt.e_rf;
-  auto e_cmf = pkt.e_cmf;
-  auto prop_time = pkt.prop_time;
-
-  assert_always(get_cellcache(nonemptymgi).nonemptymgi == nonemptymgi);
-  double dist = 0.;
-  double tau = 0.;
-  // -1 means below the wavelength grid, in which case there is continuum opacity but no binned opacity
-  const auto binindex_start =
-      std::max(get_linearbinindex(1e8 * CLIGHT / nu_cmf, expopac_lambdamin, expopac_deltalambda), -1Z);
-
-  if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
-    // A line position next_trans >= 0 means that the packet is in the bin of the line that emitted it, which is the
-    // line before next_trans. After an empty or a thick cell, the packet can be past the red edge of that bin.
-    if (pkt.next_trans >= 0 && (pkt.next_trans > globals::nlines ||
-                                get_linearbinindex(1e8 * CLIGHT / globals::linelist.nu[std::max(pkt.next_trans - 1, 0)],
-                                                   expopac_lambdamin, expopac_deltalambda) != binindex_start)) {
-      pkt.next_trans = -1;
-    }
-  }
-
-  for (auto binindex = binindex_start; binindex < expopac_nbins; binindex++) {
-    // binindex could be -1, in which case we have only the continuum opacity and no binned opacity
-    const auto next_bin_edge_nu = (binindex < 0) ? get_expopac_bin_nu_upper(0) : get_expopac_bin_nu_lower(binindex);
-    const auto binedgedist = get_linedistance(prop_time, nu_cmf, next_bin_edge_nu, dnu_on_dl);
-
-    const double chi_cont = chi_rpkt_cont.total() * doppler;
-    double chi_bb_expansionopac = 0.;
-    if (binindex >= 0) {
-      // opacity in units of [cm^2/g]
-      const auto kappa = expansionopacities[(nonemptymgi * expopac_nbins) + binindex];
-      // absorption coefficient in units of [1/cm]
-      chi_bb_expansionopac =
-          kappa * grid::get_rho(nonemptymgi) * get_expopac_pathfactor(prop_time, next_bin_edge_nu, dnu_on_dl);
-
-      if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
-        // The packet is in the bin of the line that emitted it, so the walk through the rest of this bin is line by
-        // line from next_trans, with the Sobolev optical depth of each line at its resonance. The lines behind the
-        // packet are then excluded, and the optical depth of each line ahead is the same for any division of the path
-        // into steps. The binned opacity of the bin would include the lines behind the packet.
-        if (pkt.next_trans >= 0) {
-          assert_testmodeonly(dist == 0.);
-          const auto nu_cmf_abort_bin = std::max(nu_cmf_abort, next_bin_edge_nu);
-          const auto abort_dist_bin = get_linedistance(prop_time, nu_cmf, nu_cmf_abort_bin, dnu_on_dl);
-          const auto [edist_line_walk, next_trans_after_line_walk, event_is_boundbound, tau_lines_passed] =
-              get_possible_event(nonemptymgi, pkt, chi_rpkt_cont, mastate, tau_rnd, abort_dist_bin, nu_cmf_abort_bin,
-                                 dnu_on_dl, doppler, globals::linelist);
-          pkt.next_trans = next_trans_after_line_walk;
-          if (edist_line_walk < std::numeric_limits<double>::max()) {
-            return {edist_line_walk, event_is_boundbound};
-          }
-          if (nu_cmf_abort_bin > next_bin_edge_nu) {
-            // the step ends inside the bin, so the packet keeps its line position
-            return {std::numeric_limits<double>::max(), false};
-          }
-          // the packet passes the red edge of the bin of the line that emitted it, so the next bins use the binned
-          // opacity
-          pkt.next_trans = -1;
-          tau += tau_lines_passed + (chi_cont * binedgedist);
-          dist += binedgedist;
-          if constexpr (!USE_RELATIVISTIC_DOPPLER_SHIFT) {
-            move_pkt_withtime(pos, pkt.dir, prop_time, nu_rf, nu_cmf, e_rf, e_cmf, binedgedist);
-          } else {
-            prop_time += binedgedist / CLIGHT_PROP;
-            nu_cmf = pkt.nu_cmf + (dnu_on_dl * dist);
-          }
-          if (nu_cmf <= nu_cmf_abort) {
-            return {std::numeric_limits<double>::max(), false};
-          }
-          continue;
-        }
-      }
-    }
-
-    const double chi_tot = chi_cont + chi_bb_expansionopac;
-
-    if (chi_tot * binedgedist > tau_rnd - tau) {
-      // interaction occurs
-      if constexpr (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value()) {
-        const auto edist = std::max(dist + ((tau_rnd - tau) / chi_tot), 0.);
-        // strict comparison, so that a draw of exactly zero cannot select the bound-bound channel
-        // when its opacity is zero (rng_uniform() rejects one but can return zero). Otherwise a
-        // wavelength bin with no line opacity could take the thermalisation branch, and in a cell
-        // with no line opacity at all the Planck sampling that follows has nothing to sample from.
-        const bool event_is_boundbound = rng_uniform(get_rngstate(pkt)) < chi_bb_expansionopac / chi_tot;
-        return {edist, event_is_boundbound};
-      }
-
-      // re-trace this bin line-by-line
-      auto pkt_bin_start = pkt;
-      pkt_bin_start.nu_cmf = nu_cmf;
-      // The retrace runs at the time of the packet, the same as the bin walk above. The bin opacity holds the
-      // Sobolev optical depths at t_mid over a path length of c t_mid. The bin walk multiplies it by the path
-      // length at the packet time, so the bin optical depth scales with t / t_mid. The line-by-line Sobolev
-      // optical depths scale in the same way with the packet time. A retrace at t_mid would instead give each
-      // line distance a scale of t_mid / t.
-      pkt_bin_start.prop_time = prop_time;
-      // at the start of the path the packet keeps its line position, so the line that emitted it is excluded
-      pkt_bin_start.next_trans = (dist == 0.) ? pkt.next_trans : -1;
-      // the line position after the bin is unused, because the next step searches from nu_cmf
-      const auto [edist_after_bin, next_trans_after_bin, event_is_boundbound, tau_lines_after_bin] =
-          get_possible_event(nonemptymgi, pkt_bin_start, chi_rpkt_cont, mastate, tau_rnd - tau,
-                             std::numeric_limits<double>::max(), 0., dnu_on_dl, doppler, globals::linelist);
-
-      return {dist + edist_after_bin, event_is_boundbound};
-    }
-
-    tau += chi_tot * binedgedist;
-    dist += binedgedist;
-
-    if constexpr (!USE_RELATIVISTIC_DOPPLER_SHIFT) {
-      move_pkt_withtime(pos, pkt.dir, prop_time, nu_rf, nu_cmf, e_rf, e_cmf, binedgedist);
-    } else {
-      // avoid move_pkt_withtime() to skip the standard Doppler shift calculation
-      // and use the linear approx instead
-      prop_time += binedgedist / CLIGHT_PROP;
-      nu_cmf = pkt.nu_cmf + (dnu_on_dl * dist);  // equals next_bin_edge_nu up to rounding
-      assert_testmodeonly(nu_cmf <= pkt.nu_cmf);
-    }
-
-    if (nu_cmf <= nu_cmf_abort) {
-      // hit edge of cell or timestep limit
-      return {std::numeric_limits<double>::max(), false};
-    }
-  }
-
-  // no more binned opacity bins (the packet is redshifting past the red end of the wavelength
-  // grid), but the continuum processes (electron scattering, bound-free, free-free) still provide
-  // opacity, so sample the remaining optical depth against them (cf. the vpkt tracer, which adds
-  // the continuum opacity independently of the binned opacity range)
-  const double chi_cont = chi_rpkt_cont.total() * doppler;
-  if (chi_cont > 0.) {
-    return {dist + ((tau_rnd - tau) / chi_cont), false};
-  }
-  return {std::numeric_limits<double>::max(), false};
-}
 
 auto calculate_chi_ffheat_nnionpart(const int nonemptymgi) -> double {
   const double g_ff = 1;

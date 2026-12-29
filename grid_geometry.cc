@@ -3,11 +3,9 @@
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
-#include <format>
 #include <iterator>
 #include <limits>
 #include <numbers>
@@ -387,6 +385,17 @@ struct AngularBoundaryCrossing {
   return first_crossing;
 }
 
+// Sample the distance [cm] from the origin at tmin for a random position in a cell of a spherical grid (SPHERICAL1D,
+// SPHERICAL2D, or SPHERICAL3D). Axis 0 of these grids is the spherical radius r. The volume element has the factor
+// r^2 dr, thus r^3 has a uniform distribution between the two cell edges. In a thin cell, the result can round to the
+// outer edge, which belongs to the next cell. The upper limit keeps the radius inside the cell.
+auto sample_spherical_radius_tmin(const int cellindex, rngstate_type& rngstate) -> double {
+  const double r_inner = get_cellcoordmin(cellindex, 0);
+  const double r_outer = get_cellcoordmax(cellindex, 0);
+  return std::min(std::cbrt(std::lerp(pow3(r_outer), pow3(r_inner), rng_uniform_pos(rngstate))),
+                  std::nextafter(r_outer, r_inner));
+}
+
 }  // anonymous namespace
 
 [[gnu::pure]] DEVICE_FUNC auto get_propgridtype() -> GridType {
@@ -693,7 +702,6 @@ void setup_grid_spherical() {
 }
 
 // return the propagation cell volume at globals::tmin
-// for a spherical grid, the cell index is required (and should be equivalent to a modelgridindex)
 [[gnu::pure]] [[nodiscard]] auto get_propcell_volume_tmin(const int cellindex) -> double {
   switch (get_propgridtype()) {
     case GridType::CARTESIAN3D: {
@@ -729,13 +737,7 @@ void setup_grid_spherical() {
 [[nodiscard]] auto get_propcell_random_xyz_position_tmin(int cellindex, rngstate_type& rngstate) -> Vec3d {
   switch (get_propgridtype()) {
     case GridType::SPHERICAL1D: {
-      const double r_inner = get_cellcoordmin(cellindex, 0);
-      const double r_outer = get_cellcoordmax(cellindex, 0);
-      // use equal volume probability distribution to select radius. A small draw of a thin shell can round to the
-      // outer radius, which is the exclusive boundary of the next shell, thus the radius stays below it
-      const double radius = std::min(std::cbrt(std::lerp(pow3(r_outer), pow3(r_inner), rng_uniform_pos(rngstate))),
-                                     std::nextafter(r_outer, r_inner));
-
+      const double radius = sample_spherical_radius_tmin(cellindex, rngstate);
       return vec_scale(get_rand_isotropic_unitvec(rngstate), radius);
     }
 
@@ -764,10 +766,7 @@ void setup_grid_spherical() {
       // The volume element is r^2 dr dcos(theta) dphi, thus r^3, cos(theta), and phi have uniform distributions. A
       // draw near the upper edge of a thin cell can round to that edge, which is the exclusive boundary of the next
       // cell, thus each coordinate stays inside the cell
-      const double r_inner = get_cellcoordmin(cellindex, 0);
-      const double r_outer = get_cellcoordmax(cellindex, 0);
-      const double radius = std::min(std::cbrt(std::lerp(pow3(r_outer), pow3(r_inner), rng_uniform_pos(rngstate))),
-                                     std::nextafter(r_outer, r_inner));
+      const double radius = sample_spherical_radius_tmin(cellindex, rngstate);
       const double costheta_lower = get_cellcoordmin(cellindex, 1);
       const double costheta_upper = get_cellcoordmax(cellindex, 1);
       const double costheta = std::min(std::lerp(costheta_upper, costheta_lower, rng_uniform_pos(rngstate)),
@@ -912,38 +911,34 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
     cellcoordmax[d] = get_cellcoordmax(cellindex, d);
   }
 
-  {
+  if constexpr (TESTMODE) {
     // the boundaries of an angular axis do not move with the flow, thus the check is for the length axes
     for (int d = 0; d < get_num_length_axes(prop_gridtype); d++) {
-      // pos_component_vel_relative_to_flow is constant along a ray with a given direction in Cartesian coordinates, but
-      // for non-Cartesian coordinates, we still need to check at the current position whether the packet is
-      // moving in the positive or negative direction in each grid coordinate direction relative to the homologous grid
-      // flow, otherwise we might never enter the cell that we're supposed to be in
+      // the sign of the velocity relative to the homologous grid flow selects the boundary that the packet can be
+      // past. The sign is constant along a ray only for Cartesian coordinates, so calculate it at this position.
       const bool pos_component_vel_relative_to_flow = (pktvelgridcoord[d] * tstart) > pktposgridcoord[d];
 
-      if constexpr (TESTMODE) {
-        bool isoutside_error = false;
-        double delta = 0.;
-        if (pos_component_vel_relative_to_flow) {
-          // check if packet pos is above cell max while moving in the positive direction relative to the grid flow
-          const double boundaryposmax = cellcoordmax[d] / globals::tmin * tstart;
-          delta = pktposgridcoord[d] - boundaryposmax;
-          isoutside_error = pktposgridcoord[d] > (boundaryposmax + cellbound_tolerance(boundaryposmax));
-        } else {
-          // check if packet pos is below cell min while moving in the negative direction relative to the grid flow
-          const double boundaryposmin = cellcoordmin[d] / globals::tmin * tstart;
-          delta = pktposgridcoord[d] - boundaryposmin;
-          isoutside_error = pktposgridcoord[d] < (boundaryposmin - cellbound_tolerance(boundaryposmin));
-        }
+      bool isoutside_error = false;
+      double delta = 0.;
+      if (pos_component_vel_relative_to_flow) {
+        // check if packet pos is above cell max while moving in the positive direction relative to the grid flow
+        const double boundaryposmax = cellcoordmax[d] / globals::tmin * tstart;
+        delta = pktposgridcoord[d] - boundaryposmax;
+        isoutside_error = pktposgridcoord[d] > (boundaryposmax + cellbound_tolerance(boundaryposmax));
+      } else {
+        // check if packet pos is below cell min while moving in the negative direction relative to the grid flow
+        const double boundaryposmin = cellcoordmin[d] / globals::tmin * tstart;
+        delta = pktposgridcoord[d] - boundaryposmin;
+        isoutside_error = pktposgridcoord[d] < (boundaryposmin - cellbound_tolerance(boundaryposmin));
+      }
 
-        if (isoutside_error) {
-          fatal_crash(
-              "timestep {}: packet outside coord {} {}{} boundary of cell {} by delta {:g}. vel {:g} initpos {:g} "
-              "cellcoordmin {:g} cellcoordmax {:g} dir [{:g}, {:g}, {:g}] tmin {:g} s tstart {:g} s",
-              globals::timestep, d, pos_component_vel_relative_to_flow ? '+' : '-', get_coordlabel(prop_gridtype, d),
-              cellindex, delta, pktvelgridcoord[d], pktposgridcoord[d], cellcoordmin[d] / globals::tmin * tstart,
-              cellcoordmax[d] / globals::tmin * tstart, dir[0], dir[1], dir[2], globals::tmin, tstart);
-        }
+      if (isoutside_error) {
+        fatal_crash(
+            "timestep {}: packet outside coord {} {}{} boundary of cell {} by delta {:g}. vel {:g} initpos {:g} "
+            "cellcoordmin {:g} cellcoordmax {:g} dir [{:g}, {:g}, {:g}] tmin {:g} s tstart {:g} s",
+            globals::timestep, d, pos_component_vel_relative_to_flow ? '+' : '-', get_coordlabel(prop_gridtype, d),
+            cellindex, delta, pktvelgridcoord[d], pktposgridcoord[d], cellcoordmin[d] / globals::tmin * tstart,
+            cellcoordmax[d] / globals::tmin * tstart, dir[0], dir[1], dir[2], globals::tmin, tstart);
       }
     }
   }
@@ -992,7 +987,6 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
     const double d_coordmaxboundary =
         expanding_shell_intersection<BoundaryType::UPPER>(pos, dir, speed, r_outer, tstart);
 
-    // upper d coordinate of the current cell
     if ((d_coordmaxboundary >= 0.) && (d_coordmaxboundary < distance)) {
       distance = d_coordmaxboundary;
       next_cellindex = (cellcoordidx[0] == (ncoordgrid[0] - 1)) ? -99 : cellindex + get_coordcellindexstride(0);
@@ -1002,7 +996,6 @@ DEVICE_FUNC void snap_pos_to_cell(Vec3d& pos, const double time, const int celli
     if (r_inner > 0.) {
       const double d_coordminboundary =
           expanding_shell_intersection<BoundaryType::LOWER>(pos, dir, speed, r_inner, tstart);
-      // lower d coordinate of the current cell
       if ((d_coordminboundary >= 0.) && (d_coordminboundary < distance)) {
         distance = d_coordminboundary;
         next_cellindex = (cellcoordidx[0] == 0) ? -99 : cellindex - get_coordcellindexstride(0);

@@ -28,7 +28,7 @@ results. [Input files](inputfiles.md#the-physics-data-files-of-data) gives the f
 | File | Content | Source |
 | --- | --- | --- |
 | `betaminusdecays.txt`, `alphadecays.txt`, `fissiondecays.txt` | the mean lives, the branching ratios, the Q values, and the mean energies of the decay products | the decay data of ENDF/B-VII.1: Chadwick et al. (2011), Nuclear Data Sheets, 112, 2887-2996, doi:10.1016/j.nds.2011.11.002. The selection of the nuclides is from the [HeatingRate](https://github.com/hotokezaka/HeatingRate) code of Hotokezaka. |
-| `fissionproducts_GEF_100keV.txt` | the yields of the products of the spontaneous fissions | The file names no source. Its name gives the GEF model code: Schmidt, Jurado, Amouroux & Schmitt (2016), Nuclear Data Sheets, 131, 107-221, doi:10.1016/j.nds.2015.12.009. |
+| `fissionproducts_GEF_100keV.txt` | the yields of the products and the Q values of the spontaneous fissions | The file names no source. Its name gives the GEF model code: Schmidt, Jurado, Amouroux & Schmitt (2016), Nuclear Data Sheets, 131, 107-221, doi:10.1016/j.nds.2015.12.009. |
 | `gamma_<nuclide>.txt` | the gamma-ray lines of a nuclide | The files name no source. The command `makeartisgammaspecfiles` of [artisatomic](https://github.com/artis-mcrt/artisatomic) writes such files from the decay tables of NuDat 3. For Fe52 and Mn52, `decay.cc` names Yang Dong & Huo Junde (2015), Nuclear Data Sheets, 128, 185-314, doi:10.1016/j.nds.2015.08.003. |
 | `collion.txt` | the fit coefficients of the impact ionisation cross-section of each shell | Arnaud & Rothenflug (1985), A&AS, 60, 425-457, bibcode 1985A&AS...60..425A and Arnaud & Raymond (1992), ApJ, 398, 394-406, doi:10.1086/171864, for the formula of Younger (1981), J. Quant. Spectrosc. Radiat. Transfer, 26, 329-337, doi:10.1016/0022-4073(81)90127-8. The file also holds nine rows for cobalt, and no file names their source. |
 | `binding_energies_lotz1970.txt` | the binding energies of the subshells of the neutral atoms | Lotz (1970), J. Opt. Soc. Am., 60, 206-210, doi:10.1364/JOSA.60.000206 |
@@ -127,6 +127,12 @@ it lists the elements of the model that have no ion in `compositiondata.txt`.
 
 All models need `model.txt` for the grid, the density of each cell, and the nuclide mass fractions.
 
+Always use [artistools](https://github.com/artis-mcrt/artistools) to write the model files. Do not write them by hand or
+with your own code. `artistools inputmodel` has converters for the output of other codes, e.g. CMFGEN. The function
+`save_modeldata()` writes a model from your own profile. [Make your own model](ownmodel.md) gives the procedure.
+
+artistools writes one of two format versions:
+
 - Format version 1 requires `abundances.txt` for the element mass fractions. If the opacity needs the electron fraction,
   supply a `Ye` column in `model.txt` or a `Ye.txt` file.
 - [Format version 2](inputfiles.md#format-version-2) gives the element mass fractions in `model.txt`. Supply the
@@ -137,9 +143,6 @@ Some runs also use `recombrates.txt` for the recombination rate coefficients, e.
 artistools also writes `gridcontributions.txt` for a kilonova model, but `sn3d` does not read that file.
 
 The `tests/*_inputfiles` folders hold small models of each type: 1D spherical, 2D cylindrical, 3D Cartesian, 2D
-spherical, and 3D spherical. They are the quickest examples of the format.
+spherical, and 3D spherical.
 
-[artistools](https://github.com/artis-mcrt/artistools) makes an ARTIS model from the output of a hydrodynamic
-simulation or of a nuclear network. `artistools inputmodel` lists the converters, e.g. from CMFGEN, from the tracer
-particles of an end-to-end kilonova simulation, and from a single trajectory. `artistools inputmodel describe` gives
-the mass, the velocity structure, and the abundances of a model.
+`artistools inputmodel describe` gives the mass, the velocity structure, and the abundances of a model.

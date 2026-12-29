@@ -84,7 +84,7 @@ export PATH="$(uv tool dir --bin):$PATH"
 The export gives the tool folder of `uv` to the current shell, and `uv tool update-shell` adds it to the profile of
 your shell.
 
-The commands of this site need artistools 2026.11.4 or a later version. `artistools --version` gives your version,
+The commands of this site need artistools 2026.12.16 or a later version. `artistools --version` gives your version,
 and `uv tool upgrade artistools` installs the newest release.
 
 First, examine the model. Look for 25 spherical shells and an outer velocity of about 143151 km/s.
@@ -108,6 +108,12 @@ Look for 20 complete timesteps. The row `arrival times` gives the range from 0.5
 together. The first job stops at 1.70 days. Its range of arrival times ends at 0.89 days, too early for the spectrum
 at one day.
 
+:::{warning}
+The light curve and the spectrum of this test do not represent a real object or a realistic simulation of one. The
+test shows only that the code runs correctly. It has few packets, and its atomic data has levels for only iron,
+cobalt, and nickel. Do not compare these plots with observations or with published models.
+:::
+
 Plot the light curve and the spectrum at one day.
 
 ```sh
@@ -118,13 +124,15 @@ artistools plotspectra -t 1 tests/kilonova_1d_testrun
 :::{figure} images/lightcurve.png
 :alt: The luminosity has a peak near 0.83 days and then decreases.
 
-The bolometric light curve. Each of the 14 points gives the luminosity at a timestep midpoint.
+The bolometric light curve of the test, which does not represent a real object. Each of the 14 points gives the
+luminosity at a timestep midpoint.
 :::
 
 :::{figure} images/spectrum.png
 :alt: The spectrum at one day has its highest peak near 3470 Angstroms.
 
-The spectrum at one day. The vertical axis gives the flux per unit wavelength at a distance of one megaparsec.
+The spectrum of the test at one day, which does not represent a real object. The vertical axis gives the flux per unit
+wavelength at a distance of one megaparsec.
 :::
 
 `plotspectra -t 1` selects timestep 5, from 0.89 to 1.05 days. The entire timestep must fit in the
@@ -208,7 +216,7 @@ These pages follow the Quickstart, in this order:
    spectrum.
 2. [Example: the directions of a 3D model](directions.md): the direction bins, the virtual packets, and the
    polarisation of a small 3D model.
-3. [Make your own model](ownmodel.md): the model files of a new model, and a first run of it.
+3. [Make your own model](ownmodel.md): the model files of a new model with artistools, and a first run of it.
 4. [Plan a simulation](planning.md): the values that set the cost, the memory, and the noise of a run.
 5. [Runs on a cluster](clusters.md): the version for a production run, and the Slurm job scripts.
 6. [Analyse the results](analysis.md): the artistools command for each task.

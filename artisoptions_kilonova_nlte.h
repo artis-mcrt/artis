@@ -7,20 +7,14 @@
 // the run configuration. A copy through an existing symlink replaces the content of the tracked preset.
 // Every option is described in artisoptions_doc.md.
 //
-// A preset for kilonovae from about 2 to 100 days. It has:
-// - NLTE populations of Sr, Y, and Zr, and a Saha ionisation balance for the other elements;
-// - a non-thermal electron solver;
-// - the collisional heating from the level populations, so the non-thermal excitation energy of the other elements
-//   goes to the heating (see COLLISIONAL_HEATING_FROM_LEVELPOPS in artisoptions_doc.md);
-// - the Grassmann-Taksar-Heyman (GTH) solver for the NLTE rate matrix;
-// - Anderson acceleration of the outer iteration.
+// The preset is for kilonovae from about 2 to 100 days. The other elements have a Saha ionisation balance, and their
+// non-thermal excitation energy goes to the heating (see COLLISIONAL_HEATING_FROM_LEVELPOPS in artisoptions_doc.md).
 
 #ifndef ARTISOPTIONS_H
 #define ARTISOPTIONS_H
 // NOLINTBEGIN(modernize-use-trailing-return-type,misc-unused-parameters)
 
 #include <cstdint>
-#include <cstdlib>
 #include <optional>
 
 #include "constants.h"

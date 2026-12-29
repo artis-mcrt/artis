@@ -62,12 +62,9 @@ these steps:
    no other build at that time. The script then moves your `artisoptions.h` back. The `sn3d` and `exspec` symlinks of
    the repository folder then point at the build of the test.
 3. It checks the input with `sn3d -c` (see [Running sn3d](running.md)). Then it starts a new simulation and compares
-   the checksums of the output files with `tests/kilonova_1d_inputfiles/results_md5_job0.txt`. For the test
-   `classicmode_3d_formatversion2`, the step `formatcheck` comes between the two. It runs `sn3d -c` on the small 1D
-   and 2D models of format version 2 in the folder `formatcheck_models` of the input files. It also runs `sn3d -c`
-   on damaged copies of them. `sn3d` must read each model and must stop with the correct message for each damaged
-   copy. A cylindrical model and a spherical model each use mirror symmetry in the plane z = 0. For each model, the
-   script compares its masses with those of a full two-dimensional model in the same coordinates.
+   the checksums of the output files with `tests/kilonova_1d_inputfiles/results_md5_job0.txt`. The test
+   `classicmode_3d_formatversion2` has the step `formatcheck` between the two. That step checks that `sn3d -c` reads
+   small models of format version 2 and stops for damaged copies of them.
 4. It checks the input and the {term}`restart files <restart file>` with `sn3d -c`, and it resumes the simulation from
    the restart files. It then removes the restart files and runs `exspec`.
 5. It compares the checksums of the output files with `results_md5_final.txt`.
@@ -158,10 +155,6 @@ changes one of these two pages runs the simulations, because this check reads th
 
 Once each week, a separate workflow builds the site with the `linkcheck` builder of Sphinx and tests every link.
 
-A change that must not alter the numerical results has to give identical checksums. For such a change, a mismatch is an
-error in the change. A change that alters the results for a good reason needs new reference checksums, which the
-"Update checksums" workflow writes.
-
 ## New reference checksums
 
 Start the "Update checksums" workflow (`.github/workflows/updatechecksums.yml`) after a change that alters the results
@@ -209,27 +202,25 @@ A new test needs these parts:
 
 The setup script does these steps:
 
-1. It gets the atomic data archive with `getatomicdata`.
-2. It makes the model folder `tests/<name>_testrun`.
-3. In the model folder, it extracts the archive and copies the input files.
-4. It makes the symlink `artis` to the repository folder. `sn3d` finds the files of `data/` through this symlink.
-5. It copies a preset from `artis/` to `artisoptions.h` with `copypreset`. The function also makes the symlink
+1. It makes the model folder `tests/<name>_testrun` with `make_model_folder`. The function extracts the atomic data
+   archive, copies the input files, and makes the symlink `artis` to the repository folder. `sn3d` finds the files of
+   `data/` through this symlink.
+2. It copies a preset from `artis/` to `artisoptions.h` with `copypreset`. The function also makes the symlink
    `artisoptions_base.h` to the preset, so the log can compare the options with the committed preset.
-6. It changes some options with `setoption`.
+3. It changes some options with `setoption`.
 
 `tests/setupfuncs.sh` holds these functions of the setup scripts:
 
 - `getatomicdata` gets an atomic data archive;
+- `make_model_folder` makes the model folder from an atomic data archive and one or more input folders;
 - `copypreset` copies a preset and makes the symlink `artisoptions_base.h`;
 - `setoption` changes the value of an option in `artisoptions.h`;
 - `setnlevelsmax` sets the maximum number of levels of each ion in `compositiondata.txt`.
 
-The setup script of a variant first copies the input folder of the other test. Then it copies its own input folder
-with `rsync --ignore-times`. The input folder must hold at least one file. Git keeps no empty folder.
+The setup script of a variant gives `make_model_folder` the input folder of the other test and then its own input
+folder. The input folder must hold at least one file. Git keeps no empty folder.
 
-`ci.yml` keeps each archive in a cache. Each cache step selects the tests with an `if` condition on their names. The
-step of `atomicdata_feconi.tar.xz` takes each name that the other steps do not select. Make sure that these conditions
-give the new test the cache of its archive. A new archive also needs its own cache step.
+Make sure that the `if` conditions of the cache steps in `ci.yml` give the new test the cache of its archive.
 
 The plot steps of `ci.yml` also select a time from the start of the test name, e.g. `-t 200` for `nebular`. artistools
 stops with an error if this time is outside the valid time range of the test. Make sure that the time of each plot

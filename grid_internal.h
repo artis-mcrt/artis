@@ -14,9 +14,7 @@
 #include <vector>
 
 #include "constants.h"
-#include "grid.h"
 #include "mpi_logging.h"
-#include "vectors.h"
 
 namespace grid {
 
@@ -73,7 +71,6 @@ struct ModelGridCellInput {
 };
 inline MPI_shared_array<ModelGridCellInput> modelgrid_input{};
 
-// Get number of dimensions
 constexpr auto get_ndim(const GridType gridtype) -> int {
   switch (gridtype) {
     case GridType::SPHERICAL1D:
@@ -123,6 +120,7 @@ constexpr auto get_grid_type_name(const GridType gridtype) -> std::string_view {
 }
 
 // grid.cc
+[[nodiscard]] auto get_kappagrey_from_Ye(float Ye) -> double;  // grey opacity [cm^2/g]
 void set_rho_tmin(int modelgridindex, float x);
 [[nodiscard]] auto get_tracked_isotope_massfrac_sum_by_atomic_number(int mgi)
     -> std::array<double, max_atomic_number + 1>;
