@@ -129,7 +129,7 @@ struct ThermalEmissionSample {
 };
 // Return a random frequency with the distribution of the true absorption opacity times the Planck function (see
 // RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY and THERMAL_EMISSION_AT_LINE_FREQUENCIES)
-[[nodiscard]] DEVICE_FUNC auto sample_planck_times_expansion_opacity(int nonemptymgi, rngstate_type& rngstate)
+[[nodiscard]] DEVICE_FUNC auto sample_thermal_emission(int nonemptymgi, rngstate_type& rngstate)
     -> ThermalEmissionSample;
 // The true absorption opacity [cm^2/g] of the continuum at nu: the free-free opacity plus the heating part of the
 // bound-free opacity. This is the continuum term of the thermal emission of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.
@@ -139,7 +139,7 @@ void allocate_expansionopacities();
 // construct the Planck-weighted cumulative distribution used to sample thermal re-emission frequencies.
 // Eastman & Pinto (1993), ApJ, 412, 731-751, doi:10.1086/172957; Karp, Lasher, Chan & Salpeter (1977), ApJ, 214,
 // 161-178, doi:10.1086/155241.
-void calculate_expansion_opacities(int nonemptymgi);
+void calculate_binned_opacities(int nonemptymgi);
 void MPI_Bcast_binned_opacities(ptrdiff_t nstart_nonempty, ptrdiff_t ndo_nonempty, int root_node_id);
 auto calculate_chi_ffheat_nnionpart(int nonemptymgi) -> double;
 
@@ -166,7 +166,7 @@ auto calculate_chi_ffheat_nnionpart(int nonemptymgi) -> double;
 // Get the correction of a binned opacity for the path that sweeps the bin. The packet crosses
 // each line of the bin once, so the bin optical depth must equal the sum of the line weights of
 // BINNED_OPACITY_LINE_WEIGHT.
-// calculate_expansion_opacities() assumes the path c * t * dnu / nu, which is the path that
+// calculate_binned_opacities() assumes the path c * t * dnu / nu, which is the path that
 // get_linedistance() gives with the first-order Doppler shift. The factor is the ratio of that path to the
 // relativistic one, which is the Doppler factor times the Lorentz factor. Give the time at the start of the path
 // through the bin.
@@ -181,7 +181,7 @@ auto calculate_chi_ffheat_nnionpart(int nonemptymgi) -> double;
 
 static_assert(get_linedistance(100., 1., 2., -0.5) == 0.);  // overshot the line resonance
 
-// the corrected path of a bin is the path that calculate_expansion_opacities() assumes
+// the corrected path of a bin is the path that calculate_binned_opacities() assumes
 static_assert((get_linedistance(2., 4., 2., -1.) * get_expopac_pathfactor(2., 2., -1.)) == (CLIGHT * 2. * 2. / 2.));
 
 // find the next transition lineindex redder than nu_cmf

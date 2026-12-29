@@ -1041,7 +1041,7 @@ void update_grid_cell(const int nonemptymgi, const int nts, const int nts_prev, 
 
   if constexpr (expopac_bins_on) {
     if (grid::thick_allcells[nonemptymgi] != grid::CellThickness::THICK) {
-      calculate_expansion_opacities(nonemptymgi);
+      calculate_binned_opacities(nonemptymgi);
     }
   }
 

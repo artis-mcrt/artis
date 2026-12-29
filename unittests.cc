@@ -3120,7 +3120,7 @@ void test_thermal_emission_at_line_frequencies(const int nonemptymgi) {
     globals::cellcache[nonemptymgi].nonemptymgi = nonemptymgi;
     globals::cellcache[nonemptymgi].alllevels_pops = levelpops;
 
-    calculate_expansion_opacities(nonemptymgi);
+    calculate_binned_opacities(nonemptymgi);
 
     const double t_mid = globals::timesteps[globals::timestep].mid;
     const double lorentz_factor = grid::get_lorentz_factor(nonemptymgi);
@@ -3165,7 +3165,7 @@ void test_thermal_emission_at_line_frequencies(const int nonemptymgi) {
     bool line_frequencies_exact = true;
     bool continuum_within_bins = true;
     for (int n = 0; n < nsamples; n++) {
-      const auto [nu_cmf, lineindex] = sample_planck_times_expansion_opacity(nonemptymgi, rngstate);
+      const auto [nu_cmf, lineindex] = sample_thermal_emission(nonemptymgi, rngstate);
       if (lineindex >= 0) {
         line_counts[lineindex]++;
         line_frequencies_exact = line_frequencies_exact && (nu_cmf == globals::linelist.nu[lineindex]);

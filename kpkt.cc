@@ -468,8 +468,7 @@ DEVICE_FUNC void do_kpkt_blackbody(Packet& pkt) {
   pkt.next_trans = -1;
   if (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value() &&
       grid::thick_allcells[nonemptymgi] != grid::CellThickness::THICK) {
-    const auto [nu_cmf_thermal, emitting_lineindex] =
-        sample_planck_times_expansion_opacity(nonemptymgi, get_rngstate(pkt));
+    const auto [nu_cmf_thermal, emitting_lineindex] = sample_thermal_emission(nonemptymgi, get_rngstate(pkt));
     pkt.nu_cmf = nu_cmf_thermal;
     if (emitting_lineindex >= 0) {
       // the packet starts after the line that emitted it, so that it cannot interact with that line
