@@ -377,10 +377,6 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
 
     tau += chi_tot * binedgedist;
     dist += binedgedist;
-    if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
-      // the packet leaves the bin of the line that emitted it, so the next bins use the binned opacity
-      pkt.next_trans = -1;
-    }
 
     if constexpr (!USE_RELATIVISTIC_DOPPLER_SHIFT) {
       move_pkt_withtime(pos, pkt.dir, prop_time, nu_rf, nu_cmf, e_rf, e_cmf, binedgedist);
@@ -395,6 +391,12 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
     if (nu_cmf <= nu_cmf_abort) {
       // hit edge of cell or timestep limit
       return {std::numeric_limits<double>::max(), false};
+    }
+
+    if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+      // the packet passes the red edge of the bin of the line that emitted it, so the next bins use the binned
+      // opacity
+      pkt.next_trans = -1;
     }
   }
 

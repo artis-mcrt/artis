@@ -3101,10 +3101,10 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
 // test compares the counts of the sampled lines and bins with these weights. It also checks that a line emission has
 // the frequency of its line and that a continuum emission is uniform within its bin.
 void test_thermal_emission_at_line_frequencies(const int nonemptymgi) {
-  if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
-    static_assert(
-        !THERMAL_EMISSION_AT_LINE_FREQUENCIES || BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION,
-        "the expected line weights of the test are the EXPANSION weights");
+  if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES &&
+                BINNED_OPACITY_LINE_WEIGHT != BinnedOpacityLineWeight::EXPANSION) {
+    std::println("thermal emission at the line frequencies: no test, because the expected weights are for EXPANSION");
+  } else if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
     std::println("thermal emission at the line frequencies...");
 
     // the sampler reads the level populations from the cell cache, which only sn3d.cc sets up
