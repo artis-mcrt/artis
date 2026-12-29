@@ -134,7 +134,7 @@ struct ThermalEmissionSample {
 // The true absorption opacity [cm^2/g] of the continuum at nu: the free-free opacity plus the heating part of the
 // bound-free opacity. This is the continuum term of the thermal emission of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.
 auto calculate_kappa_continuum_trueabsorption(int nonemptymgi, double nu) -> double;
-void allocate_expansionopacities();
+void allocate_binned_opacities();
 // Convert Sobolev line optical depths in each wavelength bin into a binned mass opacity. When requested, also
 // construct the Planck-weighted cumulative distribution used to sample thermal re-emission frequencies.
 // Eastman & Pinto (1993), ApJ, 412, 731-751, doi:10.1086/172957; Karp, Lasher, Chan & Salpeter (1977), ApJ, 214,
