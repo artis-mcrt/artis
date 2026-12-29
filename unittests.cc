@@ -3346,6 +3346,23 @@ void test_binned_transport_after_line_emission(const int nonemptymgi, const std:
           "a very large tau_rnd gives no event over two bins");
     check(pkt_past_edge.next_trans == -1, "the line position is -1 after the packet passes the red edge of the bin");
 
+    // in an empty or a thick cell, the packet passes lines without the walk and keeps its line position. The walk then
+    // starts at the first line at or below the comoving frequency, so the passed line gives no optical depth.
+    check(get_tau_line(emitting_lineindex + 1, t_mid / lorentz_factor) > 0.,
+          "the first line after the emitting line has a positive optical depth");
+    const double nu_cmf_past_first_line = nu_first_line_ahead - (1e-3 * (nu_first_line_ahead - nu_cmf_near_red_edge));
+    const auto pkt_past_first_line =
+        make_packet({CLIGHT * t_mid * (1. - (nu_cmf_past_first_line / nu_emitting_line)), 0., 0.}, t_mid,
+                    nu_cmf_past_first_line, emitting_lineindex + 1);
+    const auto step_past_first_line = make_step(pkt_past_first_line, nu_cmf_near_red_edge);
+    auto pkt_after_first_line = pkt_past_first_line;
+    pkt_after_first_line.next_trans = emitting_lineindex + 2;
+    const double tau_lines_after_first_line = tau_lines_of_step(pkt_after_first_line, step_past_first_line);
+    check(tau_lines_of_step(pkt_past_first_line, step_past_first_line) > tau_lines_after_first_line + 1e-12,
+          "the passed line would add optical depth at a distance of zero");
+    check_close_tau(walk_optical_depth(pkt_past_first_line, step_past_first_line), tau_lines_after_first_line,
+                    "a line that the packet passed in an empty cell gives no optical depth");
+
     // after an empty or a thick cell, the line position can be from a line of another bin. The walk then uses the
     // binned opacity.
     int lineindex_other_bin = -1;

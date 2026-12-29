@@ -326,10 +326,17 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
 
   if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
     // A line position next_trans >= 0 means that the packet is in the bin of the line that emitted it, which is the
-    // line before next_trans. After an empty or a thick cell, the packet can be past the red edge of that bin.
-    if (pkt.next_trans >= 0 && get_linearbinindex(1e8 * CLIGHT / globals::linelist.nu[std::max(pkt.next_trans - 1, 0)],
-                                                  expopac_lambdamin, expopac_deltalambda) != binindex_start) {
-      pkt.next_trans = -1;
+    // line before next_trans. In an empty or a thick cell, the packet passes lines without the walk, so it can be
+    // past the red edge of that bin or past lines of that bin.
+    if (pkt.next_trans >= 0) {
+      if (get_linearbinindex(1e8 * CLIGHT / globals::linelist.nu[std::max(pkt.next_trans - 1, 0)], expopac_lambdamin,
+                             expopac_deltalambda) != binindex_start) {
+        pkt.next_trans = -1;
+      } else {
+        // the first line at or below the comoving frequency
+        const auto first_line_ahead = std::ranges::lower_bound(globals::linelist.nu, nu_cmf, std::ranges::greater{});
+        pkt.next_trans = std::max(pkt.next_trans, static_cast<int>(first_line_ahead - globals::linelist.nu.begin()));
+      }
     }
   }
 
