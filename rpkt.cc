@@ -147,15 +147,15 @@ MPI_shared_array<double> thermal_emission_line_part{};
       rng_uniform(rngstate) * bin_line_thermal_emission / get_line_thermal_emission_factor(nonemptymgi);
   const auto nu_lower = get_expopac_bin_nu_lower(binindex);
 
-  double weight_sum = 0.;
+  double cumulative_line_thermal_emission_weight = 0.;
   int last_lineindex_with_emission = -1;
   for (int lineindex = get_expopac_bin_first_lineindex(binindex);
        lineindex < globals::nlines && globals::linelist.nu[lineindex] >= nu_lower; lineindex++) {
-    const auto weight = get_line_thermal_emission_weight(
+    const auto line_thermal_emission_weight = get_line_thermal_emission_weight(
         lineindex, get_tau_sobolev(lineindex, levelpops, proper_time_since_explosion), T_e);
-    weight_sum += weight;
-    if (weight > 0.) {
-      if (weight_sum > sampled_line_thermal_emission_weight) {
+    cumulative_line_thermal_emission_weight += line_thermal_emission_weight;
+    if (line_thermal_emission_weight > 0.) {
+      if (cumulative_line_thermal_emission_weight > sampled_line_thermal_emission_weight) {
         return lineindex;
       }
       last_lineindex_with_emission = lineindex;
