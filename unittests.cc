@@ -3095,6 +3095,134 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
   grid::set_modelinitnucmassfrac(mgi, nucindex_ni56, initial_ni56_massfrac);
 }
 
+// With THERMAL_EMISSION_AT_LINE_FREQUENCIES, the thermal emission of the cell selects a line i with a probability
+// proportional to P gamma nu_i B_nu(nu_i, T_e) (1 - exp(-tau_i)) / (c t_mid rho), where P is the thermalisation
+// probability, and the continuum of a bin with a probability proportional to kappa_cont B_nu(nu_mid) delta_nu. The
+// test compares the counts of the sampled lines and bins with these weights. It also checks that a line emission has
+// the frequency of its line and that a continuum emission is uniform within its bin.
+void test_thermal_emission_at_line_frequencies(const int nonemptymgi) {
+  if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+    static_assert(BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION,
+                  "the expected line weights of the test are the EXPANSION weights");
+    std::println("thermal emission at the line frequencies...");
+
+    // the sampler reads the level populations from the cell cache, which only sn3d.cc sets up
+    std::vector<double> levelpops(get_includedlevels());
+    for (int element = 0; element < get_nelements(); element++) {
+      for (int ion = 0; ion < get_nions(element); ion++) {
+        const auto uniquelevelindexstart = get_ionuniquelevelindexstart(element, ion);
+        for (int level = 0; level < get_nlevels(element, ion); level++) {
+          levelpops[uniquelevelindexstart + level] = calculate_levelpop(nonemptymgi, element, ion, level);
+        }
+      }
+    }
+    reserve_resize(globals::cellcache, static_cast<size_t>(nonemptymgi) + 1);
+    globals::cellcache[nonemptymgi].nonemptymgi = nonemptymgi;
+    globals::cellcache[nonemptymgi].alllevels_pops = levelpops;
+
+    calculate_expansion_opacities(nonemptymgi);
+
+    const double t_mid = globals::timesteps[globals::timestep].mid;
+    const double lorentz_factor = grid::get_lorentz_factor(nonemptymgi);
+    const double rho = grid::get_rho(nonemptymgi);
+    const auto T_e = grid::Te_allcells[nonemptymgi];
+    const double thermalisation_probability = RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value_or(0.F);
+
+    // the expected thermal emission per unit mass of each line and of the continuum of each bin [erg/s/sr/g]
+    std::vector<double> line_weights(globals::nlines, 0.);
+    for (int lineindex = 0; lineindex < globals::nlines; lineindex++) {
+      const double nu_line = globals::linelist.nu[lineindex];
+      const double lambda_line = 1e8 * CLIGHT / nu_line;
+      if (lambda_line < expopac_lambdamin || lambda_line > expopac_lambdamax) {
+        continue;  // outside the wavelength bins
+      }
+      const double n_l = levelpops[globals::linelist.uniquelevelindex_lower[lineindex]];
+      const double n_u = levelpops[globals::linelist.uniquelevelindex_upper[lineindex]];
+      const double tau_line = ((globals::linelist.B_lu[lineindex] * n_l) - (globals::linelist.B_ul[lineindex] * n_u)) *
+                              HCLIGHTOVERFOURPI * t_mid / lorentz_factor;
+      line_weights[lineindex] = thermalisation_probability * lorentz_factor * nu_line * radfield::planck(nu_line, T_e) *
+                                -std::expm1(-tau_line) / (CLIGHT * t_mid * rho);
+    }
+    std::vector<double> continuum_weights(expopac_nbins, 0.);
+    for (auto binindex = 0Z; binindex < expopac_nbins; binindex++) {
+      const double nu_lower = get_expopac_bin_nu_lower(binindex);
+      const double nu_upper = get_expopac_bin_nu_upper(binindex);
+      const double nu_mid = (nu_upper + nu_lower) / 2.;
+      continuum_weights[binindex] = calculate_kappa_continuum_trueabsorption(nonemptymgi, nu_mid) *
+                                    radfield::planck(nu_mid, T_e) * (nu_upper - nu_lower);
+    }
+    const double line_weight_total = std::ranges::fold_left(line_weights, 0., std::plus{});
+    const double continuum_weight_total = std::ranges::fold_left(continuum_weights, 0., std::plus{});
+    check(line_weight_total > 0. && continuum_weight_total > 0.,
+          "the test cell has thermal emission from the lines and from the continuum");
+    const double total_weight = line_weight_total + continuum_weight_total;
+
+    constexpr int nsamples = 1000000;
+    rngstate_type rngstate{27182};
+    std::vector<int> line_counts(globals::nlines, 0);
+    std::vector<int> continuum_counts(expopac_nbins, 0);
+    std::vector<double> continuum_offset_sums(expopac_nbins, 0.);
+    bool line_frequencies_exact = true;
+    bool continuum_within_bins = true;
+    for (int n = 0; n < nsamples; n++) {
+      const auto [nu_cmf, lineindex] = sample_planck_times_expansion_opacity(nonemptymgi, rngstate);
+      if (lineindex >= 0) {
+        line_counts[lineindex]++;
+        line_frequencies_exact = line_frequencies_exact && (nu_cmf == globals::linelist.nu[lineindex]);
+      } else {
+        const auto binindex = get_linearbinindex(1e8 * CLIGHT / nu_cmf, expopac_lambdamin, expopac_deltalambda);
+        if (binindex < 0 || binindex >= expopac_nbins) {
+          continuum_within_bins = false;
+          continue;
+        }
+        continuum_counts[binindex]++;
+        const double nu_lower = get_expopac_bin_nu_lower(binindex);
+        continuum_offset_sums[binindex] += (nu_cmf - nu_lower) / (get_expopac_bin_nu_upper(binindex) - nu_lower);
+      }
+    }
+    check(line_frequencies_exact, "each line emission has the frequency of its line");
+    check(continuum_within_bins, "each continuum emission is within the wavelength bins");
+
+    // the counts are Poisson variables, so a difference of six standard deviations is an error
+    constexpr double nsigma = 6.;
+    bool line_counts_match = true;
+    for (int lineindex = 0; lineindex < globals::nlines; lineindex++) {
+      const double expected = nsamples * line_weights[lineindex] / total_weight;
+      std::println("  line {} at {:.1f} Angstroms: expected {:.1f} samples, got {}", lineindex,
+                   1e8 * CLIGHT / globals::linelist.nu[lineindex], expected, line_counts[lineindex]);
+      line_counts_match =
+          line_counts_match && (std::abs(line_counts[lineindex] - expected) <= (nsigma * std::sqrt(expected)) + 1.);
+    }
+    check(line_counts_match, "the lines are sampled with the probabilities of their thermal emission");
+
+    const int continuum_count_total = std::ranges::fold_left(continuum_counts, 0, std::plus{});
+    const double continuum_expected_total = nsamples * continuum_weight_total / total_weight;
+    std::println("  continuum: expected {:.1f} samples, got {}", continuum_expected_total, continuum_count_total);
+    check(std::abs(continuum_count_total - continuum_expected_total) <= (nsigma * std::sqrt(continuum_expected_total)),
+          "the continuum is sampled with the probability of its thermal emission");
+
+    bool continuum_bin_counts_match = true;
+    bool continuum_uniform_within_bins = true;
+    for (auto binindex = 0Z; binindex < expopac_nbins; binindex++) {
+      const double expected = nsamples * continuum_weights[binindex] / total_weight;
+      // a bin with few samples has a Poisson count that is not close to a normal variable
+      if (expected >= 25.) {
+        continuum_bin_counts_match = continuum_bin_counts_match &&
+                                     (std::abs(continuum_counts[binindex] - expected) <= nsigma * std::sqrt(expected));
+      }
+      // the standard error of the mean of a uniform variable on [0, 1) is 1 / sqrt(12 n)
+      const auto count = continuum_counts[binindex];
+      if (count >= 100) {
+        continuum_uniform_within_bins =
+            continuum_uniform_within_bins &&
+            (std::abs((continuum_offset_sums[binindex] / count) - 0.5) <= nsigma / std::sqrt(12. * count));
+      }
+    }
+    check(continuum_bin_counts_match, "the continuum emission of each bin follows kappa times the Planck function");
+    check(continuum_uniform_within_bins, "the continuum emission is uniform within each bin");
+  }
+}
+
 // The NLTE solver, the thermal balance, and the cooling list must give the known solution of thermodynamic
 // equilibrium. The test starts MPI, because the initialisation of the shared arrays uses MPI barriers.
 // The tests leave out these terms:
@@ -3127,6 +3255,7 @@ void test_gas_state_in_thermodynamic_equilibrium(int& argc, char**& argv) {
     test_detailed_balance_of_rates(nonemptymgi, T_e);
     test_heating_and_cooling_rates(nonemptymgi);
     test_nlte_solution_is_saha_boltzmann(nonemptymgi);
+    test_thermal_emission_at_line_frequencies(nonemptymgi);
     test_decays_in_proper_time();
     test_pellet_decays_in_proper_time(nonemptymgi);
   }

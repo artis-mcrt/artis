@@ -412,6 +412,8 @@ The values of `emissiontype` and of `trueemissiontype`:
 - -9999999 is free-free emission.
 - -9999000 means that the packet has no process for this emission type.
   A {term}`thermalisation` with `RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY` sets both emission types to this value.
+  With `THERMAL_EMISSION_AT_LINE_FREQUENCIES`, a thermal emission by a line sets both emission types to the index of
+  the line.
 
 The values of `absorption_type`:
 

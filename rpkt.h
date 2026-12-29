@@ -121,8 +121,19 @@ template <bool USECELLHISTANDUPDATEPHIXSLIST>
 void calculate_chi_rpkt_cont(double nu_cmf, ContinuumOpacity& chi_rpkt_cont, int nonemptymgi);
 extern template void calculate_chi_rpkt_cont<true>(double nu_cmf, ContinuumOpacity& chi_rpkt_cont, int nonemptymgi);
 extern template void calculate_chi_rpkt_cont<false>(double nu_cmf, ContinuumOpacity& chi_rpkt_cont, int nonemptymgi);
+// A comoving frequency of the thermal emission of a cell that is not thick. lineindex is the line that emits the
+// packet with THERMAL_EMISSION_AT_LINE_FREQUENCIES, or -1 for an emission at a uniform frequency within a bin.
+struct ThermalEmissionSample {
+  double nu_cmf;
+  int lineindex;
+};
+// Return a random frequency with the distribution of the true absorption opacity times the Planck function (see
+// RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY and THERMAL_EMISSION_AT_LINE_FREQUENCIES)
 [[nodiscard]] DEVICE_FUNC auto sample_planck_times_expansion_opacity(int nonemptymgi, rngstate_type& rngstate)
-    -> double;
+    -> ThermalEmissionSample;
+// The true absorption opacity [cm^2/g] of the continuum at nu: the free-free opacity plus the heating part of the
+// bound-free opacity. This is the continuum term of the thermal emission of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.
+auto calculate_kappa_continuum_trueabsorption(int nonemptymgi, double nu) -> double;
 void allocate_expansionopacities();
 // Convert Sobolev line optical depths in each wavelength bin into a binned mass opacity. When requested, also
 // construct the Planck-weighted cumulative distribution used to sample thermal re-emission frequencies.

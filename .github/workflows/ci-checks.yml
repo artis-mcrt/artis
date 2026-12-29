@@ -206,6 +206,18 @@ jobs:
                       ./unittests
                   done
 
+            - name: Build and run unit tests (nebular mode with the thermal emission at the line frequencies)
+              if: matrix.compiler.extrabuilds
+              run: |
+                  rm -f artisoptions.h
+                  sed -E -e 's/(RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY);/\1 = 1.F;/' \
+                      -e 's/(THERMAL_EMISSION_AT_LINE_FREQUENCIES) = false;/\1 = true;/' \
+                      artisoptions_nltenebular.h > artisoptions.h
+                  grep "RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY = 1.F;" artisoptions.h
+                  grep "THERMAL_EMISSION_AT_LINE_FREQUENCIES = true;" artisoptions.h
+                  make OPTIMIZE=OFF -j$(nproc) unittests
+                  ./unittests
+
             - name: Compile nebular mode OPENMP=ON
               if: matrix.compiler.extrabuilds
               run: |

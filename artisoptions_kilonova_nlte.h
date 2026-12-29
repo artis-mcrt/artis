@@ -195,6 +195,8 @@ constexpr bool FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL = false;
 
 constexpr std::optional<float> RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY;
 
+constexpr bool THERMAL_EMISSION_AT_LINE_FREQUENCIES = false;
+
 constexpr RpktGreyType RPKT_GREY_TYPE = RpktGreyType::TANAKA2020_ELECTRONFRAC;
 
 constexpr bool SAMPLE_RPKT_EMISSION = false;

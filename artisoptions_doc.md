@@ -615,6 +615,24 @@ constexpr bool FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL;
 // No value keeps the macroatom.
 constexpr std::optional<float> RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY;
 
+// Emit each thermal r-packet of a cell that is not thick at the frequency of a line, instead of at a uniform frequency
+// within its wavelength bin. This needs a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY. In the Sobolev
+// approximation, a line i with the frequency nu_i emits
+// j_i = B_nu(nu_i, T_e) w(tau_i) nu_i / (c t)
+// per unit volume, time, and solid angle, where w is the weight of BINNED_OPACITY_LINE_WEIGHT (Fontes, Fryer,
+// Hungerford, Wollaeger & Korobkin 2020, MNRAS, 493, 4143-4171, doi:10.1093/mnras/staa485, appendix B3). The
+// thermal emission of a bin is the sum of these terms over its lines, times RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY,
+// plus the continuum term of the bin. sn3d selects a bin from the cumulative of these sums. In the bin, it selects the
+// continuum with the probability of the continuum term, and then a uniform frequency within the bin. Otherwise it
+// selects a line with a probability proportional to its term j_i, and emits the packet at the frequency of that
+// line. The emission type of the packet is then the index of the line. The packet starts after that line in the line
+// list, so it cannot interact with the line again. With RPKT_USE_BINNED_OPACITIES, the opacity of the rest of the bin
+// is then the sum of the weights of the lines after the emitting line, and not the fraction of the binned opacity.
+// The Sobolev optical depths of the lines are those at the middle of the timestep, as in the binned opacities.
+// With false, the frequency is uniform within the bin, and the Planck function of each bin has its value at the
+// middle of the bin.
+constexpr bool THERMAL_EMISSION_AT_LINE_FREQUENCIES;
+
 // The grey opacity of a thick cell:
 // - FEGROUP_APPROX: 0.1 cm^2/g times (0.9 X + 0.1) / (0.9 <X> + 0.1), where X is the initial Fe-group mass
 //   fraction of the cell and <X> is the mean of the model;
