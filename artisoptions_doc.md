@@ -625,9 +625,10 @@ constexpr std::optional<float> RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY;
 // plus the continuum term of the bin. sn3d selects a bin from the cumulative of these sums. In the bin, it selects the
 // continuum with the probability of the continuum term, and then a uniform frequency within the bin. Otherwise it
 // selects a line with a probability proportional to its term j_i, and emits the packet at the frequency of that
-// line. The emission type of the packet is then the index of the line. The packet starts after that line in the line
-// list, so it cannot interact with the line again. With RPKT_USE_BINNED_OPACITIES, the opacity of the rest of the bin
-// is then the sum of the weights of the lines after the emitting line, and not the fraction of the binned opacity.
+// line. The emission type and the true emission type of the packet are then the index of the line. The packet starts
+// after that line in the line list, so it cannot interact with the line again. With RPKT_USE_BINNED_OPACITIES, the
+// opacity of the rest of the bin is the sum of the weights of the lines ahead of the packet while the packet is in the
+// bin of the emitting line, and not the fraction of the binned opacity.
 // The Sobolev optical depths of the lines are those at the middle of the timestep, as in the binned opacities.
 // With false, the frequency is uniform within the bin, and the Planck function of each bin has its value at the
 // middle of the bin.

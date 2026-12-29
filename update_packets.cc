@@ -351,7 +351,6 @@ auto get_packet_cellcachegroupid(const Packet& pkt) -> std::optional<int> {
   constexpr auto nocache_packettypes = std::array{
       TYPE_RADIOACTIVE_PELLET,
       TYPE_GAMMA,
-      TYPE_PRE_KPKT,
       TYPE_NONTHERMAL_PREDEPOSIT_BETAMINUS,
       TYPE_NONTHERMAL_PREDEPOSIT_BETAPLUS,
       TYPE_NONTHERMAL_PREDEPOSIT_ALPHA,
@@ -359,6 +358,10 @@ auto get_packet_cellcachegroupid(const Packet& pkt) -> std::optional<int> {
   };
   if (std::ranges::find(nocache_packettypes, pkt.type) != nocache_packettypes.end()) {
     return std::nullopt;  // these types do not use the cell cache
+  }
+  // a pre-k-packet reads the level populations of the cell cache only when the thermal emission selects a line
+  if (pkt.type == TYPE_PRE_KPKT && !THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+    return std::nullopt;
   }
   const auto nonemptymgi = grid::get_propcell_nonemptymgi(pkt.cellindex);
   if (nonemptymgi < 0) {

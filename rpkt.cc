@@ -133,7 +133,7 @@ MPI_shared_array<double> thermal_emission_line_part{};
                                                             const double bin_line_part, rngstate_type& rngstate)
     -> int {
   const auto& cacheslot = get_cellcache(nonemptymgi);
-  assert_testmodeonly(cacheslot.nonemptymgi == nonemptymgi);
+  assert_always(cacheslot.nonemptymgi == nonemptymgi);
   const auto levelpops = std::span<const double>{cacheslot.alllevels_pops};
   const auto proper_time_since_explosion =
       globals::timesteps[globals::timestep].mid / grid::get_lorentz_factor(nonemptymgi);
@@ -162,9 +162,9 @@ MPI_shared_array<double> thermal_emission_line_part{};
 }
 
 // The bound-bound absorption coefficient [1/cm] for a packet at nu_cmf in the wavelength bin binindex, from the lines
-// of the bin at lineindex_start and after it in the line list (see THERMAL_EMISSION_AT_LINE_FREQUENCIES). The
-// optical depth over the path to the red edge of the bin is then the sum of the weights of these lines, as the
-// binned opacity gives for a full bin.
+// of the bin at lineindex_start and after it in the line list that are at or below nu_cmf (see
+// THERMAL_EMISSION_AT_LINE_FREQUENCIES). The optical depth over the path to the red edge of the bin is then the sum
+// of the weights of these lines, as the binned opacity gives for a full bin.
 [[nodiscard]] DEVICE_FUNC auto get_chi_bb_lines_to_bin_edge(const int nonemptymgi, const int lineindex_start,
                                                             const ptrdiff_t binindex, const double prop_time,
                                                             const double nu_cmf, const double dnu_on_dl) -> double {
@@ -179,6 +179,9 @@ MPI_shared_array<double> thermal_emission_line_part{};
   double linesum = 0.;
   for (int lineindex = lineindex_start; lineindex < globals::nlines && globals::linelist.nu[lineindex] >= nu_lower;
        lineindex++) {
+    if (globals::linelist.nu[lineindex] > nu_cmf) {
+      continue;  // the packet has passed this line
+    }
     const auto linelambda = 1e8 * CLIGHT / globals::linelist.nu[lineindex];
     linesum += (linelambda / expopac_deltalambda) *
                get_binned_opacity_line_weight(get_tau_sobolev(lineindex, levelpops, proper_time_since_explosion));
@@ -329,9 +332,9 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
           kappa * grid::get_rho(nonemptymgi) * get_expopac_pathfactor(prop_time, next_bin_edge_nu, dnu_on_dl);
 
       if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
-        // At the start of the path, next_trans holds the line after the line that emitted the packet. The lines of
-        // the bin before it are behind the packet, so the opacity of the rest of the bin is the sum of the lines from
-        // next_trans, and not the fraction of the binned opacity.
+        // While the packet is in the bin of the line that emitted it, next_trans holds the line after that line.
+        // The lines of the bin before next_trans are behind the packet, so the opacity of the rest of the bin is the
+        // sum of the lines from next_trans that are ahead of the packet, and not the fraction of the binned opacity.
         if (dist == 0. && pkt.next_trans >= 0 && nu_cmf > next_bin_edge_nu) {
           chi_bb_expansionopac =
               get_chi_bb_lines_to_bin_edge(nonemptymgi, pkt.next_trans, binindex, prop_time, nu_cmf, dnu_on_dl);
@@ -374,6 +377,10 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
 
     tau += chi_tot * binedgedist;
     dist += binedgedist;
+    if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+      // the packet leaves the bin of the line that emitted it, so the next bins use the binned opacity
+      pkt.next_trans = -1;
+    }
 
     if constexpr (!USE_RELATIVISTIC_DOPPLER_SHIFT) {
       move_pkt_withtime(pos, pkt.dir, prop_time, nu_rf, nu_cmf, e_rf, e_cmf, binedgedist);
@@ -716,8 +723,12 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
     } else if constexpr (RPKT_USE_BINNED_OPACITIES) {
       std::tie(edist, event_is_boundbound) = get_possible_event_expansion_opacity(
           nonemptymgi, pkt, chi_rpkt_cont, pktmastate, tau_rnd, nu_cmf_abort, dnu_on_dl, doppler);
-      // the bin walk passes lines without a line position, so the next step searches from nu_cmf
-      pkt.next_trans = -1;
+      if constexpr (!THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+        // the bin walk passes lines without a line position, so the next step searches from nu_cmf. With
+        // THERMAL_EMISSION_AT_LINE_FREQUENCIES, the bin walk keeps the line position while the packet is in the bin
+        // of the line that emitted it.
+        pkt.next_trans = -1;
+      }
     } else {
       std::tie(edist, pkt.next_trans, event_is_boundbound) =
           get_possible_event(nonemptymgi, pkt, chi_rpkt_cont, pktmastate, tau_rnd, abort_dist, nu_cmf_abort, dnu_on_dl,
@@ -769,13 +780,19 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
         // a thermal re-emission at a new frequency, so the packet no longer traces back to the previous emission
         const int emissiontype = (emitting_lineindex >= 0) ? emitting_lineindex : EMTYPE_NOTSET;
         pkt.trueemissiontype = emissiontype;
-        pkt.trueem_pos = {NAN, NAN, NAN};
-        pkt.trueem_time = -1.;
 
         // re-emit rather than scatter, so that this event is not counted as an electron scattering
         pkt.nscatterings = 0;
 
         emit_rpkt(pkt, emissiontype);
+        if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+          // the true emission record points to this thermal emission, as after a k-packet emission
+          pkt.trueem_pos = pkt.em_pos;
+          pkt.trueem_time = pkt.em_time;
+        } else {
+          pkt.trueem_pos = {NAN, NAN, NAN};
+          pkt.trueem_time = -1.;
+        }
       } else {
         // pure line scattering, so the packet keeps its comoving frequency in a new direction. nscatterings stays
         // unchanged, because this event is not an electron scattering.
