@@ -49,11 +49,13 @@ constexpr bool expansionopacities_array_on = RPKT_USE_BINNED_OPACITIES || VPKT_U
 // emission of the bins, and with THERMAL_EMISSION_AT_LINE_FREQUENCIES also the line part of each bin.
 constexpr bool expopac_bins_on = expansionopacities_array_on || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value();
 
-// The thermal emission of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY uses the bin weights. A line-by-line r-packet
-// absorbs the fraction 1 - exp(-tau) in each line, so a thermal emission with a line term then needs the EXPANSION
-// weight. A probability of zero gives no line term.
-constexpr bool expopac_linebinned_weights_permitted =
-    RPKT_USE_BINNED_OPACITIES || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value_or(0.F) == 0.F;
+// The uniform thermal emission of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY uses the bin weights. A line-by-line
+// r-packet absorbs the fraction 1 - exp(-tau) in each line, so a thermal emission with a line term then needs the
+// EXPANSION weight. A probability of zero gives no line term, and THERMAL_EMISSION_AT_LINE_FREQUENCIES gives the
+// lines the Sobolev weights.
+constexpr bool expopac_linebinned_weights_permitted = RPKT_USE_BINNED_OPACITIES ||
+                                                      RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value_or(0.F) == 0.F ||
+                                                      THERMAL_EMISSION_AT_LINE_FREQUENCIES;
 
 // kappa in cm^2/g for each bin of each non-empty cell
 inline MPI_shared_array<float> expansionopacities{};

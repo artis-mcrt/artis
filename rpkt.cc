@@ -49,14 +49,17 @@ static_assert(!POL_ON || DIPOLE,
 
 static_assert(BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION || expopac_linebinned_weights_permitted,
               "LINEBINNEDCAPPED and LINEBINNED with a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY need "
-              "RPKT_USE_BINNED_OPACITIES");
+              "RPKT_USE_BINNED_OPACITIES or THERMAL_EMISSION_AT_LINE_FREQUENCIES");
 
 static_assert(!THERMAL_EMISSION_AT_LINE_FREQUENCIES || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value_or(0.F) > 0.F,
               "THERMAL_EMISSION_AT_LINE_FREQUENCIES needs a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY");
 
-// a line emits the fraction 1 - exp(-tau) of its thermal emission, which it absorbs from a packet that crosses it
-static_assert(!THERMAL_EMISSION_AT_LINE_FREQUENCIES || BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION,
-              "THERMAL_EMISSION_AT_LINE_FREQUENCIES needs the EXPANSION weight of BINNED_OPACITY_LINE_WEIGHT");
+// a line emits the fraction 1 - exp(-tau) of its thermal emission, which it absorbs from a packet that crosses it. The
+// binned opacity must absorb the same fraction, and a line-by-line r-packet does so with every weight.
+static_assert(!THERMAL_EMISSION_AT_LINE_FREQUENCIES || !RPKT_USE_BINNED_OPACITIES ||
+                  BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION,
+              "THERMAL_EMISSION_AT_LINE_FREQUENCIES with RPKT_USE_BINNED_OPACITIES needs the EXPANSION weight of "
+              "BINNED_OPACITY_LINE_WEIGHT");
 
 // the bin walk of RPKT_USE_BINNED_OPACITIES passes lines without the line estimators
 static_assert(!DETAILED_LINE_ESTIMATORS_ON || !RPKT_USE_BINNED_OPACITIES,

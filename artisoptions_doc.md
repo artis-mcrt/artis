@@ -605,8 +605,8 @@ constexpr std::optional<float> RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY;
 
 // Emit the line part of the thermal emission of a cell that is not thick at the frequencies of the lines, instead of
 // at a uniform frequency within each wavelength bin. This needs a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY
-// and the EXPANSION weight of BINNED_OPACITY_LINE_WEIGHT. In the Sobolev approximation, a line i with the frequency
-// nu_i emits
+// and, with RPKT_USE_BINNED_OPACITIES, the EXPANSION weight of BINNED_OPACITY_LINE_WEIGHT. In the Sobolev
+// approximation, a line i with the frequency nu_i emits
 // j_i = B_nu(nu_i, T_e) (1 - exp(-tau_i)) nu_i / (c t)
 // per unit volume, time, and solid angle (Fontes, Fryer, Hungerford, Wollaeger & Korobkin 2020, MNRAS, 493,
 // 4143-4171, doi:10.1093/mnras/staa485, appendix B3). The factor 1 - exp(-tau_i) is also the fraction that the line
@@ -687,8 +687,10 @@ constexpr bool VPKT_USE_BINNED_OPACITIES;
 // - LINEBINNED: tau, the line-binned opacity (Fontes, Fryer, Hungerford, Wollaeger & Korobkin 2020, MNRAS, 493,
 //   4143-4171, doi:10.1093/mnras/staa485).
 // With a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY, LINEBINNEDCAPPED and LINEBINNED need
-// RPKT_USE_BINNED_OPACITIES. A line-by-line r-packet absorbs the fraction 1 - exp(-tau) in each line, so the
-// thermal emission must then use EXPANSION.
+// RPKT_USE_BINNED_OPACITIES or THERMAL_EMISSION_AT_LINE_FREQUENCIES. A line-by-line r-packet absorbs the fraction
+// 1 - exp(-tau) in each line, so the uniform thermal emission must then use EXPANSION. With
+// THERMAL_EMISSION_AT_LINE_FREQUENCIES, the lines emit with the factor 1 - exp(-tau) for every weight, and the
+// binned opacity of RPKT_USE_BINNED_OPACITIES must then use EXPANSION.
 //
 // For the virtual packets, LINEBINNED gives nearly the line-by-line optical depth of a bin that the packet fully
 // crosses. EXPANSION gives a smaller optical depth for every line, and the largest difference for a line with
