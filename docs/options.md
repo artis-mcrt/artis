@@ -60,7 +60,7 @@ each description. Click the name of an option to read its full description.
 | [FORCE_SAHA_ION_BALANCE](#force_saha_ion_balance) | Force the Saha ionisation balance of an element. | see the option |
 | [NLTE_TE_NNE_MAXITER](#nlte_te_nne_maxiter) | The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. | every preset: `30` |
 | [NLTE_TE_NNE_USE_ANDERSON_ACCEL](#nlte_te_nne_use_anderson_accel) | Anderson acceleration (Anderson 1965, Journal of the ACM, 12, 547-560, doi:10.1145/321296.321305) of the NLTE/Te/Spencer-Fano iteration. | classic `false`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `false` |
-| [NLTE_TE_NNE_RELTOL](#nlte_te_nne_reltol) | The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. | classic `0.04`, kilonova_lte `0.01`, nltenebular `0.04`, nltephotospheric `0.04` |
+| [NLTE_TE_NNE_RELTOL](#nlte_te_nne_reltol) | The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e, nne, and the level populations that hold at least 1 % of their element. | classic `0.04`, kilonova_lte `0.01`, nltenebular `0.04`, nltephotospheric `0.04` |
 | [NLTE_USE_GTH_SOLVER](#nlte_use_gth_solver) | Solve the NLTE rate matrix with the Grassmann-Taksar-Heyman (GTH) state elimination (Grassmann, Taksar & Heyman 1985, Operations Research, 33, 1107-1116, doi:10.1287/opre.33.5.1107) instead of the LU decomposition with a normalisation row. | classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `false` |
 | [NLTE_TIME_DEPENDENT_FIRST_TIMESTEP](#nlte_time_dependent_first_timestep) | Solve the ionisation balance and the thermal balance with a time term from this timestep on, as the SUMO code does (Pognan, Jerkstrand & Grumer 2022, MNRAS, 510, 3806-3837, doi:10.1093/mnras/stab3674, eqs. 8 and 17). | every preset: no value |
 | [STRICT_POPULATION_CHECKING](#strict_population_checking) | Reject an NLTE solution that is not physical. | classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `true` |
@@ -539,9 +539,11 @@ The convergence test comes before the injection, so a converged cell keeps the o
 
 `double NLTE_TE_NNE_RELTOL`
 
-The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. Without the acceleration, the loop stops when the change of each value between two passes is at or below the tolerance. With the acceleration, the loop also needs an estimate of the remaining error at or below the tolerance.
+The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e, nne, and the level populations that hold at least 1 % of their element. The loop stops when the change of each value between two passes and an estimate of the remaining error are at or below the tolerance.
 
-The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.95]. The first sample after a reset uses rho = 0.5. T_e and nne each get an estimate, and the larger one counts. A pass with a changed map skips the estimate. With the charge transfer reactions or the acceleration, the same value is the tolerance of the ion population test. With the acceleration, it is also the limit for the difference of nne per ion between two non-thermal solutions (see [NLTE_TE_NNE_USE_ANDERSON_ACCEL](#nlte_te_nne_use_anderson_accel)).
+The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.99]. A value without two samples uses rho = 0.99. The first pass of a timestep gives no sample for nne and for the level populations. A pass with a new non-thermal solution gives no sample, unless the previous pass also had a new one. The largest estimate of the three values counts.
+
+With the acceleration, the T_e value of the estimate is the change of the T_e that the T_e solver finds between two passes. With the charge transfer reactions or the acceleration, the same tolerance is the tolerance of the ion population test. The loop then also skips the estimate if the solved ion range of a significant ion changes in two consecutive passes. With the acceleration, this value is also the limit for the difference of nne per ion between two non-thermal solutions (see [NLTE_TE_NNE_USE_ANDERSON_ACCEL](#nlte_te_nne_use_anderson_accel)).
 
 **Preset values:** classic `0.04`, kilonova_lte `0.01`, nltenebular `0.04`, nltephotospheric `0.04`
 
