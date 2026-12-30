@@ -630,19 +630,27 @@ constexpr std::optional<float> RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY;
 // middle of the bin.
 constexpr bool THERMAL_EMISSION_AT_LINE_FREQUENCIES;
 
-// The number of lines in each segment of the line emission table of THERMAL_EMISSION_AT_LINE_FREQUENCIES. The lines
-// of each wavelength bin form segments of this many lines in the order of the line list. For each non-empty cell,
-// the grid update stores one float for each segment: the fraction of the thermal line emission of the bin that is in
-// the lines of the bin up to the end of the segment. The table occupies 4 bytes times the number of lines over this
-// value for each non-empty cell, in the shared memory of each node. A thermal emission by a line of a bin selects a
-// segment from these fractions with a binary search, and then reads only the lines of that segment. A smaller value
-// makes each selection faster and the table larger.
+// The number of lines in each segment of the segment table of THERMAL_EMISSION_AT_LINE_FREQUENCIES. The lines of
+// each wavelength bin form segments of this many lines in the order of the line list. The last segment of a bin can
+// have fewer lines, so each bin with lines has at least one segment. For each non-empty cell, the grid update stores
+// one float for each segment. The float is the fraction of the thermal line emission of the bin that is in the lines
+// of the bin up to the end of the segment.
 //
-// The rejection method replaces the segments when it reads fewer lines on average. It proposes a line of the bin
-// with an equal probability for each line, and accepts the proposal with the probability of the emission of the
-// line over the largest line emission of the bin, which the grid update also stores. The method needs on average
-// (number of lines in the bin) * (largest emission) / (summed emission) proposals. It is therefore the faster method
-// when many lines of the bin have a similar emission, e.g. when many lines of the bin are thick.
+// The segment method selects a segment from these fractions with a binary search, and then reads only the lines of
+// that segment. A smaller value makes each selection faster and the segment table larger. The segment table occupies
+// 4 bytes for each segment of each non-empty cell, in the shared memory of each node. The number of segments of a
+// cell is at most the number of lines over this value plus the number of bins.
+//
+// The rejection method proposes a line of the bin with an equal probability for each line. It accepts the proposal
+// with the probability of the emission of the line over the largest line emission of the bin. The grid update also
+// stores this largest emission. The method needs on average
+// (number of lines in the bin) * (largest emission) / (summed emission) proposals. This number is small when many
+// lines of the bin have a Sobolev optical depth far above 1.
+//
+// For each selection, sn3d uses the rejection method if 6 times this number of proposals is at most half of this
+// value. If not, it uses the segment method. A proposal reads the line list at a random position, which takes about
+// as long as 6 lines in sequence. The segment method reads about half of the lines of a full segment on average.
+// Both methods select each line with the same probability, so the choice changes only the run time.
 //
 // Without THERMAL_EMISSION_AT_LINE_FREQUENCIES, this value has no effect.
 constexpr int THERMAL_EMISSION_LINES_PER_SEGMENT;

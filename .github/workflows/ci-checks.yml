@@ -208,9 +208,10 @@ jobs:
               if: matrix.compiler.extrabuilds
               run: |
                   rm -f artisoptions.h
-                  # The line emission has a separate path for binned and for line-by-line r-packets. The test model has
-                  # few lines in each bin, so the line sampler uses the rejection method with the default segment
-                  # length and the segment method with a segment length of 2.
+                  # The line emission has a separate path for binned and for line-by-line r-packets. The one-cell
+                  # model of the unit tests has at most four lines in a bin. The line sampler therefore uses the
+                  # rejection method with the default segment length. With a segment length of 2, it uses the
+                  # segment method, and the bin with four lines has two segments.
                   for config in "true 1024" "false 2"; do
                       set -- $config
                       use_binned_opacities=$1
