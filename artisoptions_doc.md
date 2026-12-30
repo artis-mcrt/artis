@@ -617,8 +617,7 @@ constexpr std::optional<float> RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY;
 // cumulative of these sums. In the bin, it selects the continuum with the probability of the continuum term, and then
 // a uniform frequency within the bin. Otherwise it selects a line with a probability proportional to its term j_i, and
 // emits the packet at the frequency of that line. The emission type and the true emission type of the packet are then
-// the index of the line. The selection of the line reads each line of the bin, so a large line list makes each
-// thermal emission more expensive.
+// the index of the line. THERMAL_EMISSION_LINES_PER_SEGMENT describes the two methods that select the line.
 //
 // The packet starts after the line that emitted it in the line list, so it cannot interact with that line again. With
 // RPKT_USE_BINNED_OPACITIES, the packet passes the rest of the bin of that line one line at a time, with the Sobolev
@@ -630,6 +629,31 @@ constexpr std::optional<float> RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY;
 // With false, the frequency is uniform within the bin, and the Planck function of each bin has its value at the
 // middle of the bin.
 constexpr bool THERMAL_EMISSION_AT_LINE_FREQUENCIES;
+
+// The number of lines in each segment of the segment table of THERMAL_EMISSION_AT_LINE_FREQUENCIES. The lines of
+// each wavelength bin form segments of this many lines in the order of the line list. The last segment of a bin can
+// have fewer lines, so each bin with lines has at least one segment. For each non-empty cell, the grid update stores
+// one float for each segment. The float is the fraction of the thermal line emission of the bin that is in the lines
+// of the bin up to the end of the segment.
+//
+// The segment method selects a segment from these fractions with a binary search, and then reads only the lines of
+// that segment. A smaller value makes each selection faster and the segment table larger. The segment table occupies
+// 4 bytes for each segment of each non-empty cell, in the shared memory of each node. The number of segments of a
+// cell is at most the number of lines over this value plus the number of bins.
+//
+// The rejection method proposes a line of the bin with an equal probability for each line. It accepts the proposal
+// with the probability of the emission of the line over the largest line emission of the bin. The grid update also
+// stores this largest emission. The method needs on average
+// (number of lines in the bin) * (largest emission) / (summed emission) proposals. This number is small when many
+// lines of the bin have a Sobolev optical depth far above 1.
+//
+// For each selection, sn3d uses the rejection method if 6 times this number of proposals is at most half of this
+// value. If not, it uses the segment method. A proposal reads the line list at a random position, which takes about
+// as long as 6 lines in sequence. The segment method reads about half of the lines of a full segment on average.
+// Both methods select each line with the same probability, so the choice changes only the run time.
+//
+// Without THERMAL_EMISSION_AT_LINE_FREQUENCIES, this value has no effect.
+constexpr int THERMAL_EMISSION_LINES_PER_SEGMENT;
 
 // The grey opacity of a thick cell:
 // - FEGROUP_APPROX: 0.1 cm^2/g times (0.9 X + 0.1) / (0.9 <X> + 0.1), where X is the initial Fe-group mass

@@ -23,10 +23,15 @@ CI also runs them for the NLTE nebular preset with a
 [THERMAL_EMISSION_AT_LINE_FREQUENCIES](options.md#thermal_emission_at_line_frequencies) true, once with
 [RPKT_USE_BINNED_OPACITIES](options.md#rpkt_use_binned_opacities) true and once with false. With these options, the
 tests of the one-cell model also compare the sampled frequencies of the thermal emission with the Sobolev emission of
-each line and with the continuum emission of each wavelength bin. With the binned opacities, they also check the bin
-walk of a packet that a line emitted. The optical depth to the red edge of the bin is the sum of the Sobolev optical
-depths of the lines ahead of the packet, and the sum is the same when two steps divide the path. The packet keeps its
-line position until it passes the red edge of the bin.
+each line and with the continuum emission of each wavelength bin. With the binned opacities, the tests also check the
+bin walk of a packet that a line emitted. The optical depth to the red edge of the bin is the sum of the Sobolev
+optical depths of the lines ahead of the packet, and the sum is the same when two steps divide the path. The packet
+keeps its line position until it passes the red edge of the bin.
+
+The one-cell model has four lines in one wavelength bin and one line in each of three other bins. The run with the
+binned opacities therefore selects each line with the rejection method. The run with the line-by-line r-packets sets
+[THERMAL_EMISSION_LINES_PER_SEGMENT](options.md#thermal_emission_lines_per_segment) to 2. It selects each line with
+the segment method, and the bin with four lines has two segments of two lines.
 
 The last tests write a small model atom and a model with one cell into a temporary folder, and run the initialisation
 of `sn3d`. The cell has a Planck radiation field with T_R = T_e and a dilution factor W = 1. In this thermodynamic

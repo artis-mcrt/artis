@@ -208,15 +208,23 @@ jobs:
               if: matrix.compiler.extrabuilds
               run: |
                   rm -f artisoptions.h
-                  # the line emission has a separate path for binned and for line-by-line r-packets
-                  for use_binned_opacities in true false; do
+                  # The line emission has a separate path for binned and for line-by-line r-packets. The one-cell
+                  # model of the unit tests has at most four lines in a bin. The line sampler therefore uses the
+                  # rejection method with the default segment length. With a segment length of 2, it uses the
+                  # segment method, and the bin with four lines has two segments.
+                  for config in "true 1024" "false 2"; do
+                      set -- $config
+                      use_binned_opacities=$1
+                      lines_per_segment=$2
                       sed -E -e 's/(RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY);/\1 = 1.F;/' \
                           -e 's/(THERMAL_EMISSION_AT_LINE_FREQUENCIES) = false;/\1 = true;/' \
                           -e "s/(RPKT_USE_BINNED_OPACITIES) = false;/\1 = $use_binned_opacities;/" \
+                          -e "s/(THERMAL_EMISSION_LINES_PER_SEGMENT) = 1024;/\1 = $lines_per_segment;/" \
                           artisoptions_nltenebular.h > artisoptions.h
                       grep "RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY = 1.F;" artisoptions.h
                       grep "THERMAL_EMISSION_AT_LINE_FREQUENCIES = true;" artisoptions.h
                       grep "RPKT_USE_BINNED_OPACITIES = $use_binned_opacities;" artisoptions.h
+                      grep "THERMAL_EMISSION_LINES_PER_SEGMENT = $lines_per_segment;" artisoptions.h
                       make OPTIMIZE=OFF -j$(nproc) unittests
                       ./unittests
                   done

@@ -2704,8 +2704,9 @@ void test_zstd_frame_sequence() {
 // The tests of the gas state run the initialisation of sn3d on a model with one cell, in a folder with a model
 // atom of three oxygen ions. Each ion below the top ion has one line of each type of collisional rate: an
 // effective collision strength, a forbidden line without a collision strength, and a permitted line. The
-// ionisation potentials and the density give ion fractions from 0.03 to 0.7 at 8000 K. The lines of O I and O II
-// between the levels 2 and 3 share a wavelength bin of the binned opacities, at 6199 and 6184 Angstroms.
+// ionisation potentials and the density give ion fractions from 0.03 to 0.7 at 8000 K. Four lines share a
+// wavelength bin of the binned opacities, from 6187 to 6199 Angstroms: the lines of O I and O II between the levels
+// 2 and 3, and the lines of O II and O III between the levels 1 and 2.
 void write_gas_state_input_files(const std::filesystem::path& repository_data_folder) {
   constexpr int nphixspoints = 100;
   constexpr double nphixsnuincrement = 0.1;
@@ -2731,8 +2732,8 @@ void write_gas_state_input_files(const std::filesystem::path& repository_data_fo
       {
           "adata.txt",
           "8 1 3 15.0\n1 0.0 5.0 0\n2 0.5 3.0 0\n3 2.5 1.0 0\n"
-          "8 2 3 17.0\n1 0.0 4.0 0\n2 1.0 6.0 0\n3 3.005 2.0 0\n"
-          "8 3 2 50.0\n1 0.0 1.0 0\n2 1.5 5.0 0\n",
+          "8 2 3 17.0\n1 0.0 4.0 0\n2 2.004 6.0 0\n3 4.007 2.0 0\n"
+          "8 3 2 50.0\n1 0.0 1.0 0\n2 2.002 5.0 0\n",
       },
       {
           "transitiondata.txt",
@@ -3422,12 +3423,14 @@ void test_thermal_emission_at_line_frequencies(const int nonemptymgi) {
 
     // the expected thermal emission per unit mass of each line and of the continuum of each bin [erg/s/sr/g]
     std::vector<double> line_weights(globals::nlines, 0.);
+    std::vector<int> nlines_in_bin(expopac_nbins, 0);
     for (int lineindex = 0; lineindex < globals::nlines; lineindex++) {
       const double nu_line = globals::linelist.nu[lineindex];
       const double lambda_line = 1e8 * CLIGHT / nu_line;
-      if (lambda_line < expopac_lambdamin || lambda_line > expopac_lambdamax) {
+      if (lambda_line < expopac_lambdamin || lambda_line >= expopac_lambdamax) {
         continue;  // outside the wavelength bins
       }
+      nlines_in_bin[get_linearbinindex(lambda_line, expopac_lambdamin, expopac_deltalambda)]++;
       const double n_l = levelpops[globals::linelist.uniquelevelindex_lower[lineindex]];
       const double n_u = levelpops[globals::linelist.uniquelevelindex_upper[lineindex]];
       const double tau_line = ((globals::linelist.B_lu[lineindex] * n_l) - (globals::linelist.B_ul[lineindex] * n_u)) *
@@ -3447,6 +3450,8 @@ void test_thermal_emission_at_line_frequencies(const int nonemptymgi) {
     const double continuum_weight_total = std::ranges::fold_left(continuum_weights, 0., std::plus{});
     check(line_weight_total > 0. && continuum_weight_total > 0.,
           "the test cell has thermal emission from the lines and from the continuum");
+    // with THERMAL_EMISSION_LINES_PER_SEGMENT = 2, this bin has two segments of two lines
+    check(std::ranges::max(nlines_in_bin) == 4, "the test atom has four lines in one wavelength bin");
     const double total_weight = line_weight_total + continuum_weight_total;
 
     constexpr int nsamples = 1000000;

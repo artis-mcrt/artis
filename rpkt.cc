@@ -61,6 +61,8 @@ static_assert(!THERMAL_EMISSION_AT_LINE_FREQUENCIES || !RPKT_USE_BINNED_OPACITIE
               "THERMAL_EMISSION_AT_LINE_FREQUENCIES with RPKT_USE_BINNED_OPACITIES needs the EXPANSION weight of "
               "BINNED_OPACITY_LINE_WEIGHT");
 
+static_assert(THERMAL_EMISSION_LINES_PER_SEGMENT > 0, "THERMAL_EMISSION_LINES_PER_SEGMENT must be > 0");
+
 // the bin walk of RPKT_USE_BINNED_OPACITIES passes lines without the line estimators
 static_assert(!DETAILED_LINE_ESTIMATORS_ON || !RPKT_USE_BINNED_OPACITIES,
               "DETAILED_LINE_ESTIMATORS_ON needs line-by-line r-packets");
@@ -76,6 +78,22 @@ MPI_shared_array<double> thermal_emission_cumulative{};
 // The line part of the same integral for each bin, not cumulative. Only THERMAL_EMISSION_AT_LINE_FREQUENCIES fills
 // it, with the Planck function at the frequency of each line (see get_line_thermal_emission_weight()).
 MPI_shared_array<double> thermal_emission_line_part{};
+
+// The largest weight nu B_nu (1 - exp(-tau)) of the lines of each bin of each non-empty cell, rounded up to a normal
+// float: the envelope of the rejection method of sample_thermal_emission_line(). Only
+// THERMAL_EMISSION_AT_LINE_FREQUENCIES fills it.
+MPI_shared_array<float> thermal_emission_line_weight_max{};
+
+// The segment table. The lines of each bin form segments of THERMAL_EMISSION_LINES_PER_SEGMENT lines in the order of
+// the line list. For each segment of each non-empty cell, the fraction of the summed line weights of the bin that is
+// in the lines of the bin up to the end of the segment. Only THERMAL_EMISSION_AT_LINE_FREQUENCIES fills it.
+MPI_shared_array<float> bin_line_thermal_emission_fraction_to_segment_end{};
+
+// the index of the first line of each bin in the line list, and the end of the last bin as the last entry
+MPI_shared_array<int> expopac_bin_first_lineindex{};
+
+// the index of the first segment of each bin, and the number of segments of one cell as the last entry
+MPI_shared_array<int> expopac_bin_first_segmentindex{};
 
 // The weight of a line with the Sobolev optical depth tau_line in the binned opacity of its wavelength bin,
 // kappa = sum of (lambda / delta_lambda) * weight / (c t rho). BINNED_OPACITY_LINE_WEIGHT selects the weight.
@@ -134,8 +152,9 @@ MPI_shared_array<double> thermal_emission_line_part{};
 }
 
 // Select a line of the wavelength bin binindex with a probability proportional to its thermal emission (see
-// THERMAL_EMISSION_AT_LINE_FREQUENCIES). bin_line_thermal_emission is the line part of the thermal emission of the
-// bin from calculate_binned_opacities(), which summed the same weights in the same order.
+// THERMAL_EMISSION_AT_LINE_FREQUENCIES and THERMAL_EMISSION_LINES_PER_SEGMENT). bin_line_thermal_emission is the line
+// part of the thermal emission of the bin from calculate_binned_opacities(), which summed the same weights in the
+// same order and stored the largest weight and the segment table.
 [[nodiscard]] DEVICE_FUNC auto sample_thermal_emission_line(const int nonemptymgi, const ptrdiff_t binindex,
                                                             const double bin_line_thermal_emission,
                                                             rngstate_type& rngstate) -> int {
@@ -145,17 +164,59 @@ MPI_shared_array<double> thermal_emission_line_part{};
   const auto proper_time_since_explosion =
       globals::timesteps[globals::timestep].mid / grid::get_lorentz_factor(nonemptymgi);
   const auto T_e = grid::Te_allcells[nonemptymgi];
-  // the sampled position within the summed weights nu B_nu (1 - exp(-tau)) of the lines of the bin
+  const auto get_line_weight = [&](const int lineindex) {
+    return get_line_thermal_emission_weight(lineindex,
+                                            get_tau_sobolev(lineindex, levelpops, proper_time_since_explosion), T_e);
+  };
+  // the sum of the weights nu B_nu (1 - exp(-tau)) of the lines of the bin
+  const double bin_line_weight_sum = bin_line_thermal_emission / get_line_thermal_emission_factor(nonemptymgi);
+  const int first_lineindex = expopac_bin_first_lineindex[binindex];
+  const int nlines_in_bin = expopac_bin_first_lineindex[binindex + 1] - first_lineindex;
+  assert_testmodeonly(nlines_in_bin > 0);
+
+  // The rejection method proposes each line of the bin with the same probability and accepts the proposal with the
+  // probability weight / largest weight. It needs nlines_in_bin * largest weight / weight sum proposals on average.
+  // The segment method reads half of the THERMAL_EMISSION_LINES_PER_SEGMENT lines of a full segment on average. A
+  // proposal reads the line list at a random position, which takes about as long as six lines in sequence.
+  constexpr double rejection_proposal_cost_in_lines = 6.;
+  const double line_weight_max = thermal_emission_line_weight_max[(nonemptymgi * expopac_nbins) + binindex];
+  const double expected_proposals = nlines_in_bin * line_weight_max / bin_line_weight_sum;
+  if (expected_proposals * rejection_proposal_cost_in_lines <= THERMAL_EMISSION_LINES_PER_SEGMENT / 2.) {
+    // after the limit, the segment method selects the line, and it stops the run if no line has emission
+    for (auto nproposals = 0Z; nproposals < 8Z * THERMAL_EMISSION_LINES_PER_SEGMENT; nproposals++) {
+      const int lineindex =
+          first_lineindex + std::min(static_cast<int>(rng_uniform(rngstate) * nlines_in_bin), nlines_in_bin - 1);
+      // the strict comparison rejects each line without emission
+      if (rng_uniform(rngstate) * line_weight_max < get_line_weight(lineindex)) {
+        return lineindex;
+      }
+    }
+  }
+
+  // the segment from the cumulative fractions of the bin, and then a line of the segment from its weights
+  const ptrdiff_t bin_first_segmentindex = expopac_bin_first_segmentindex[binindex];
+  const ptrdiff_t nsegments_in_bin = expopac_bin_first_segmentindex[binindex + 1] - bin_first_segmentindex;
+  const ptrdiff_t nsegments_per_cell = expopac_bin_first_segmentindex[expopac_nbins];
+  const std::span<const float> fraction_to_segment_end = bin_line_thermal_emission_fraction_to_segment_end.subspan(
+      (nonemptymgi * nsegments_per_cell) + bin_first_segmentindex, nsegments_in_bin);
+  const float sampled_fraction = rng_uniform(rngstate);
+  const auto segmentindex_in_bin =
+      std::min(index_upperbound(fraction_to_segment_end, sampled_fraction), nsegments_in_bin - 1);
+  const double fraction_before_segment =
+      (segmentindex_in_bin > 0) ? fraction_to_segment_end[segmentindex_in_bin - 1] : 0.;
+  // the sampled position within the summed weights of the lines of the segment
   const double sampled_line_thermal_emission_weight =
-      rng_uniform(rngstate) * bin_line_thermal_emission / get_line_thermal_emission_factor(nonemptymgi);
-  const auto nu_lower = get_expopac_bin_nu_lower(binindex);
+      (sampled_fraction - fraction_before_segment) * bin_line_weight_sum;
+  const int segment_first_lineindex =
+      first_lineindex + static_cast<int>(segmentindex_in_bin * THERMAL_EMISSION_LINES_PER_SEGMENT);
+  const int segment_end_lineindex =
+      segment_first_lineindex +
+      std::min(THERMAL_EMISSION_LINES_PER_SEGMENT, first_lineindex + nlines_in_bin - segment_first_lineindex);
 
   double cumulative_line_thermal_emission_weight = 0.;
   int last_lineindex_with_emission = -1;
-  for (int lineindex = get_expopac_bin_first_lineindex(binindex);
-       lineindex < globals::nlines && globals::linelist.nu[lineindex] >= nu_lower; lineindex++) {
-    const auto line_thermal_emission_weight = get_line_thermal_emission_weight(
-        lineindex, get_tau_sobolev(lineindex, levelpops, proper_time_since_explosion), T_e);
+  for (int lineindex = segment_first_lineindex; lineindex < segment_end_lineindex; lineindex++) {
+    const auto line_thermal_emission_weight = get_line_weight(lineindex);
     cumulative_line_thermal_emission_weight += line_thermal_emission_weight;
     if (line_thermal_emission_weight > 0.) {
       if (cumulative_line_thermal_emission_weight > sampled_line_thermal_emission_weight) {
@@ -1151,7 +1212,7 @@ auto calculate_chi_ffheat_nnionpart(const int nonemptymgi) -> double {
 }
 
 void allocate_binned_opacities() {
-  const auto nonempty_npts_model = grid::get_nonempty_npts_model();
+  const ptrdiff_t nonempty_npts_model = grid::get_nonempty_npts_model();
 
   assert_always(expansionopacities.empty());
   if constexpr (expansionopacities_array_on) {
@@ -1166,6 +1227,31 @@ void allocate_binned_opacities() {
   assert_always(thermal_emission_line_part.empty());
   if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
     thermal_emission_line_part = MPI_shared_array<double>(nonempty_npts_model * expopac_nbins);
+    thermal_emission_line_weight_max = MPI_shared_array<float>(nonempty_npts_model * expopac_nbins);
+
+    // every rank writes the same values
+    expopac_bin_first_lineindex = MPI_shared_array<int>(expopac_nbins + 1);
+    for (auto binindex = 0Z; binindex <= expopac_nbins; binindex++) {
+      expopac_bin_first_lineindex[binindex] = get_expopac_bin_first_lineindex(binindex);
+    }
+    expopac_bin_first_segmentindex = MPI_shared_array<int>(expopac_nbins + 1);
+    int nsegments_per_cell = 0;
+    for (auto binindex = 0Z; binindex < expopac_nbins; binindex++) {
+      expopac_bin_first_segmentindex[binindex] = nsegments_per_cell;
+      const int nlines_in_bin = expopac_bin_first_lineindex[binindex + 1] - expopac_bin_first_lineindex[binindex];
+      // the last segment of a bin can have fewer lines
+      nsegments_per_cell += (nlines_in_bin / THERMAL_EMISSION_LINES_PER_SEGMENT) +
+                            (((nlines_in_bin % THERMAL_EMISSION_LINES_PER_SEGMENT) != 0) ? 1 : 0);
+    }
+    expopac_bin_first_segmentindex[expopac_nbins] = nsegments_per_cell;
+
+    bin_line_thermal_emission_fraction_to_segment_end =
+        MPI_shared_array<float>(nonempty_npts_model * nsegments_per_cell);
+    printlnlog(
+        "[info] mem_usage: the segment table of the thermal line emission has {} segments for each of {} non-empty "
+        "cells and occupies {:.3f} MB (node shared memory)",
+        nsegments_per_cell, nonempty_npts_model,
+        static_cast<double>(nonempty_npts_model * nsegments_per_cell) * sizeof(float) / 1024. / 1024.);
   }
 }
 
@@ -1299,6 +1385,13 @@ void MPI_Bcast_binned_opacities(const ptrdiff_t nstart_nonempty, const ptrdiff_t
     if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
       MPI_Bcast_safe(thermal_emission_line_part.subspan(nstart_nonempty * expopac_nbins, ndo_nonempty * expopac_nbins),
                      root_node_id, globals::mpi_comm_internode);
+      MPI_Bcast_safe(
+          thermal_emission_line_weight_max.subspan(nstart_nonempty * expopac_nbins, ndo_nonempty * expopac_nbins),
+          root_node_id, globals::mpi_comm_internode);
+      const ptrdiff_t nsegments_per_cell = expopac_bin_first_segmentindex[expopac_nbins];
+      MPI_Bcast_safe(bin_line_thermal_emission_fraction_to_segment_end.subspan(nstart_nonempty * nsegments_per_cell,
+                                                                               ndo_nonempty * nsegments_per_cell),
+                     root_node_id, globals::mpi_comm_internode);
     }
   }
 }
@@ -1336,10 +1429,15 @@ void calculate_binned_opacities(const int nonemptymgi) {
 
   double thermal_emission_cumulative_sum = 0.;
 
+  std::vector<double> bin_line_thermal_emission_weight_sum_at_segment_end;
+
   for (auto binindex = 0Z; binindex < expopac_nbins; binindex++) {
     double bin_linesum = 0.;
     // the sum of nu B_nu(nu, T_e) w(tau) over the lines of the bin (see get_line_thermal_emission_weight())
     double bin_line_thermal_emission_weight_sum = 0.;
+    double bin_line_thermal_emission_weight_max = 0.;
+    int nlines_in_segment = 0;
+    bin_line_thermal_emission_weight_sum_at_segment_end.clear();
     const auto nu_lower = get_expopac_bin_nu_lower(binindex);
 
     while (lineindex < globals::nlines && globals::linelist.nu[lineindex] >= nu_lower) {
@@ -1347,7 +1445,15 @@ void calculate_binned_opacities(const int nonemptymgi) {
       const auto linelambda = 1e8 * CLIGHT / globals::linelist.nu[lineindex];
       bin_linesum += (linelambda / expopac_deltalambda) * get_binned_opacity_line_weight(tau_line);
       if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
-        bin_line_thermal_emission_weight_sum += get_line_thermal_emission_weight(lineindex, tau_line, temperature);
+        const auto line_thermal_emission_weight = get_line_thermal_emission_weight(lineindex, tau_line, temperature);
+        bin_line_thermal_emission_weight_sum += line_thermal_emission_weight;
+        bin_line_thermal_emission_weight_max =
+            std::max(bin_line_thermal_emission_weight_max, line_thermal_emission_weight);
+        nlines_in_segment++;
+        if (nlines_in_segment == THERMAL_EMISSION_LINES_PER_SEGMENT) {
+          bin_line_thermal_emission_weight_sum_at_segment_end.push_back(bin_line_thermal_emission_weight_sum);
+          nlines_in_segment = 0;
+        }
       }
       lineindex++;
     }
@@ -1374,6 +1480,29 @@ void calculate_binned_opacities(const int nonemptymgi) {
             bin_line_thermal_emission_weight_sum * get_line_thermal_emission_factor(nonemptymgi);
         thermal_emission_line_part[(nonemptymgi * expopac_nbins) + binindex] = bin_line_thermal_emission;
         thermal_emission_cumulative_sum += bin_line_thermal_emission + (bin_kappa_cont * planck_val * delta_nu);
+
+        // Rounded up, so that the acceptance probability of each line of the rejection method is at most one. A
+        // build with fast-math can read a subnormal float as zero, so the stored value is a normal float.
+        thermal_emission_line_weight_max[(nonemptymgi * expopac_nbins) + binindex] =
+            std::max(std::nextafter(static_cast<float>(bin_line_thermal_emission_weight_max),
+                                    std::numeric_limits<float>::infinity()),
+                     std::numeric_limits<float>::min());
+
+        if (nlines_in_segment > 0) {
+          bin_line_thermal_emission_weight_sum_at_segment_end.push_back(bin_line_thermal_emission_weight_sum);
+        }
+        const ptrdiff_t bin_first_segmentindex = expopac_bin_first_segmentindex[binindex];
+        const ptrdiff_t nsegments_in_bin = std::ssize(bin_line_thermal_emission_weight_sum_at_segment_end);
+        assert_always(nsegments_in_bin == expopac_bin_first_segmentindex[binindex + 1] - bin_first_segmentindex);
+        const ptrdiff_t nsegments_per_cell = expopac_bin_first_segmentindex[expopac_nbins];
+        for (auto segmentindex_in_bin = 0Z; segmentindex_in_bin < nsegments_in_bin; segmentindex_in_bin++) {
+          bin_line_thermal_emission_fraction_to_segment_end[(nonemptymgi * nsegments_per_cell) +
+                                                            bin_first_segmentindex + segmentindex_in_bin] =
+              (bin_line_thermal_emission_weight_sum > 0.)
+                  ? static_cast<float>(bin_line_thermal_emission_weight_sum_at_segment_end[segmentindex_in_bin] /
+                                       bin_line_thermal_emission_weight_sum)
+                  : 0.F;
+        }
       } else {
         // Only the thermalised fraction of the line absorption is a true absorption. bin_kappa_bb is for a path of c
         // * t_mid in the rest frame, and the comoving opacity is for a path of c * proper_time_since_explosion.

@@ -46,7 +46,8 @@ static_assert(get_expopac_bin_nu_lower(0) == get_expopac_bin_nu_upper(1));  // b
 constexpr bool expansionopacities_array_on = RPKT_USE_BINNED_OPACITIES || VPKT_USE_BINNED_OPACITIES;
 
 // The options that need the binned opacities of each cell. The thermalisation option stores the cumulative thermal
-// emission of the bins, and with THERMAL_EMISSION_AT_LINE_FREQUENCIES also the line part of each bin.
+// emission of the bins. THERMAL_EMISSION_AT_LINE_FREQUENCIES also stores the line part and the largest line weight
+// of each bin, and the segment table.
 constexpr bool expopac_bins_on = expansionopacities_array_on || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value();
 
 // The uniform thermal emission of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY uses the bin weights. A line-by-line
