@@ -45,8 +45,8 @@ static_assert(get_expopac_bin_nu_lower(0) == get_expopac_bin_nu_upper(1));  // b
 // the options that read the expansionopacities array of each cell
 constexpr bool expansionopacities_array_on = RPKT_USE_BINNED_OPACITIES || VPKT_USE_BINNED_OPACITIES;
 
-// the options that need the binned opacities of each cell. The thermalisation option stores only the Planck
-// cumulative of the bins.
+// The options that need the binned opacities of each cell. The thermalisation option stores the cumulative thermal
+// emission of the bins, and with THERMAL_EMISSION_AT_LINE_FREQUENCIES also the line part of each bin.
 constexpr bool expopac_bins_on = expansionopacities_array_on || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value();
 
 // The thermal emission of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY uses the bin weights. A line-by-line r-packet
@@ -113,7 +113,9 @@ struct ContinuumOpacity {
 DEVICE_FUNC void do_rpkt(Packet& pkt, double t2, ContinuumOpacity& chi_rpkt_cont);
 // Find the first event on the path with the binned opacities. Return the distance to the event and true for a
 // bound-bound event. A distance above abort_dist means that the path has no event. Only do_rpkt_step() and the unit
-// tests call this function.
+// tests call this function. With THERMAL_EMISSION_AT_LINE_FREQUENCIES, the walk also sets pkt.next_trans: the line
+// after the last line that the packet reached in the bin of the line that emitted it, or -1 when the packet is past
+// that bin.
 auto get_possible_event_expansion_opacity(int nonemptymgi, Packet& pkt, const ContinuumOpacity& chi_rpkt_cont,
                                           MacroAtomState& mastate, double tau_rnd, double abort_dist,
                                           double nu_cmf_abort, double dnu_on_dl, double doppler)
@@ -129,14 +131,25 @@ template <bool USECELLHISTANDUPDATEPHIXSLIST>
 void calculate_chi_rpkt_cont(double nu_cmf, ContinuumOpacity& chi_rpkt_cont, int nonemptymgi);
 extern template void calculate_chi_rpkt_cont<true>(double nu_cmf, ContinuumOpacity& chi_rpkt_cont, int nonemptymgi);
 extern template void calculate_chi_rpkt_cont<false>(double nu_cmf, ContinuumOpacity& chi_rpkt_cont, int nonemptymgi);
-[[nodiscard]] DEVICE_FUNC auto sample_planck_times_expansion_opacity(int nonemptymgi, rngstate_type& rngstate)
-    -> double;
-void allocate_expansionopacities();
+// A comoving frequency of the thermal emission of a cell that is not thick. lineindex is the line that emits the
+// packet with THERMAL_EMISSION_AT_LINE_FREQUENCIES, or -1 for an emission at a uniform frequency within a bin.
+struct ThermalEmissionSample {
+  double nu_cmf;
+  int lineindex;
+};
+// Return a random frequency with the distribution of the true absorption opacity times the Planck function (see
+// RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY and THERMAL_EMISSION_AT_LINE_FREQUENCIES)
+[[nodiscard]] DEVICE_FUNC auto sample_thermal_emission(int nonemptymgi, rngstate_type& rngstate)
+    -> ThermalEmissionSample;
+// The true absorption opacity [cm^2/g] of the continuum at nu: the free-free opacity plus the heating part of the
+// bound-free opacity. This is the continuum term of the thermal emission of RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.
+auto calculate_kappa_continuum_true_absorption(int nonemptymgi, double nu) -> double;
+void allocate_binned_opacities();
 // Convert Sobolev line optical depths in each wavelength bin into a binned mass opacity. When requested, also
 // construct the Planck-weighted cumulative distribution used to sample thermal re-emission frequencies.
 // Eastman & Pinto (1993), ApJ, 412, 731-751, doi:10.1086/172957; Karp, Lasher, Chan & Salpeter (1977), ApJ, 214,
 // 161-178, doi:10.1086/155241.
-void calculate_expansion_opacities(int nonemptymgi);
+void calculate_binned_opacities(int nonemptymgi);
 void MPI_Bcast_binned_opacities(ptrdiff_t nstart_nonempty, ptrdiff_t ndo_nonempty, int root_node_id);
 auto calculate_chi_ffheat_nnionpart(int nonemptymgi) -> double;
 
@@ -163,7 +176,7 @@ auto calculate_chi_ffheat_nnionpart(int nonemptymgi) -> double;
 // Get the correction of a binned opacity for the path that sweeps the bin. The packet crosses
 // each line of the bin once, so the bin optical depth must equal the sum of the line weights of
 // BINNED_OPACITY_LINE_WEIGHT.
-// calculate_expansion_opacities() assumes the path c * t * dnu / nu, which is the path that
+// calculate_binned_opacities() assumes the path c * t * dnu / nu, which is the path that
 // get_linedistance() gives with the first-order Doppler shift. The factor is the ratio of that path to the
 // relativistic one, which is the Doppler factor times the Lorentz factor. Give the time at the start of the path
 // through the bin.
@@ -178,7 +191,7 @@ auto calculate_chi_ffheat_nnionpart(int nonemptymgi) -> double;
 
 static_assert(get_linedistance(100., 1., 2., -0.5) == 0.);  // overshot the line resonance
 
-// the corrected path of a bin is the path that calculate_expansion_opacities() assumes
+// the corrected path of a bin is the path that calculate_binned_opacities() assumes
 static_assert((get_linedistance(2., 4., 2., -1.) * get_expopac_pathfactor(2., 2., -1.)) == (CLIGHT * 2. * 2. / 2.));
 
 // find the next transition lineindex redder than nu_cmf

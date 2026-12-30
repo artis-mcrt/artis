@@ -51,6 +51,13 @@ static_assert(BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION |
               "LINEBINNEDCAPPED and LINEBINNED with a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY need "
               "RPKT_USE_BINNED_OPACITIES");
 
+static_assert(!THERMAL_EMISSION_AT_LINE_FREQUENCIES || RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value_or(0.F) > 0.F,
+              "THERMAL_EMISSION_AT_LINE_FREQUENCIES needs a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY");
+
+// a line emits the fraction 1 - exp(-tau) of its thermal emission, which it absorbs from a packet that crosses it
+static_assert(!THERMAL_EMISSION_AT_LINE_FREQUENCIES || BINNED_OPACITY_LINE_WEIGHT == BinnedOpacityLineWeight::EXPANSION,
+              "THERMAL_EMISSION_AT_LINE_FREQUENCIES needs the EXPANSION weight of BINNED_OPACITY_LINE_WEIGHT");
+
 // the bin walk of RPKT_USE_BINNED_OPACITIES passes lines without the line estimators
 static_assert(!DETAILED_LINE_ESTIMATORS_ON || !RPKT_USE_BINNED_OPACITIES,
               "DETAILED_LINE_ESTIMATORS_ON needs line-by-line r-packets");
@@ -61,7 +68,11 @@ namespace {
 // cumulative integral over the bins of the true absorption kappa times the Planck function, per non-empty cell.
 // kappa is RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY times the line kappa, plus the free-free kappa, plus the
 // heating fraction of the bound-free kappa.
-MPI_shared_array<double> expansionopacity_planck_cumulative{};
+MPI_shared_array<double> thermal_emission_cumulative{};
+
+// The line part of the same integral for each bin, not cumulative. Only THERMAL_EMISSION_AT_LINE_FREQUENCIES fills
+// it, with the Planck function at the frequency of each line (see get_line_thermal_emission_weight()).
+MPI_shared_array<double> thermal_emission_line_part{};
 
 // The weight of a line with the Sobolev optical depth tau_line in the binned opacity of its wavelength bin,
 // kappa = sum of (lambda / delta_lambda) * weight / (c t rho). BINNED_OPACITY_LINE_WEIGHT selects the weight.
@@ -74,6 +85,85 @@ MPI_shared_array<double> expansionopacity_planck_cumulative{};
   } else {
     return tau_line;
   }
+}
+
+// The Sobolev optical depth of a line of globals::linelist with the level populations levelpops at the proper time
+// proper_time_since_explosion. A population inversion gives zero.
+[[nodiscard]] DEVICE_FUNC auto get_tau_sobolev(const int lineindex, const std::span<const double> levelpops,
+                                               const double proper_time_since_explosion) -> double {
+  const double n_l = levelpops[globals::linelist.uniquelevelindex_lower[lineindex]];
+  const double n_u = levelpops[globals::linelist.uniquelevelindex_upper[lineindex]];
+  return std::max(((globals::linelist.B_lu[lineindex] * n_l) - (globals::linelist.B_ul[lineindex] * n_u)) *
+                      HCLIGHTOVERFOURPI * proper_time_since_explosion,
+                  0.);
+}
+
+// The thermal emission of a line per unit volume, time, and solid angle, without the factor 1 / (c t):
+// nu B_nu(nu, T_e) (1 - exp(-tau)). This is also the EXPANSION weight of the line in the binned opacity (see the
+// static_assert on BINNED_OPACITY_LINE_WEIGHT). In LTE, it is the Sobolev escape probability (1 - exp(-tau)) / tau
+// times the line emission n_u A_ul h nu / (4 pi), because n_u A_ul / (n_l B_lu - n_u B_ul) = B_nu and
+// tau = (n_l B_lu - n_u B_ul) h c t / (4 pi) (see THERMAL_EMISSION_AT_LINE_FREQUENCIES).
+[[nodiscard]] DEVICE_FUNC auto get_line_thermal_emission_weight(const int lineindex, const double tau_line,
+                                                                const double T_e) -> double {
+  const auto nu_line = globals::linelist.nu[lineindex];
+  return nu_line * -std::expm1(-tau_line) * radfield::planck(nu_line, T_e);
+}
+
+// The first line of a wavelength bin in the line list, which has descending frequencies. The bins of
+// calculate_binned_opacities() hold the lines with nu_lower <= nu < nu_upper, and the first bin also holds a line
+// at its upper edge.
+[[nodiscard]] DEVICE_FUNC auto get_expopac_bin_first_lineindex(const ptrdiff_t binindex) -> int {
+  const auto nu_upper = get_expopac_bin_nu_upper(binindex);
+  const auto first_line = (binindex == 0)
+                              ? std::ranges::lower_bound(globals::linelist.nu, nu_upper, std::ranges::greater{})
+                              : std::ranges::upper_bound(globals::linelist.nu, nu_upper, std::ranges::greater{});
+  return static_cast<int>(first_line - globals::linelist.nu.begin());
+}
+
+// The factor that converts the sum of the line weights nu B_nu w of a bin into the line part of the thermal emission
+// per unit mass: the thermalised fraction over c t_mid rho. The weights have the Sobolev optical depths of the proper
+// time, and the thermal emission per unit mass is for the rest frame, so the Lorentz factor converts the path length
+// (see calculate_binned_opacities()).
+[[nodiscard]] DEVICE_FUNC auto get_line_thermal_emission_factor(const int nonemptymgi) -> double {
+  const auto t_mid = globals::timesteps[globals::timestep].mid;
+  return RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value_or(0.F) * grid::get_lorentz_factor(nonemptymgi) /
+         (CLIGHT * t_mid * grid::get_rho(nonemptymgi));
+}
+
+// Select a line of the wavelength bin binindex with a probability proportional to its thermal emission (see
+// THERMAL_EMISSION_AT_LINE_FREQUENCIES). bin_line_thermal_emission is the line part of the thermal emission of the
+// bin from calculate_binned_opacities(), which summed the same weights in the same order.
+[[nodiscard]] DEVICE_FUNC auto sample_thermal_emission_line(const int nonemptymgi, const ptrdiff_t binindex,
+                                                            const double bin_line_thermal_emission,
+                                                            rngstate_type& rngstate) -> int {
+  const auto& cacheslot = get_cellcache(nonemptymgi);
+  assert_always(cacheslot.nonemptymgi == nonemptymgi);
+  const auto levelpops = std::span<const double>{cacheslot.alllevels_pops};
+  const auto proper_time_since_explosion =
+      globals::timesteps[globals::timestep].mid / grid::get_lorentz_factor(nonemptymgi);
+  const auto T_e = grid::Te_allcells[nonemptymgi];
+  // the sampled position within the summed weights nu B_nu (1 - exp(-tau)) of the lines of the bin
+  const double sampled_line_thermal_emission_weight =
+      rng_uniform(rngstate) * bin_line_thermal_emission / get_line_thermal_emission_factor(nonemptymgi);
+  const auto nu_lower = get_expopac_bin_nu_lower(binindex);
+
+  double cumulative_line_thermal_emission_weight = 0.;
+  int last_lineindex_with_emission = -1;
+  for (int lineindex = get_expopac_bin_first_lineindex(binindex);
+       lineindex < globals::nlines && globals::linelist.nu[lineindex] >= nu_lower; lineindex++) {
+    const auto line_thermal_emission_weight = get_line_thermal_emission_weight(
+        lineindex, get_tau_sobolev(lineindex, levelpops, proper_time_since_explosion), T_e);
+    cumulative_line_thermal_emission_weight += line_thermal_emission_weight;
+    if (line_thermal_emission_weight > 0.) {
+      if (cumulative_line_thermal_emission_weight > sampled_line_thermal_emission_weight) {
+        return lineindex;
+      }
+      last_lineindex_with_emission = lineindex;
+    }
+  }
+  // rounding kept the sum below the sampled weight
+  assert_always(last_lineindex_with_emission >= 0);
+  return last_lineindex_with_emission;
 }
 
 // get the comoving-frame frequency that the packet will have redshifted to at the abort distance (the cell
@@ -234,6 +324,22 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
   const auto binindex_start =
       std::max(get_linearbinindex(1e8 * CLIGHT / nu_cmf, expopac_lambdamin, expopac_deltalambda), -1Z);
 
+  if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+    // A line position next_trans >= 0 means that the packet is in the bin of the line that emitted it, which is the
+    // line before next_trans. In an empty or a thick cell, the packet passes lines without the walk, so it can be
+    // past the red edge of that bin or past lines of that bin.
+    if (pkt.next_trans >= 0) {
+      if (get_linearbinindex(1e8 * CLIGHT / globals::linelist.nu[std::max(pkt.next_trans - 1, 0)], expopac_lambdamin,
+                             expopac_deltalambda) != binindex_start) {
+        pkt.next_trans = -1;
+      } else {
+        // the first line at or below the comoving frequency
+        const auto first_line_ahead = std::ranges::lower_bound(globals::linelist.nu, nu_cmf, std::ranges::greater{});
+        pkt.next_trans = std::max(pkt.next_trans, static_cast<int>(first_line_ahead - globals::linelist.nu.begin()));
+      }
+    }
+  }
+
   for (auto binindex = binindex_start; binindex < expopac_nbins; binindex++) {
     // binindex could be -1, in which case we have only the continuum opacity and no binned opacity
     const auto next_bin_edge_nu = (binindex < 0) ? get_expopac_bin_nu_upper(0) : get_expopac_bin_nu_lower(binindex);
@@ -254,7 +360,28 @@ auto get_possible_event_expansion_opacity(const int nonemptymgi, Packet& pkt, co
     double tau_bin = chi_tot * binedgedist;
     const double distance_in_bin = std::min(binedgedist, abort_dist - dist);
     if constexpr (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value()) {
-      if (tau_bin > tau_rnd - tau) {
+      if (THERMAL_EMISSION_AT_LINE_FREQUENCIES && pkt.next_trans >= 0) {
+        // The packet is in the bin of the line that emitted it, so the walk through the rest of this bin is line by
+        // line from next_trans, with the Sobolev optical depth of each line at its resonance. The lines behind the
+        // packet are then excluded, and the optical depth of each line ahead is the same for any division of the path
+        // into steps. The binned opacity of the bin would include the lines behind the packet.
+        assert_testmodeonly(dist == 0.);
+        const auto [edist_in_bin, next_trans_after_bin, event_is_boundbound, tau_lines] =
+            get_possible_event(nonemptymgi, pkt, chi_rpkt_cont, mastate, tau_rnd - tau, distance_in_bin,
+                               std::max(next_bin_edge_nu, nu_cmf_abort), dnu_on_dl, doppler, globals::linelist);
+        // nlines + 1 marks a continuum event after the last line
+        pkt.next_trans = std::min(next_trans_after_bin, globals::nlines);
+        if (!(edist_in_bin > distance_in_bin)) {
+          return {edist_in_bin, event_is_boundbound};
+        }
+        if (distance_in_bin < binedgedist) {
+          // the step ends inside the bin, so the packet keeps its line position
+          return {std::numeric_limits<double>::max(), false};
+        }
+        // the packet passes the red edge of the bin, so the next bins use the binned opacity
+        pkt.next_trans = -1;
+        tau_bin = tau_lines + (chi_cont * binedgedist);
+      } else if (tau_bin > tau_rnd - tau) {
         const auto edist = std::max(dist + ((tau_rnd - tau) / chi_tot), 0.);
         // strict comparison, so that a draw of exactly zero cannot select the bound-bound channel
         // when its opacity is zero (rng_uniform() rejects one but can return zero). Otherwise a
@@ -607,7 +734,9 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
   if (nonemptymgi < 0) {
     // for empty cells no physical event occurs. The packets just propagate.
     edist = std::numeric_limits<double>::max();
-    pkt.next_trans = -1;  // skip over lines and search for line list position on the next non-empty cell
+    if constexpr (!(RPKT_USE_BINNED_OPACITIES && THERMAL_EMISSION_AT_LINE_FREQUENCIES)) {
+      pkt.next_trans = -1;  // skip over lines and search for line list position on the next non-empty cell
+    }
   } else if (thickcell) {
     // In the case of optically thick cells, we treat the packets in grey approximation to speed up the calculation
 
@@ -615,7 +744,11 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
                             calculate_doppler_nucmf_on_nurf(pkt.pos, pkt.dir, pkt.prop_time);
 
     edist = tau_rnd / chi_grey;
-    pkt.next_trans = -1;
+    if constexpr (!(RPKT_USE_BINNED_OPACITIES && THERMAL_EMISSION_AT_LINE_FREQUENCIES)) {
+      // with the line emission in binned transport, the bin walk keeps the line position while the packet is in the
+      // bin of the line that emitted it, and it resets the position when the packet is past that bin
+      pkt.next_trans = -1;
+    }
   } else {
     calculate_chi_rpkt_cont<true>(pkt.nu_cmf, chi_rpkt_cont, nonemptymgi);
 
@@ -634,8 +767,11 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
     } else if constexpr (RPKT_USE_BINNED_OPACITIES) {
       std::tie(edist, event_is_boundbound) = get_possible_event_expansion_opacity(
           nonemptymgi, pkt, chi_rpkt_cont, pktmastate, tau_rnd, abort_dist, nu_cmf_abort, dnu_on_dl, doppler);
-      // the bin walk passes lines without a line position, so the next step searches from nu_cmf
-      pkt.next_trans = -1;
+      if constexpr (!THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+        // the bin walk passes lines without a line position, so the next step searches from nu_cmf. With
+        // THERMAL_EMISSION_AT_LINE_FREQUENCIES, the bin walk sets the line position itself.
+        pkt.next_trans = -1;
+      }
     } else {
       std::tie(edist, pkt.next_trans, event_is_boundbound, std::ignore) =
           get_possible_event(nonemptymgi, pkt, chi_rpkt_cont, pktmastate, tau_rnd, abort_dist, nu_cmf_abort, dnu_on_dl,
@@ -672,9 +808,11 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
 
       do_macroatom(pkt, pktmastate);
     } else {
-      // with binned opacities, the event comes from a bin and pktmastate holds no
-      // activating line, so the absorption type gets the sentinel for a binned absorption
-      pkt.absorptiontype = RPKT_USE_BINNED_OPACITIES ? ABSTYPE_BOUNDBOUND_EXPANSIONOPACITY : pktmastate.activatingline;
+      // With binned opacities, the event comes from a bin and pktmastate holds no activating line, so the absorption
+      // type gets the sentinel for a binned absorption. The line-by-line walk of the bin of the line that emitted the
+      // packet (see THERMAL_EMISSION_AT_LINE_FREQUENCIES) sets the line position after the line of the event.
+      pkt.absorptiontype = (RPKT_USE_BINNED_OPACITIES && pkt.next_trans < 0) ? ABSTYPE_BOUNDBOUND_EXPANSIONOPACITY
+                                                                             : pktmastate.activatingline;
       pkt.absorptionfreq = pkt.nu_rf;
 
       // Probability based thermalisation (i.e. redistribution of the packet frequency) or scattering
@@ -684,15 +822,23 @@ auto do_rpkt_step(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont)
         // the packet passes through the thermal pool, so it gets the radiative share of the cell as a k-packet does
         pkt.e_cmf *= kpkt::get_radiative_energy_factor(nonemptymgi);
         // Thermal redistribution of frequency
-        pkt.nu_cmf = sample_planck_times_expansion_opacity(nonemptymgi, get_rngstate(pkt));
-        pkt.next_trans = -1;
+        const auto [nu_cmf_thermal, emitting_lineindex] = sample_thermal_emission(nonemptymgi, get_rngstate(pkt));
+        pkt.nu_cmf = nu_cmf_thermal;
+        // after an emission by a line, the packet starts after that line, so that it cannot interact with it
+        pkt.next_trans = (emitting_lineindex >= 0) ? emitting_lineindex + 1 : -1;
         // a thermal re-emission at a new frequency, so the packet no longer traces back to the previous emission
         reset_last_thermal_emission(pkt);
 
         // re-emit rather than scatter, so that this event is not counted as an electron scattering
         pkt.nscatterings = 0;
 
-        emit_rpkt(pkt, EMTYPE_NOTSET);
+        emit_rpkt(pkt, (emitting_lineindex >= 0) ? emitting_lineindex : EMTYPE_NOTSET);
+        if (emitting_lineindex >= 0) {
+          // the true emission record points to this line emission, as after a k-packet emission
+          pkt.trueemissiontype = emitting_lineindex;
+          pkt.trueem_pos = pkt.em_pos;
+          pkt.trueem_time = pkt.em_time;
+        }
       } else {
         // pure line scattering, so the packet keeps its comoving frequency in a new direction. nscatterings stays
         // unchanged, because this event is not an electron scattering.
@@ -1001,7 +1147,7 @@ auto calculate_chi_ffheat_nnionpart(const int nonemptymgi) -> double {
   return chi_ff_nnionpart * 3.69255e8 / sqrt(T_e);
 }
 
-void allocate_expansionopacities() {
+void allocate_binned_opacities() {
   const auto nonempty_npts_model = grid::get_nonempty_npts_model();
 
   assert_always(expansionopacities.empty());
@@ -1009,30 +1155,53 @@ void allocate_expansionopacities() {
     expansionopacities = MPI_shared_array<float>(nonempty_npts_model * expopac_nbins);
   }
 
-  assert_always(expansionopacity_planck_cumulative.empty());
+  assert_always(thermal_emission_cumulative.empty());
   if constexpr (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value()) {
-    expansionopacity_planck_cumulative = MPI_shared_array<double>(nonempty_npts_model * expopac_nbins);
+    thermal_emission_cumulative = MPI_shared_array<double>(nonempty_npts_model * expopac_nbins);
+  }
+
+  assert_always(thermal_emission_line_part.empty());
+  if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+    thermal_emission_line_part = MPI_shared_array<double>(nonempty_npts_model * expopac_nbins);
   }
 }
 
-// return a randomly chosen frequency with a distribution of Planck function times the true absorption opacity
-DEVICE_FUNC auto sample_planck_times_expansion_opacity(const int nonemptymgi, rngstate_type& rngstate) -> double {
+auto calculate_kappa_continuum_true_absorption(const int nonemptymgi, const double nu) -> double {
+  // the thermal pool gets all of the free-free absorption and the heating fraction of the bound-free absorption
+  Phixslist phixslist_without_estimators{};
+  const double chi_bf_heating =
+      calculate_chi_bf_gammacontr<false, false, true>(nonemptymgi, nu, phixslist_without_estimators);
+  return (calculate_chi_ffheating(nonemptymgi, nu, false) + chi_bf_heating) / grid::get_rho(nonemptymgi);
+}
+
+DEVICE_FUNC auto sample_thermal_emission(const int nonemptymgi, rngstate_type& rngstate) -> ThermalEmissionSample {
   assert_testmodeonly(RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value());
 
-  const std::span<const double> kappa_planck_bins =
-      expansionopacity_planck_cumulative.subspan(nonemptymgi * expopac_nbins, expopac_nbins);
-  assert_always(kappa_planck_bins.back() > 0);
-  const auto rnd_integral = rng_uniform(rngstate) * kappa_planck_bins[expopac_nbins - 1];
-  const auto binindex = std::min(index_upperbound(kappa_planck_bins, rnd_integral), expopac_nbins - 1);
+  const std::span<const double> thermal_emission_cumulative_bins =
+      thermal_emission_cumulative.subspan(nonemptymgi * expopac_nbins, expopac_nbins);
+  assert_always(thermal_emission_cumulative_bins.back() > 0);
+  const auto rnd_integral = rng_uniform(rngstate) * thermal_emission_cumulative_bins[expopac_nbins - 1];
+  const auto binindex = std::min(index_upperbound(thermal_emission_cumulative_bins, rnd_integral), expopac_nbins - 1);
   assert_testmodeonly(binindex >= 0);
   assert_testmodeonly(binindex < expopac_nbins);
+
+  if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+    const auto bin_thermal_emission = thermal_emission_cumulative_bins[binindex] -
+                                      ((binindex > 0) ? thermal_emission_cumulative_bins[binindex - 1] : 0.);
+    const auto bin_line_thermal_emission = thermal_emission_line_part[(nonemptymgi * expopac_nbins) + binindex];
+    // strict comparison, so that a draw of exactly zero cannot select the lines of a bin without line emission
+    if (rng_uniform(rngstate) * bin_thermal_emission < bin_line_thermal_emission) {
+      const int lineindex = sample_thermal_emission_line(nonemptymgi, binindex, bin_line_thermal_emission, rngstate);
+      return {.nu_cmf = globals::linelist.nu[lineindex], .lineindex = lineindex};
+    }
+  }
 
   // use a linear interpolation for the frequency within the bin
   const auto bin_nu_lower = get_expopac_bin_nu_lower(binindex);
   const auto delta_nu = get_expopac_bin_nu_upper(binindex) - bin_nu_lower;
   const double nuoffset = rng_uniform(rngstate) * delta_nu;
   const double nu = bin_nu_lower + nuoffset;
-  return nu;
+  return {.nu_cmf = nu, .lineindex = -1};
 }
 
 DEVICE_FUNC void do_rpkt(Packet& pkt, const double t2, ContinuumOpacity& chi_rpkt_cont) {
@@ -1120,9 +1289,13 @@ void MPI_Bcast_binned_opacities(const ptrdiff_t nstart_nonempty, const ptrdiff_t
     }
 
     if constexpr (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value()) {
-      MPI_Bcast_safe(
-          expansionopacity_planck_cumulative.subspan(nstart_nonempty * expopac_nbins, ndo_nonempty * expopac_nbins),
-          root_node_id, globals::mpi_comm_internode);
+      MPI_Bcast_safe(thermal_emission_cumulative.subspan(nstart_nonempty * expopac_nbins, ndo_nonempty * expopac_nbins),
+                     root_node_id, globals::mpi_comm_internode);
+    }
+
+    if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+      MPI_Bcast_safe(thermal_emission_line_part.subspan(nstart_nonempty * expopac_nbins, ndo_nonempty * expopac_nbins),
+                     root_node_id, globals::mpi_comm_internode);
     }
   }
 }
@@ -1131,7 +1304,7 @@ void MPI_Bcast_binned_opacities(const ptrdiff_t nstart_nonempty, const ptrdiff_t
 // depths of all lines are combined into a single effective opacity for the bin. Called when
 // RPKT_USE_BINNED_OPACITIES or VPKT_USE_BINNED_OPACITIES replaces the line-by-line opacity for
 // r-packets or virtual packets, and also when RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY is set.
-void calculate_expansion_opacities(const int nonemptymgi) {
+void calculate_binned_opacities(const int nonemptymgi) {
   const auto rho = grid::get_rho(nonemptymgi);
 
   const auto sys_time_start_calc = std::chrono::steady_clock::now();
@@ -1158,22 +1331,21 @@ void calculate_expansion_opacities(const int nonemptymgi) {
     }
   }
 
-  double kappa_planck_cumulative = 0.;
+  double thermal_emission_cumulative_sum = 0.;
 
   for (auto binindex = 0Z; binindex < expopac_nbins; binindex++) {
     double bin_linesum = 0.;
+    // the sum of nu B_nu(nu, T_e) w(tau) over the lines of the bin (see get_line_thermal_emission_weight())
+    double bin_line_thermal_emission_weight_sum = 0.;
     const auto nu_lower = get_expopac_bin_nu_lower(binindex);
 
     while (lineindex < globals::nlines && globals::linelist.nu[lineindex] >= nu_lower) {
-      const double n_l = levelpops[globals::linelist.uniquelevelindex_lower[lineindex]];
-      const double n_u = levelpops[globals::linelist.uniquelevelindex_upper[lineindex]];
-      // the Sobolev optical depth. A population inversion gives zero.
-      const auto tau_line =
-          std::max(((globals::linelist.B_lu[lineindex] * n_l) - (globals::linelist.B_ul[lineindex] * n_u)) *
-                       HCLIGHTOVERFOURPI * proper_time_since_explosion,
-                   0.);
+      const auto tau_line = get_tau_sobolev(lineindex, levelpops, proper_time_since_explosion);
       const auto linelambda = 1e8 * CLIGHT / globals::linelist.nu[lineindex];
       bin_linesum += (linelambda / expopac_deltalambda) * get_binned_opacity_line_weight(tau_line);
+      if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+        bin_line_thermal_emission_weight_sum += get_line_thermal_emission_weight(lineindex, tau_line, temperature);
+      }
       lineindex++;
     }
     // opacity in units of [cm^2/g]
@@ -1187,24 +1359,29 @@ void calculate_expansion_opacities(const int nonemptymgi) {
     if constexpr (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value()) {
       const auto nu_upper = get_expopac_bin_nu_upper(binindex);
       const auto nu_mid = (nu_upper + nu_lower) / 2.;
-      // the thermal pool gets all of the free-free absorption and the heating fraction of the bound-free absorption
-      Phixslist phixslist_without_estimators{};
-      const double chi_bf_heating =
-          calculate_chi_bf_gammacontr<false, false, true>(nonemptymgi, nu_mid, phixslist_without_estimators);
-      const auto bin_kappa_cont = (calculate_chi_ffheating(nonemptymgi, nu_mid, false) + chi_bf_heating) / rho;
+      const auto bin_kappa_cont = calculate_kappa_continuum_true_absorption(nonemptymgi, nu_mid);
 
       const auto planck_val = radfield::planck(nu_mid, temperature);
-      // Only the thermalised fraction of the line absorption is a true absorption. bin_kappa_bb is for a path of c *
-      // t_mid in the rest frame, and the comoving opacity is for a path of c * proper_time_since_explosion.
-      const auto kappa_planck =
-          ((RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() * bin_kappa_bb * grid::get_lorentz_factor(nonemptymgi)) +
-           bin_kappa_cont) *
-          planck_val;
-
       const auto delta_nu = nu_upper - nu_lower;
-      kappa_planck_cumulative += kappa_planck * delta_nu;
 
-      expansionopacity_planck_cumulative[(nonemptymgi * expopac_nbins) + binindex] = kappa_planck_cumulative;
+      if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+        // the line part has the Planck function and the frequency of each line (see
+        // get_line_thermal_emission_weight()), and the continuum part has the values at the middle of the bin
+        const auto bin_line_thermal_emission =
+            bin_line_thermal_emission_weight_sum * get_line_thermal_emission_factor(nonemptymgi);
+        thermal_emission_line_part[(nonemptymgi * expopac_nbins) + binindex] = bin_line_thermal_emission;
+        thermal_emission_cumulative_sum += bin_line_thermal_emission + (bin_kappa_cont * planck_val * delta_nu);
+      } else {
+        // Only the thermalised fraction of the line absorption is a true absorption. bin_kappa_bb is for a path of c
+        // * t_mid in the rest frame, and the comoving opacity is for a path of c * proper_time_since_explosion.
+        const auto kappa_planck = ((RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value() * bin_kappa_bb *
+                                    grid::get_lorentz_factor(nonemptymgi)) +
+                                   bin_kappa_cont) *
+                                  planck_val;
+        thermal_emission_cumulative_sum += kappa_planck * delta_nu;
+      }
+
+      thermal_emission_cumulative[(nonemptymgi * expopac_nbins) + binindex] = thermal_emission_cumulative_sum;
     }
   }
   const auto expansion_opacity_duration =

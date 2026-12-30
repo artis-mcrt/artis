@@ -204,6 +204,23 @@ jobs:
                       ./unittests
                   done
 
+            - name: Build and run unit tests (nebular mode with the thermal emission at the line frequencies)
+              if: matrix.compiler.extrabuilds
+              run: |
+                  rm -f artisoptions.h
+                  # the line emission has a separate path for binned and for line-by-line r-packets
+                  for use_binned_opacities in true false; do
+                      sed -E -e 's/(RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY);/\1 = 1.F;/' \
+                          -e 's/(THERMAL_EMISSION_AT_LINE_FREQUENCIES) = false;/\1 = true;/' \
+                          -e "s/(RPKT_USE_BINNED_OPACITIES) = false;/\1 = $use_binned_opacities;/" \
+                          artisoptions_nltenebular.h > artisoptions.h
+                      grep "RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY = 1.F;" artisoptions.h
+                      grep "THERMAL_EMISSION_AT_LINE_FREQUENCIES = true;" artisoptions.h
+                      grep "RPKT_USE_BINNED_OPACITIES = $use_binned_opacities;" artisoptions.h
+                      make OPTIMIZE=OFF -j$(nproc) unittests
+                      ./unittests
+                  done
+
             - name: Compile nebular mode OPENMP=ON
               if: matrix.compiler.extrabuilds
               run: |
@@ -338,12 +355,18 @@ jobs:
                   make STDPAR=ON GPU=ON ZSTD=ON -j$(nproc) sn3d exspec
 
             # No other GPU build compiles the active branches of these options
-            - name: Compile nebular mode with the relativistic options STDPAR=ON GPU=ON
+            - name: Compile nebular mode with the relativistic options and the line emission STDPAR=ON GPU=ON
               run: |
                   rm -f artisoptions.h
                   relativistic_options='(USE_RELATIVISTIC_DOPPLER_SHIFT|USE_COMOVING_DENSITY_AND_PROPER_TIME|RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH)'
-                  sed -E "s/$relativistic_options = false;/\1 = true;/" artisoptions_nltenebular.h > artisoptions.h
+                  sed -E -e "s/$relativistic_options = false;/\1 = true;/" \
+                      -e 's/(RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY);/\1 = 1.F;/' \
+                      -e 's/(THERMAL_EMISSION_AT_LINE_FREQUENCIES) = false;/\1 = true;/' \
+                      -e 's/(RPKT_USE_BINNED_OPACITIES) = false;/\1 = true;/' \
+                      artisoptions_nltenebular.h > artisoptions.h
                   test "$(grep -cE "$relativistic_options = true;" artisoptions.h)" -eq 3
+                  grep "THERMAL_EMISSION_AT_LINE_FREQUENCIES = true;" artisoptions.h
+                  grep "RPKT_USE_BINNED_OPACITIES = true;" artisoptions.h
                   make STDPAR=ON GPU=ON ZSTD=ON -j$(nproc) sn3d exspec
 
             - name: Compile nebular mode

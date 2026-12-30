@@ -272,11 +272,11 @@ auto sample_planck_montecarlo(const double T, rngstate_type& rngstate) -> double
   }
 }
 
-// Emit the k-packet as an r-packet at pkt.nu_cmf. A thermal emission starts a new true emission record.
+// Emit the k-packet as an r-packet at pkt.nu_cmf and pkt.next_trans. A thermal emission starts a new true emission
+// record.
 DEVICE_FUNC void emit_thermal_rpkt(Packet& pkt, const int emissiontype) {
   assert_always(std::isfinite(pkt.nu_cmf));
   emit_rpkt(pkt, emissiontype);
-  pkt.next_trans = -1;
   pkt.trueemissiontype = emissiontype;
   pkt.trueem_pos = pkt.em_pos;
   pkt.trueem_time = pkt.em_time;
@@ -463,16 +463,24 @@ DEVICE_FUNC void do_kpkt_blackbody(Packet& pkt) {
 
   pkt.e_cmf *= get_radiative_energy_factor(nonemptymgi);
 
+  int emissiontype = EMTYPE_FREEFREE;
+  pkt.next_trans = -1;
   if (RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.has_value() &&
       grid::thick_allcells[nonemptymgi] != grid::CellThickness::THICK) {
-    pkt.nu_cmf = sample_planck_times_expansion_opacity(nonemptymgi, get_rngstate(pkt));
+    const auto [nu_cmf_thermal, emitting_lineindex] = sample_thermal_emission(nonemptymgi, get_rngstate(pkt));
+    pkt.nu_cmf = nu_cmf_thermal;
+    if (emitting_lineindex >= 0) {
+      // the packet starts after the line that emitted it, so that it cannot interact with that line
+      emissiontype = emitting_lineindex;
+      pkt.next_trans = emitting_lineindex + 1;
+    }
   } else {
     pkt.nu_cmf = sample_planck_montecarlo(grid::Te_allcells[nonemptymgi], get_rngstate(pkt));
   }
 
   stats::increment(stats::Counter::K_STAT_TO_R_BB);
   stats::increment(stats::Counter::INTERACTIONS);
-  emit_thermal_rpkt(pkt, EMTYPE_FREEFREE);
+  emit_thermal_rpkt(pkt, emissiontype);
 }
 
 // handle a k-packet (kinetic energy of the free electrons)
@@ -567,6 +575,9 @@ DEVICE_FUNC void do_kpkt(Packet& pkt, const double t2, const int nts) {
 
   const auto rndcoolingtype = coolinglist_type[i];
   const auto T_e = grid::Te_allcells[nonemptymgi];
+
+  // a continuum emission has no line position. A macro atom sets its own line position.
+  pkt.next_trans = -1;
 
   if (rndcoolingtype == CoolingType::FREEFREE) {
     // The k-packet converts directly into a r-packet by free-free emission.

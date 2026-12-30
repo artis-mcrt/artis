@@ -296,7 +296,7 @@ void allocate_nonemptymodelcells() {
   allocate_nonemptycells_composition_cooling();
 
   if constexpr (expopac_bins_on) {
-    allocate_expansionopacities();
+    allocate_binned_opacities();
   }
 
   globals::dep_estimator_gamma.assign(nonempty_npts_model, 0.);

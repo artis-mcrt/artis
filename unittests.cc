@@ -2704,7 +2704,8 @@ void test_zstd_frame_sequence() {
 // The tests of the gas state run the initialisation of sn3d on a model with one cell, in a folder with a model
 // atom of three oxygen ions. Each ion below the top ion has one line of each type of collisional rate: an
 // effective collision strength, a forbidden line without a collision strength, and a permitted line. The
-// ionisation potentials and the density give ion fractions from 0.03 to 0.7 at 8000 K.
+// ionisation potentials and the density give ion fractions from 0.03 to 0.7 at 8000 K. The lines of O I and O II
+// between the levels 2 and 3 share a wavelength bin of the binned opacities, at 6199 and 6184 Angstroms.
 void write_gas_state_input_files(const std::filesystem::path& repository_data_folder) {
   constexpr int nphixspoints = 100;
   constexpr double nphixsnuincrement = 0.1;
@@ -2730,7 +2731,7 @@ void write_gas_state_input_files(const std::filesystem::path& repository_data_fo
       {
           "adata.txt",
           "8 1 3 15.0\n1 0.0 5.0 0\n2 0.5 3.0 0\n3 2.5 1.0 0\n"
-          "8 2 3 17.0\n1 0.0 4.0 0\n2 1.0 6.0 0\n3 3.0 2.0 0\n"
+          "8 2 3 17.0\n1 0.0 4.0 0\n2 1.0 6.0 0\n3 3.005 2.0 0\n"
           "8 3 2 50.0\n1 0.0 1.0 0\n2 1.5 5.0 0\n",
       },
       {
@@ -3116,6 +3117,408 @@ void test_pellet_decays_in_proper_time(const int nonemptymgi) {
   grid::set_modelinitnucmassfrac(mgi, nucindex_ni56, initial_ni56_massfrac);
 }
 
+// With RPKT_USE_BINNED_OPACITIES, a packet that a line emitted must not interact with that line again. While the
+// packet is in the bin of the line, the bin walk passes the lines ahead of the packet one by one with their Sobolev
+// optical depths (see get_possible_event_expansion_opacity() in rpkt.cc). The test measures the optical depth of a
+// step of the walk as the threshold of tau_rnd between an event and no event. It compares the threshold with the sum
+// of the Sobolev optical depths of the lines that the step reaches, for one step to the red edge of the bin and for
+// the same path in two steps. It also checks the line position after a step, after a line event, and after a step
+// that passes the red edge of the bin. The packet starts at the origin, where the comoving frame is the rest frame,
+// and moves outwards, so its comoving frequency decreases along the path.
+void test_binned_transport_after_line_emission(const int nonemptymgi, const std::span<const double> levelpops) {
+  if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES && RPKT_USE_BINNED_OPACITIES) {
+    std::println("binned transport after a line emission...");
+    const double t_mid = globals::timesteps[globals::timestep].mid;
+    const double lorentz_factor = grid::get_lorentz_factor(nonemptymgi);
+
+    // the Sobolev optical depth of a line at the proper time of the resonance, as get_possible_event() calculates it
+    const auto get_tau_line = [&](const int lineindex, const double proper_time_since_explosion) {
+      const double n_l = levelpops[globals::linelist.uniquelevelindex_lower[lineindex]];
+      const double n_u = levelpops[globals::linelist.uniquelevelindex_upper[lineindex]];
+      return std::max(((globals::linelist.B_lu[lineindex] * n_l) - (globals::linelist.B_ul[lineindex] * n_u)) *
+                          HCLIGHTOVERFOURPI * proper_time_since_explosion,
+                      0.);
+    };
+    const auto get_bin_of_line = [](const int lineindex) {
+      return get_linearbinindex(1e8 * CLIGHT / globals::linelist.nu[lineindex], expopac_lambdamin, expopac_deltalambda);
+    };
+
+    // the emitting line is the line with the largest sum of the optical depths of the lines after it in its bin, so
+    // that the walk passes lines ahead of the packet
+    int emitting_lineindex = -1;
+    double largest_tau_after_line = -1.;
+    for (int lineindex = 0; lineindex < globals::nlines; lineindex++) {
+      const auto binindex_line = get_bin_of_line(lineindex);
+      if (binindex_line < 0 || binindex_line >= expopac_nbins ||
+          get_tau_line(lineindex, t_mid / lorentz_factor) <= 0.) {
+        continue;
+      }
+      double tau_after_line = 0.;
+      for (int lineindex_after = lineindex + 1;
+           lineindex_after < globals::nlines && get_bin_of_line(lineindex_after) == binindex_line; lineindex_after++) {
+        tau_after_line += get_tau_line(lineindex_after, t_mid / lorentz_factor);
+      }
+      if (tau_after_line > largest_tau_after_line) {
+        emitting_lineindex = lineindex;
+        largest_tau_after_line = tau_after_line;
+      }
+    }
+    assert_always(emitting_lineindex >= 0);
+    check(largest_tau_after_line > 0., "the test atom has two lines with optical depth in one wavelength bin");
+    const double nu_emitting_line = globals::linelist.nu[emitting_lineindex];
+    const auto binindex = get_bin_of_line(emitting_lineindex);
+    const double nu_lower = get_expopac_bin_nu_lower(binindex);
+    const double nu_upper = get_expopac_bin_nu_upper(binindex);
+    std::println(
+        "  emitting line {} at {:.2f} Angstroms in bin {} ({:.0f} to {:.0f} Angstroms), optical depth of the "
+        "lines after it {:.4e}",
+        emitting_lineindex, 1e8 * CLIGHT / nu_emitting_line, binindex, 1e8 * CLIGHT / nu_upper, 1e8 * CLIGHT / nu_lower,
+        largest_tau_after_line);
+
+    const Vec3d dir{1., 0., 0.};
+    const auto make_packet = [&](const Vec3d& pos, const double prop_time, const double nu_cmf, const int next_trans) {
+      Packet pkt{};
+      pkt.type = TYPE_RPKT;
+      pkt.pos = pos;
+      pkt.dir = dir;
+      pkt.prop_time = prop_time;
+      pkt.nu_rf = nu_emitting_line;
+      pkt.nu_cmf = nu_cmf;
+      pkt.e_rf = 1.;
+      pkt.e_cmf = 1.;
+      pkt.next_trans = next_trans;
+      return pkt;
+    };
+
+    // The step of a packet that ends where the first-order Doppler shift gives the comoving frequency nu_cmf_end.
+    // With pos = x dir at the time t, nu_cmf = nu_rf (1 - x / (c t)). Returns the abort distance, the comoving
+    // frequency at the abort distance, and the frequency change per unit distance, as do_rpkt_step() defines them.
+    struct PacketStep {
+      double abort_dist;
+      double nu_cmf_abort;
+      double dnu_on_dl;
+    };
+    const auto make_step = [&](const Packet& pkt, const double nu_cmf_end) {
+      const double x_start = pkt.pos[0];
+      const double velocity_on_c_at_step_end = 1. - (nu_cmf_end / pkt.nu_rf);
+      const double abort_dist =
+          ((velocity_on_c_at_step_end * CLIGHT * pkt.prop_time) - x_start) / (1. - velocity_on_c_at_step_end);
+      assert_always(abort_dist > 0.);
+      const Vec3d abort_pos{x_start + abort_dist, 0., 0.};
+      const double abort_time = pkt.prop_time + (abort_dist / CLIGHT_PROP);
+      const double nu_cmf_abort = pkt.nu_rf * calculate_doppler_nucmf_on_nurf(abort_pos, dir, abort_time);
+      return PacketStep{
+          .abort_dist = abort_dist,
+          .nu_cmf_abort = nu_cmf_abort,
+          .dnu_on_dl = (nu_cmf_abort - pkt.nu_cmf) / abort_dist,
+      };
+    };
+    // the packet at the end of a step without an event
+    const auto move_to_step_end = [&](Packet pkt, const PacketStep& step) {
+      pkt.pos[0] += step.abort_dist;
+      pkt.prop_time += step.abort_dist / CLIGHT_PROP;
+      pkt.nu_cmf = step.nu_cmf_abort;
+      return pkt;
+    };
+
+    // the sum of the Sobolev optical depths of the lines from the line position of the packet that the step reaches
+    const auto tau_lines_of_step = [&](const Packet& pkt, const PacketStep& step) {
+      double tau_sum = 0.;
+      for (int lineindex = pkt.next_trans;
+           lineindex < globals::nlines && globals::linelist.nu[lineindex] >= step.nu_cmf_abort; lineindex++) {
+        const double dist_line =
+            get_linedistance(pkt.prop_time, pkt.nu_cmf, globals::linelist.nu[lineindex], step.dnu_on_dl);
+        tau_sum += get_tau_line(lineindex, (pkt.prop_time + (dist_line / CLIGHT_PROP)) / lorentz_factor);
+      }
+      return tau_sum;
+    };
+
+    const ContinuumOpacity no_continuum_opacity{};
+    const auto walk_finds_event = [&](const Packet& pkt_start, const PacketStep& step, const double tau_rnd) {
+      Packet pkt = pkt_start;
+      MacroAtomState mastate{};
+      const auto [edist, event_is_boundbound] =
+          get_possible_event_expansion_opacity(nonemptymgi, pkt, no_continuum_opacity, mastate, tau_rnd,
+                                               step.abort_dist, step.nu_cmf_abort, step.dnu_on_dl, 1.);
+      const bool found = edist < std::numeric_limits<double>::max();
+      check(!found || event_is_boundbound, "an event of the bin walk without continuum opacity is bound-bound");
+      return found;
+    };
+
+    // the optical depth of the bin walk over a step: the walk finds an event for a smaller tau_rnd and no event for a
+    // larger one
+    const auto walk_optical_depth = [&](const Packet& pkt_start, const PacketStep& step) {
+      double tau_lower = 0.;
+      double tau_upper = 1.;
+      int ndoublings = 0;
+      while (walk_finds_event(pkt_start, step, tau_upper)) {
+        tau_upper *= 2.;
+        ndoublings++;
+        assert_always(ndoublings < 1000);
+      }
+      for (int iteration = 0; iteration < 100; iteration++) {
+        const double tau_mid = (tau_lower + tau_upper) / 2.;
+        if (walk_finds_event(pkt_start, step, tau_mid)) {
+          tau_lower = tau_mid;
+        } else {
+          tau_upper = tau_mid;
+        }
+      }
+      return (tau_lower + tau_upper) / 2.;
+    };
+
+    // the bisection resolves the optical depth to about 1e-30
+    constexpr double tolerance = 1e-9;
+    const auto check_close_tau = [&](const double tau_walk, const double tau_expected, const std::string_view text) {
+      check(std::abs(tau_walk - tau_expected) <= (tolerance * tau_expected) + 1e-20, text);
+    };
+
+    // one step from the emission to just before the red edge of the bin
+    const auto pkt_emitted = make_packet({0., 0., 0.}, t_mid, nu_emitting_line, emitting_lineindex + 1);
+    const double nu_cmf_near_red_edge = nu_lower + (1e-3 * (nu_emitting_line - nu_lower));
+    const auto step_to_red_edge = make_step(pkt_emitted, nu_cmf_near_red_edge);
+    const double tau_lines_ahead = walk_optical_depth(pkt_emitted, step_to_red_edge);
+    const double tau_lines_ahead_expected = tau_lines_of_step(pkt_emitted, step_to_red_edge);
+    std::println("  optical depth to the red edge of the bin: walk {:.8e}, lines ahead of the packet {:.8e}",
+                 tau_lines_ahead, tau_lines_ahead_expected);
+    check(tau_lines_ahead_expected > 0., "a line with optical depth is ahead of the packet in its bin");
+    check_close_tau(tau_lines_ahead, tau_lines_ahead_expected,
+                    "the bin walk after a line emission sums the Sobolev optical depths of the lines ahead");
+
+    // the walk from the binned opacity would include the emitting line and give a different optical depth
+    auto pkt_binned = pkt_emitted;
+    pkt_binned.next_trans = -1;
+    const double tau_binned = walk_optical_depth(pkt_binned, step_to_red_edge);
+    const auto kappa_bin = expansionopacities[(nonemptymgi * expopac_nbins) + binindex];
+    check(kappa_bin > 0.F, "the binned opacity of the bin of the emitting line is positive");
+    check(std::abs(tau_binned - tau_lines_ahead) > tolerance * tau_binned,
+          "the walk from the binned opacity differs from the walk from the line position");
+
+    // the same path in two steps. The first step ends between the emitting line and the first line after it, so the
+    // second step reaches that line.
+    const double nu_first_line_ahead = globals::linelist.nu[emitting_lineindex + 1];
+    check(nu_first_line_ahead < nu_emitting_line && nu_first_line_ahead > nu_cmf_near_red_edge,
+          "the first line after the emitting line is ahead of the packet in the bin");
+    const auto step_inside_bin = make_step(pkt_emitted, (nu_emitting_line + nu_first_line_ahead) / 2.);
+    const double tau_first_step = walk_optical_depth(pkt_emitted, step_inside_bin);
+    check_close_tau(tau_first_step, tau_lines_of_step(pkt_emitted, step_inside_bin),
+                    "a step that ends inside the bin sums the lines that the packet reaches");
+
+    // the step ends inside the bin without an event, so the packet keeps its line position
+    auto pkt_inside_bin = pkt_emitted;
+    MacroAtomState mastate{};
+    const auto [edist_no_event, event_is_boundbound_no_event] = get_possible_event_expansion_opacity(
+        nonemptymgi, pkt_inside_bin, no_continuum_opacity, mastate, 1e30, step_inside_bin.abort_dist,
+        step_inside_bin.nu_cmf_abort, step_inside_bin.dnu_on_dl, 1.);
+    check(edist_no_event == std::numeric_limits<double>::max() && !event_is_boundbound_no_event,
+          "a very large tau_rnd gives no event");
+    check(pkt_inside_bin.next_trans == emitting_lineindex + 1,
+          "the packet keeps its line position after a step that ends before the next line");
+
+    pkt_inside_bin = move_to_step_end(pkt_inside_bin, step_inside_bin);
+    const auto second_step_inside_bin = make_step(pkt_inside_bin, nu_cmf_near_red_edge);
+    const double tau_second_step = walk_optical_depth(pkt_inside_bin, second_step_inside_bin);
+    check_close_tau(tau_second_step, tau_lines_of_step(pkt_inside_bin, second_step_inside_bin),
+                    "the second step sums the lines ahead of the packet");
+    std::println("  the same path in two steps: {:.8e} + {:.8e} = {:.8e}", tau_first_step, tau_second_step,
+                 tau_first_step + tau_second_step);
+    check_close_tau(tau_first_step + tau_second_step, tau_lines_ahead,
+                    "the optical depth of the path is the same in one step and in two steps");
+
+    // a line event sets the line position after the line of the event
+    auto pkt_line_event = pkt_emitted;
+    const auto [edist_line_event, event_is_boundbound_line_event] = get_possible_event_expansion_opacity(
+        nonemptymgi, pkt_line_event, no_continuum_opacity, mastate, 1e-30, step_to_red_edge.abort_dist,
+        step_to_red_edge.nu_cmf_abort, step_to_red_edge.dnu_on_dl, 1.);
+    check(event_is_boundbound_line_event && edist_line_event > 0. && edist_line_event < step_to_red_edge.abort_dist,
+          "a very small tau_rnd gives a line event at the first line ahead of the packet");
+    check(mastate.activatingline == emitting_lineindex + 1 && pkt_line_event.next_trans == emitting_lineindex + 2,
+          "a line event sets the line position after the line of the event");
+
+    // a step past the red edge of the bin ends the exclusion
+    auto pkt_past_edge = pkt_inside_bin;
+    const auto step_past_edge = make_step(pkt_past_edge, nu_lower - ((nu_upper - nu_lower) / 2.));
+    check(step_past_edge.nu_cmf_abort < nu_lower, "the step ends in the next bin");
+    const auto [edist_past_edge, event_is_boundbound_past_edge] = get_possible_event_expansion_opacity(
+        nonemptymgi, pkt_past_edge, no_continuum_opacity, mastate, 1e30, step_past_edge.abort_dist,
+        step_past_edge.nu_cmf_abort, step_past_edge.dnu_on_dl, 1.);
+    check(edist_past_edge == std::numeric_limits<double>::max() && !event_is_boundbound_past_edge,
+          "a very large tau_rnd gives no event over two bins");
+    check(pkt_past_edge.next_trans == -1, "the line position is -1 after the packet passes the red edge of the bin");
+
+    // in an empty or a thick cell, the packet passes lines without the walk and keeps its line position. The walk then
+    // starts at the first line at or below the comoving frequency, so the passed line gives no optical depth.
+    check(get_tau_line(emitting_lineindex + 1, t_mid / lorentz_factor) > 0.,
+          "the first line after the emitting line has a positive optical depth");
+    const double nu_cmf_past_first_line = nu_first_line_ahead - (1e-3 * (nu_first_line_ahead - nu_cmf_near_red_edge));
+    const auto pkt_past_first_line =
+        make_packet({CLIGHT * t_mid * (1. - (nu_cmf_past_first_line / nu_emitting_line)), 0., 0.}, t_mid,
+                    nu_cmf_past_first_line, emitting_lineindex + 1);
+    const auto step_past_first_line = make_step(pkt_past_first_line, nu_cmf_near_red_edge);
+    auto pkt_after_first_line = pkt_past_first_line;
+    pkt_after_first_line.next_trans = emitting_lineindex + 2;
+    const double tau_lines_after_first_line = tau_lines_of_step(pkt_after_first_line, step_past_first_line);
+    check(tau_lines_of_step(pkt_past_first_line, step_past_first_line) > tau_lines_after_first_line + 1e-12,
+          "the passed line would add optical depth at a distance of zero");
+    check_close_tau(walk_optical_depth(pkt_past_first_line, step_past_first_line), tau_lines_after_first_line,
+                    "a line that the packet passed in an empty cell gives no optical depth");
+
+    // after an empty or a thick cell, the line position can be from a line of another bin. The walk then uses the
+    // binned opacity.
+    int lineindex_other_bin = -1;
+    for (int lineindex = 0; lineindex < globals::nlines; lineindex++) {
+      if (get_bin_of_line(lineindex) != binindex) {
+        lineindex_other_bin = lineindex;
+        break;
+      }
+    }
+    assert_always(lineindex_other_bin >= 0);
+    auto pkt_position_other_bin = pkt_emitted;
+    pkt_position_other_bin.next_trans = lineindex_other_bin + 1;
+    const double tau_position_other_bin = walk_optical_depth(pkt_position_other_bin, step_to_red_edge);
+    check_close_tau(tau_position_other_bin, tau_binned,
+                    "a line position from another bin gives the walk from the binned opacity");
+    const auto [edist_other_bin, event_is_boundbound_other_bin] = get_possible_event_expansion_opacity(
+        nonemptymgi, pkt_position_other_bin, no_continuum_opacity, mastate, 1e30, step_to_red_edge.abort_dist,
+        step_to_red_edge.nu_cmf_abort, step_to_red_edge.dnu_on_dl, 1.);
+    check(edist_other_bin == std::numeric_limits<double>::max() && !event_is_boundbound_other_bin &&
+              pkt_position_other_bin.next_trans == -1,
+          "the walk resets a line position from another bin");
+  }
+}
+
+// With THERMAL_EMISSION_AT_LINE_FREQUENCIES, the thermal emission of the cell selects a line i with a probability
+// proportional to P gamma nu_i B_nu(nu_i, T_e) (1 - exp(-tau_i)) / (c t_mid rho), where P is the thermalisation
+// probability, and the continuum of a bin with a probability proportional to kappa_cont B_nu(nu_mid) delta_nu. The
+// test compares the counts of the sampled lines and bins with these weights. It also checks that a line emission has
+// the frequency of its line and that a continuum emission is uniform within its bin.
+void test_thermal_emission_at_line_frequencies(const int nonemptymgi) {
+  if constexpr (THERMAL_EMISSION_AT_LINE_FREQUENCIES) {
+    std::println("thermal emission at the line frequencies...");
+
+    // the sampler reads the level populations from the cell cache, which only sn3d.cc sets up
+    std::vector<double> levelpops(get_includedlevels());
+    for (int element = 0; element < get_nelements(); element++) {
+      for (int ion = 0; ion < get_nions(element); ion++) {
+        const auto uniquelevelindexstart = get_ionuniquelevelindexstart(element, ion);
+        for (int level = 0; level < get_nlevels(element, ion); level++) {
+          levelpops[uniquelevelindexstart + level] = calculate_levelpop(nonemptymgi, element, ion, level);
+        }
+      }
+    }
+    // get_cellcache() selects the slot by the rank in the node or by the cell
+    reserve_resize(globals::cellcache, static_cast<size_t>(std::max(globals::node_nprocs, nonemptymgi + 1)));
+    auto& cacheslot = get_cellcache(nonemptymgi);
+    cacheslot.nonemptymgi = nonemptymgi;
+    cacheslot.alllevels_pops = levelpops;
+
+    calculate_binned_opacities(nonemptymgi);
+
+    const double t_mid = globals::timesteps[globals::timestep].mid;
+    const double lorentz_factor = grid::get_lorentz_factor(nonemptymgi);
+    const double rho = grid::get_rho(nonemptymgi);
+    const auto T_e = grid::Te_allcells[nonemptymgi];
+    const double thermalisation_probability = RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY.value_or(0.F);
+
+    // the expected thermal emission per unit mass of each line and of the continuum of each bin [erg/s/sr/g]
+    std::vector<double> line_weights(globals::nlines, 0.);
+    for (int lineindex = 0; lineindex < globals::nlines; lineindex++) {
+      const double nu_line = globals::linelist.nu[lineindex];
+      const double lambda_line = 1e8 * CLIGHT / nu_line;
+      if (lambda_line < expopac_lambdamin || lambda_line > expopac_lambdamax) {
+        continue;  // outside the wavelength bins
+      }
+      const double n_l = levelpops[globals::linelist.uniquelevelindex_lower[lineindex]];
+      const double n_u = levelpops[globals::linelist.uniquelevelindex_upper[lineindex]];
+      const double tau_line = ((globals::linelist.B_lu[lineindex] * n_l) - (globals::linelist.B_ul[lineindex] * n_u)) *
+                              HCLIGHTOVERFOURPI * t_mid / lorentz_factor;
+      line_weights[lineindex] = thermalisation_probability * lorentz_factor * nu_line * radfield::planck(nu_line, T_e) *
+                                -std::expm1(-tau_line) / (CLIGHT * t_mid * rho);
+    }
+    std::vector<double> continuum_weights(expopac_nbins, 0.);
+    for (auto binindex = 0Z; binindex < expopac_nbins; binindex++) {
+      const double nu_lower = get_expopac_bin_nu_lower(binindex);
+      const double nu_upper = get_expopac_bin_nu_upper(binindex);
+      const double nu_mid = (nu_upper + nu_lower) / 2.;
+      continuum_weights[binindex] = calculate_kappa_continuum_true_absorption(nonemptymgi, nu_mid) *
+                                    radfield::planck(nu_mid, T_e) * (nu_upper - nu_lower);
+    }
+    const double line_weight_total = std::ranges::fold_left(line_weights, 0., std::plus{});
+    const double continuum_weight_total = std::ranges::fold_left(continuum_weights, 0., std::plus{});
+    check(line_weight_total > 0. && continuum_weight_total > 0.,
+          "the test cell has thermal emission from the lines and from the continuum");
+    const double total_weight = line_weight_total + continuum_weight_total;
+
+    constexpr int nsamples = 1000000;
+    rngstate_type rngstate{27182};
+    std::vector<int> line_counts(globals::nlines, 0);
+    std::vector<int> continuum_counts(expopac_nbins, 0);
+    std::vector<double> continuum_offset_sums(expopac_nbins, 0.);
+    bool line_frequencies_exact = true;
+    bool continuum_within_bins = true;
+    for (int n = 0; n < nsamples; n++) {
+      const auto [nu_cmf, lineindex] = sample_thermal_emission(nonemptymgi, rngstate);
+      if (lineindex >= 0) {
+        line_counts[lineindex]++;
+        line_frequencies_exact = line_frequencies_exact && (nu_cmf == globals::linelist.nu[lineindex]);
+      } else {
+        const auto binindex = get_linearbinindex(1e8 * CLIGHT / nu_cmf, expopac_lambdamin, expopac_deltalambda);
+        if (binindex < 0 || binindex >= expopac_nbins) {
+          continuum_within_bins = false;
+          continue;
+        }
+        continuum_counts[binindex]++;
+        const double nu_lower = get_expopac_bin_nu_lower(binindex);
+        continuum_offset_sums[binindex] += (nu_cmf - nu_lower) / (get_expopac_bin_nu_upper(binindex) - nu_lower);
+      }
+    }
+    check(line_frequencies_exact, "each line emission has the frequency of its line");
+    check(continuum_within_bins, "each continuum emission is within the wavelength bins");
+
+    // the counts are Poisson variables, so a difference of six standard deviations is an error
+    constexpr double nsigma = 6.;
+    bool line_counts_match = true;
+    for (int lineindex = 0; lineindex < globals::nlines; lineindex++) {
+      const double expected = nsamples * line_weights[lineindex] / total_weight;
+      std::println("  line {} at {:.1f} Angstroms: expected {:.1f} samples, got {}", lineindex,
+                   1e8 * CLIGHT / globals::linelist.nu[lineindex], expected, line_counts[lineindex]);
+      line_counts_match =
+          line_counts_match && (std::abs(line_counts[lineindex] - expected) <= (nsigma * std::sqrt(expected)) + 1.);
+    }
+    check(line_counts_match, "the sampler selects each line with the probability of its thermal emission");
+
+    const int continuum_count_total = std::ranges::fold_left(continuum_counts, 0, std::plus{});
+    const double continuum_expected_total = nsamples * continuum_weight_total / total_weight;
+    std::println("  continuum: expected {:.1f} samples, got {}", continuum_expected_total, continuum_count_total);
+    check(std::abs(continuum_count_total - continuum_expected_total) <= (nsigma * std::sqrt(continuum_expected_total)),
+          "the sampler selects the continuum with the probability of its thermal emission");
+
+    bool continuum_bin_counts_match = true;
+    bool continuum_uniform_within_bins = true;
+    for (auto binindex = 0Z; binindex < expopac_nbins; binindex++) {
+      const double expected = nsamples * continuum_weights[binindex] / total_weight;
+      // a bin with few samples has a Poisson count that is not close to a normal variable
+      if (expected >= 25.) {
+        continuum_bin_counts_match = continuum_bin_counts_match &&
+                                     (std::abs(continuum_counts[binindex] - expected) <= nsigma * std::sqrt(expected));
+      }
+      // the standard error of the mean of a uniform variable on [0, 1) is 1 / sqrt(12 n)
+      const auto count = continuum_counts[binindex];
+      if (count >= 100) {
+        continuum_uniform_within_bins =
+            continuum_uniform_within_bins &&
+            (std::abs((continuum_offset_sums[binindex] / count) - 0.5) <= nsigma / std::sqrt(12. * count));
+      }
+    }
+    check(continuum_bin_counts_match, "the continuum emission of each bin follows kappa times the Planck function");
+    check(continuum_uniform_within_bins, "the continuum emission is uniform within each bin");
+
+    // the cell cache slot refers to levelpops, so this test runs while levelpops exists
+    test_binned_transport_after_line_emission(nonemptymgi, levelpops);
+    globals::cellcache.clear();
+  }
+}
+
 // The line search of RPKT_USE_BINNED_OPACITIES with a macro atom. The bins that the packet crosses only in part must
 // give an event at the Sobolev optical depths of the lines on the path. A complete bin must give an event at the
 // optical depth of the bin.
@@ -3292,6 +3695,7 @@ void test_gas_state_in_thermodynamic_equilibrium(int& argc, char**& argv) {
     test_detailed_balance_of_rates(nonemptymgi, T_e);
     test_heating_and_cooling_rates(nonemptymgi);
     test_nlte_solution_is_saha_boltzmann(nonemptymgi);
+    test_thermal_emission_at_line_frequencies(nonemptymgi);
     test_decay_energy_after_expansion(nonemptymgi);
     test_decays_in_proper_time();
     test_pellet_decays_in_proper_time(nonemptymgi);
