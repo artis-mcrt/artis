@@ -14,6 +14,7 @@
 namespace radfield {
 
 void zero_estimators();
+void add_packet_group_bfrates_to_node_shared_accumulators(ptrdiff_t cellcache_groupid);
 void init();
 DEVICE_FUNC void update_estimators(ptrdiff_t nonemptymgi, double distance_e_cmf, double nu_cmf,
                                    const Phixslist& phixslist, bool thickcell);
