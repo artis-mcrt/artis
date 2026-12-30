@@ -23,7 +23,10 @@ CI also runs them for the NLTE nebular preset with a
 [THERMAL_EMISSION_AT_LINE_FREQUENCIES](options.md#thermal_emission_at_line_frequencies) true, once with
 [RPKT_USE_BINNED_OPACITIES](options.md#rpkt_use_binned_opacities) true and once with false. With these options, the
 tests of the one-cell model also compare the sampled frequencies of the thermal emission with the Sobolev emission of
-each line and with the continuum emission of each wavelength bin. With the binned opacities, they also check the bin
+each line and with the continuum emission of each wavelength bin. The test model has few lines in each bin, so the
+run with the binned opacities selects each line with the rejection method, and the run with the line-by-line
+r-packets sets [THERMAL_EMISSION_LINES_PER_SEGMENT](options.md#thermal_emission_lines_per_segment) to 2 and selects
+each line with the segment method. With the binned opacities, they also check the bin
 walk of a packet that a line emitted. The optical depth to the red edge of the bin is the sum of the Sobolev optical
 depths of the lines ahead of the packet, and the sum is the same when two steps divide the path. The packet keeps its
 line position until it passes the red edge of the bin.

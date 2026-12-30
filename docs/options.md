@@ -131,6 +131,7 @@ each description. Click the name of an option to read its full description.
 | [FREEBOUND_NU_ANALYTIC_EMISSIVITY_INTEGRAL](#freebound_nu_analytic_emissivity_integral) | Select how sn3d samples the frequency of a free-bound photon. | every preset: `false` |
 | [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability) | Replace the macroatom with a thermalisation probability P for each bound-bound absorption, and a scattering with probability 1 - P. | every preset: no value |
 | [THERMAL_EMISSION_AT_LINE_FREQUENCIES](#thermal_emission_at_line_frequencies) | Emit the line part of the thermal emission of a cell that is not thick at the frequencies of the lines, instead of at a uniform frequency within each wavelength bin. | every preset: `false` |
+| [THERMAL_EMISSION_LINES_PER_SEGMENT](#thermal_emission_lines_per_segment) | The number of lines in each segment of the line emission table of [THERMAL_EMISSION_AT_LINE_FREQUENCIES](#thermal_emission_at_line_frequencies). | every preset: `1024` |
 | [RPKT_GREY_TYPE](#rpkt_grey_type) | The grey opacity of a thick cell. | classic `FEGROUP_APPROX`, kilonova_lte `TANAKA2020_ELECTRONFRAC`, nltenebular `FEGROUP_APPROX`, nltephotospheric `FEGROUP_APPROX` |
 | [SAMPLE_RPKT_EMISSION](#sample_rpkt_emission) | Keep one r-packet emission of each packet. | every preset: `false` |
 
@@ -1079,13 +1080,25 @@ The thermal balance has no term for this line thermalisation, so a nonzero P nee
 
 Emit the line part of the thermal emission of a cell that is not thick at the frequencies of the lines, instead of at a uniform frequency within each wavelength bin. This needs a nonzero [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability) and, with [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities), the EXPANSION weight of [BINNED_OPACITY_LINE_WEIGHT](#binned_opacity_line_weight). In the Sobolev approximation, a line i with the frequency nu_i emits j_i = B_nu(nu_i, T_e) (1 - exp(-tau_i)) nu_i / (c t) per unit volume, time, and solid angle (Fontes, Fryer, Hungerford, Wollaeger & Korobkin 2020, MNRAS, 493, 4143-4171, doi:10.1093/mnras/staa485, appendix B3). The factor 1 - exp(-tau_i) is also the fraction that the line absorbs from a packet that crosses it, so the emission and the absorption of each line are in balance.
 
-The thermal emission of a bin is the sum of these terms over its lines, times [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability), plus the continuum term of the bin. sn3d selects a bin from the cumulative of these sums. In the bin, it selects the continuum with the probability of the continuum term, and then a uniform frequency within the bin. Otherwise it selects a line with a probability proportional to its term j_i, and emits the packet at the frequency of that line. The emission type and the true emission type of the packet are then the index of the line. The selection of the line reads each line of the bin, so a large line list makes each thermal emission more expensive.
+The thermal emission of a bin is the sum of these terms over its lines, times [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](#rpkt_boundbound_thermalisation_probability), plus the continuum term of the bin. sn3d selects a bin from the cumulative of these sums. In the bin, it selects the continuum with the probability of the continuum term, and then a uniform frequency within the bin. Otherwise it selects a line with a probability proportional to its term j_i, and emits the packet at the frequency of that line. The emission type and the true emission type of the packet are then the index of the line. [THERMAL_EMISSION_LINES_PER_SEGMENT](#thermal_emission_lines_per_segment) describes the two methods that select the line.
 
 The packet starts after the line that emitted it in the line list, so it cannot interact with that line again. With [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities), the packet passes the rest of the bin of that line one line at a time, with the Sobolev optical depth of each line at its resonance. The packet keeps this line position over a cell boundary and over the end of a timestep. When the packet is past the red edge of the bin, the bin walk uses the binned opacities again. The Sobolev optical depths of the thermal emission are those at the middle of the timestep, as in the binned opacities.
 
 With false, the frequency is uniform within the bin, and the Planck function of each bin has its value at the middle of the bin.
 
 **Every preset:** `false`
+
+### THERMAL_EMISSION_LINES_PER_SEGMENT
+
+`int THERMAL_EMISSION_LINES_PER_SEGMENT`
+
+The number of lines in each segment of the line emission table of [THERMAL_EMISSION_AT_LINE_FREQUENCIES](#thermal_emission_at_line_frequencies). The lines of each wavelength bin form segments of this many lines in the order of the line list. For each non-empty cell, the grid update stores one float for each segment: the fraction of the thermal line emission of the bin that is in the lines of the bin up to the end of the segment. The table occupies 4 bytes times the number of lines over this value for each non-empty cell, in the shared memory of each node. A thermal emission by a line of a bin selects a segment from these fractions with a binary search, and then reads only the lines of that segment. A smaller value makes each selection faster and the table larger.
+
+The rejection method replaces the segments when it reads fewer lines on average. It proposes a line of the bin with an equal probability for each line, and accepts the proposal with the probability of the emission of the line over the largest line emission of the bin, which the grid update also stores. The method needs on average (number of lines in the bin) * (largest emission) / (summed emission) proposals. It is therefore the faster method when many lines of the bin have a similar emission, e.g. when many lines of the bin are thick.
+
+Without [THERMAL_EMISSION_AT_LINE_FREQUENCIES](#thermal_emission_at_line_frequencies), this value has no effect.
+
+**Every preset:** `1024`
 
 ### RPKT_GREY_TYPE
 

@@ -188,6 +188,8 @@ constexpr std::optional<float> RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY;
 
 constexpr bool THERMAL_EMISSION_AT_LINE_FREQUENCIES = false;
 
+constexpr int THERMAL_EMISSION_LINES_PER_SEGMENT = 1024;
+
 constexpr RpktGreyType RPKT_GREY_TYPE = RpktGreyType::FEGROUP_APPROX;
 
 constexpr bool SAMPLE_RPKT_EMISSION = false;
