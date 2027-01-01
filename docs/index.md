@@ -19,8 +19,9 @@ Go to the page for your task:
 ### Geometry
 
 ARTIS puts the ejecta on a 1D spherical, a 2D cylindrical, a 3D Cartesian, a 2D spherical, or a 3D spherical grid
-([GRID_TYPE_OVERRIDE](options.md#grid_type_override)), so a model can be asymmetric. The output holds the light curve
-and the spectrum of each observer direction (see [Output files](outputfiles.md)).
+([GRID_TYPE_OVERRIDE](options.md#grid_type_override)), so a model can be asymmetric. For a 2D or a 3D model, the output
+holds a light curve and a spectrum for each of 100 direction bins (see
+[Output files](outputfiles.md#the-direction-resolved-files)).
 
 ### Physics
 
@@ -37,8 +38,9 @@ and the spectrum of each observer direction (see [Output files](outputfiles.md))
 - **Non-thermal particles.** A Spencer-Fano solver ([Spencer & Fano (1954), Phys. Rev., 93, 1172-1181,
   doi:10.1103/PhysRev.93.1172](https://ui.adsabs.harvard.edu/abs/1954PhRv...93.1172S/abstract)) gives the heating, the
   ionisation, and the excitation by the fast leptons of the decays ([NT_SCHEME](options.md#nt_scheme)).
-- **Nuclear decays.** The decay network holds the alpha, the beta, and the fission decays, and the particles
-  thermalise over time ([PARTICLE_THERMALISATION_SCHEME](options.md#particle_thermalisation_scheme)).
+- **Nuclear decays.** The decay network holds the alpha, the beta, and the fission decays. An option selects if the
+  particles deposit their energy at once or over time
+  ([PARTICLE_THERMALISATION_SCHEME](options.md#particle_thermalisation_scheme)).
 - **Polarisation.** The code follows the Stokes parameters of the real packets and of the virtual packets
   ([POL_ON](options.md#pol_on), [VPKT_ON](options.md#vpkt_on)).
 - **Both phases.** The presets cover the photospheric phase and the nebular phase of a transient (see

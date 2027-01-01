@@ -27,14 +27,9 @@ Run `exspec` to write the spectra again. [NU_MIN_R](options.md#nu_min_r) and [NU
 also set the frequency limits for blackbody emission in `sn3d`. To apply new limits to thermal emission,
 rebuild `sn3d` with those limits. Start a new simulation.
 
-An older {term}`model folder` can hold packet files but no spectra. `scripts/run-exspec-if-needed.sh` runs
-`exspec` if the folder has neither `emission.out` nor `emission.out.zst`.
-
 The requested end of the timestep range limits the latest escape time of the packets. The packet files can also
 hold escapes from earlier jobs. The spectra and the observer light curve use the arrival time. This is the escape time
-minus the light travel time from the centre of the model to the escape point along the packet direction. A packet
-therefore usually arrives before its escape time. Near an edge of a Cartesian or cylindrical grid, a packet can escape
-with a direction towards the centre, and it then arrives after its escape time.
+minus the light travel time from the centre of the model to the escape point along the packet direction.
 
 A packet that escapes after the requested end can arrive before it. The packet files cover escape
 times through the requested end only. An arrival bin can therefore have nonzero flux and still lack contributions
@@ -66,8 +61,7 @@ files. A new simulation
 
 Rank 0 writes the log to `exspec.txt`. It writes one line to the standard output at the start and one at the end.
 `artis/exspec -h` gives the help.
-`artis/exspec --version` gives the git version, the preset, and the compiler of the build. An unknown option or
-argument stops `exspec` before it reads a file.
+`artis/exspec --version` gives the git version, the preset, and the compiler of the build.
 
 `exspec` writes its output in the model folder.
 

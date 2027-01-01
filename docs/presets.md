@@ -78,6 +78,9 @@ This table holds each option whose value differs between the presets, and `scrip
 
 <!-- end the table that scripts/make_options_docs.py writes -->
 
+The `classic` and the `kilonova_lte` presets have no NLTE levels. The options with a name that starts with `NLTE_` or
+with `STRICT_POPULATION_CHECKING` therefore have no effect with them.
+
 ## classic
 
 The historic mode of ARTIS for Type Ia supernovae, as [Kromer & Sim (2009), MNRAS, 398, 1809-1826,
@@ -95,7 +98,7 @@ the {term}`thermalisation`. The ionisation has the Saha balance, except for stro
 three elements have a balance of the ionisation and the recombination rates outside an LTE or grey update (see
 [Methods and references](methods.md#the-populations-without-nlte-levels)).
 
-The preset has the time-dependent thermalisation of the decay particles, a {term}`grey opacity` from a fit to the
+The preset has the time-dependent thermalisation of the decay particles, a {term}`grey opacity` that depends on the
 electron fraction, the relativistic Doppler shift, and a low `MINTEMP` for the late ejecta. The frequency range of the
 {term}`r-packets <r-packet>` reaches further into the ultraviolet than the supernova presets.
 

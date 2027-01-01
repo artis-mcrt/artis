@@ -12,7 +12,7 @@ brew install llvm open-mpi pkgconf zstd coreutils python
 export PATH="$(brew --prefix llvm)/bin:$(brew --prefix coreutils)/libexec/gnubin:$PATH"
 ```
 
-On Debian, and on Ubuntu 24.04 or a later version:
+On Debian 13, on Ubuntu 24.04, or on a later version:
 
 ```sh
 sudo apt-get install g++-14 openmpi-bin libopenmpi-dev libzstd-dev zstd git make curl xz-utils rsync python3 perl
@@ -223,5 +223,3 @@ These pages follow the Quickstart, in this order:
 
 [Option presets](presets.md), [Compile-time options](options.md), and [Input files](inputfiles.md) give the options
 and the formats.
-
-Next: [Example: a nebular spectrum](example.md).

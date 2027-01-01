@@ -51,7 +51,9 @@ constexpr int CUBOID_NCOORDGRID_Z;
 // On a 2D cylindrical or a 3D Cartesian grid, empty every propagation cell with a centre outside the sphere of
 // radius vmax * tmin. A packet that enters a cell with an inner corner outside the sphere escapes at once. A
 // spherical grid of each type ends at that sphere, thus the option has no effect on it. sn3d stops if a propagation
-// cell that keeps its matter has a corner that moves at the speed of light or faster.
+// cell that keeps its matter has a corner that moves at the speed of light or faster. With false, this rule applies to
+// the corners of the grid, which move at vmax * sqrt(3) for a 3D Cartesian grid and at vmax * sqrt(2) for a 2D
+// cylindrical grid.
 constexpr bool FORCE_SPHERICAL_ESCAPE_SURFACE;
 
 // Convert a mass fraction to a number density with the mean atomic mass of the nuclear composition of the cell,
@@ -59,7 +61,8 @@ constexpr bool FORCE_SPHERICAL_ESCAPE_SURFACE;
 constexpr bool USE_CALCULATED_MEANATOMICWEIGHT;
 
 // Include the clumping of the gas in a cell in the rates of the collisions, the recombination, the charge transfer, and
-// the free-free processes. The code multiplies these rates by the clumping factor of the cell:
+// the free-free processes. The code multiplies these rates by the clumping factor of the cell. The collisional
+// recombination gets the square of the factor, because its rate is proportional to nne^2:
 // - collisional excitation, de-excitation, ionisation, and recombination;
 // - radiative and stimulated recombination, and dielectronic capture;
 // - free-free heating and cooling, and bound-free cooling;
@@ -112,13 +115,14 @@ constexpr int RATECOEFF_TABLESIZE;
 constexpr bool RATECOEFF_INTEGRALS_USE_SIMPSON_RULE;
 
 // The limits [K] of T_e, T_J, the initial temperature, and the T_R of the whole spectrum. The code clamps them
-// into this range. The rate coefficient tables cover this range, and the accelerator rejects a step outside it.
-// The bins of the radiation field have their own T_R limits in radfield.cc.
+// into this range, and the rate coefficient tables cover it. In a cell with T_e equal to MINTEMP, the elements with NLTE
+// levels get LTE populations. The bins of the radiation field have their own T_R limits in radfield.cc.
 constexpr double MINTEMP;
 constexpr double MAXTEMP;
 
 // The temperature [K] at which the code calibrates the total recombination rate of each ion to
-// recombrates.txt, if that file exists.
+// recombrates.txt, if that file exists. The calibration multiplies the photoionisation cross sections of the ion, so it
+// also changes the photoionisation rate and the bound-free cooling.
 constexpr double RECOMBCALIBRATION_T_ELEC;
 
 // The lower bound of the level populations and the ion populations [cm^-3]. A level population from the NLTE solver
@@ -128,7 +132,10 @@ constexpr double MINPOP;
 
 // --- Ionisation and excitation ---
 
-// The number of excited levels of the ion in full NLTE. The ground state and the superlevel do not count.
+// The number of excited levels of the ion in full NLTE. The ground state and the superlevel do not count. If one ion of
+// an element has a value above zero, each ion of that element with more than one level needs a value above zero, or sn3d
+// stops. If each ion of the model has the value zero, the code makes no NLTE solution. The options of the
+// NLTE/Te/Spencer-Fano loop and of the NLTE solver then have no effect.
 constexpr int ION_NLEVELS_EXCITED_NLTE(int element_z, int ionstage);
 
 // Add a collisional transition with no radiative rate between each of the lowest n levels and every other level
@@ -153,36 +160,14 @@ constexpr bool FORCE_SAHA_ION_BALANCE(int element_z);
 
 // The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. The first pass is iteration 0, so a
 // cell makes at most NLTE_TE_NNE_MAXITER + 1 passes. With NT_SPENCERFANO and COLLISIONAL_HEATING_FROM_LEVELPOPS, a
-// cell makes one more pass when an element falls back to LTE or leaves the LTE fallback in the last pass. That pass
-// makes the excitation list of the Spencer-Fano solution again, because the list holds no transition of an element in
-// the LTE fallback. The number of extra passes cannot exceed the number of elements.
+// cell makes an extra pass when an element falls back to LTE or leaves the LTE fallback in the last pass.
 constexpr int NLTE_TE_NNE_MAXITER;
 
-// Anderson acceleration (Anderson 1965, Journal of the ACM, 12, 547-560, doi:10.1145/321296.321305) of the
-// NLTE/Te/Spencer-Fano iteration. The iteration maps the state of one pass to the state of the next pass. The state
-// holds the logarithms of the electron temperature, of the electron density, and of the population of each significant
-// ion (see NLTE_SIGNIFICANT_ION_FRACTION in nltepop.h). The charge transfer reactions move population between two
-// elements and hold nne, so the ion populations make that mode visible to the accelerator. update_grid.cc sets the
-// maximum number of ions in the state and the maximum depth.
-//
-// With the acceleration on, the accelerator combines the last iterates so that the residual of the combination
-// is minimal. The next pass then starts from that combination. False keeps the plain successive substitution.
-//
-// The accelerator forgets its history when an element falls back to LTE or changes its solved ion range, because
-// the map is then discontinuous. It also forgets its history when the set of significant ions changes, because
-// the state is then different. A new non-thermal solution also clears the history. The loop rejects five kinds
-// of step:
-// - a step outside [MINTEMP, MAXTEMP];
-// - a step with an electron density below its lower bound (see MINPOP);
-// - a step with an electron density above the total electron density of the cell;
-// - a step with an ion population below MINPOP or above the population of its element;
-// - a step away from the map output that is larger than twice the residual.
-// The convergence test comes before the injection, so a converged cell keeps the output of a plain pass. A cell
-// that reaches NLTE_TE_NNE_MAXITER also ends with a plain pass. A pass with a new non-thermal solution (see
-// SF_RE_SOLVE_WITHIN_TIMESTEP_MIN_NNEPERION_FRACDIFF) makes no injection. If nne per ion differs by more than
-// NLTE_TE_NNE_RELTOL from that of the previous non-thermal solution of the timestep, the loop does not stop before
-// the NLTE solutions of that pass. These NLTE solutions are the first with the new non-thermal solution. If the
-// test before them passed, the loop tests the convergence again after them, as it does without the acceleration.
+// Use the Anderson acceleration (Anderson 1965, Journal of the ACM, 12, 547-560, doi:10.1145/321296.321305) for the
+// NLTE/Te/Spencer-Fano iteration. The next pass then starts from a combination of the last iterates of T_e, nne, and
+// the populations of the significant ions. False keeps the plain successive substitution, where each pass starts from
+// the result of the previous pass. A converged cell keeps the result of a plain pass, so the option changes the number
+// of passes and not the equations.
 constexpr bool NLTE_TE_NNE_USE_ANDERSON_ACCEL;
 
 // The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. Without the acceleration, the
@@ -190,20 +175,15 @@ constexpr bool NLTE_TE_NNE_USE_ANDERSON_ACCEL;
 // acceleration, the loop also needs an estimate of the remaining error at or below the tolerance.
 //
 // The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value,
-// limited to [0.5, 0.95]. The first sample after a reset uses rho = 0.5. T_e and nne each get an estimate, and
-// the larger one counts. A pass with a changed map skips the estimate. With the charge transfer reactions or
-// the acceleration, the same value is the tolerance of the ion population test. With the acceleration, it is also
-// the limit for the difference of nne per ion between two non-thermal solutions (see
-// NLTE_TE_NNE_USE_ANDERSON_ACCEL).
+// limited to [0.5, 0.95]. T_e and nne each get an estimate, and the larger one counts. With the charge transfer
+// reactions or the acceleration, the same value is the tolerance of the ion population test.
 constexpr double NLTE_TE_NNE_RELTOL;
 
 // Solve the NLTE rate matrix with the Grassmann-Taksar-Heyman (GTH) state elimination (Grassmann, Taksar & Heyman 1985,
-// Operations Research, 33, 1107-1116, doi:10.1287/opre.33.5.1107) instead of the LU decomposition with a normalisation
-// row. The rate matrix is the transpose of a Markov chain generator. GTH never reads the diagonal and makes no
+// Operations Research, 33, 1107-1116, doi:10.1287/opre.33.5.1107) instead of the LU decomposition. GTH makes no
 // subtraction, so each population gets a relative accuracy, also when the populations span many orders of magnitude.
-// GTH needs no equilibration, no balance vector, and no iterative refinement. An element with FORCE_SAHA_ION_BALANCE or
-// a time-dependent timestep (see NLTE_TIME_DEPENDENT_FIRST_TIMESTEP) uses the LU solver, because the Saha rows and the
-// time term break the generator structure. The steady-state timesteps still use GTH.
+// An element with FORCE_SAHA_ION_BALANCE or a time-dependent timestep (see NLTE_TIME_DEPENDENT_FIRST_TIMESTEP) uses the
+// LU solver.
 constexpr bool NLTE_USE_GTH_SOLVER;
 
 // Solve the ionisation balance and the thermal balance with a time term from this timestep on, as the SUMO code
@@ -372,32 +352,37 @@ constexpr bool USE_LUT_PHOTOION;
 
 // Fit a dilute blackbody to each frequency bin of the radiation field, in addition to the fit of the whole spectrum
 // (Shingles et al. 2020, MNRAS, 492, 2029-2043, section 2.2, doi:10.1093/mnras/stz3412). The value is the first
-// timestep at which radfield() reads the fits of the bins, and it must be at or after the first NLTE timestep. The fit
-// of the whole spectrum stays the fallback for a bin without a fit. No value turns off the fits of the bins. A value
-// needs USE_LUT_PHOTOION false, because the tables assume a Planck function. A static_assert checks this.
+// timestep at which the code uses the fits of the bins, and it must be at or after the first NLTE timestep. A cell that
+// was thick in the last timestep has no fits of the bins, and uses the fit of the whole spectrum. A bin that no packet
+// entered has no radiation. No value turns off the fits of the bins. A value needs USE_LUT_PHOTOION false, because the
+// tables assume a Planck function. A static_assert checks this.
 constexpr std::optional<int> MULTIBIN_RADFIELD_FIRST_TIMESTEP;
 
-// The number of bins, including the T_e superbin. This value has an effect only with a value of
+// The number of bins, including the T_e superbin. The value must be 2 or more. It has an effect only with a value of
 // MULTIBIN_RADFIELD_FIRST_TIMESTEP.
 constexpr int RADFIELDBINCOUNT;
 
 // The frequency range of the regular bins [Hz], e.g. CLIGHT / (lambda[Angstrom] * 1e-8). These values have an
-// effect only with a value of MULTIBIN_RADFIELD_FIRST_TIMESTEP.
+// effect only with a value of MULTIBIN_RADFIELD_FIRST_TIMESTEP. From that timestep on, the code uses a zero radiation
+// field below RADFIELDBINS_NU_MIN and above RADFIELDBINS_T_E_SUPERBIN_NU_MAX.
 constexpr double RADFIELDBINS_NU_MIN;
 constexpr double RADFIELDBINS_NU_MAX;
 
-// The upper frequency of the T_e superbin, the last bin above RADFIELDBINS_NU_MAX. The temperature of this bin
-// is the electron temperature of the cell. Only its dilution factor comes from the fit. The slope of the spectrum in
-// this bin can thus be wrong, and the bound-free heating by the photons of the bin can be wrong by a factor of 100 or
-// more. This value has an effect only with a value of MULTIBIN_RADFIELD_FIRST_TIMESTEP.
+// The upper frequency of the T_e superbin, the last bin above RADFIELDBINS_NU_MAX. The value must be above
+// RADFIELDBINS_NU_MAX. The temperature of this bin is the electron temperature of the cell. Only its dilution factor
+// comes from the fit. The slope of the spectrum in this bin can thus be wrong, and the bound-free heating by the photons
+// of the bin can be wrong by a factor of 100 or more. This value has an effect only with a value of
+// MULTIBIN_RADFIELD_FIRST_TIMESTEP.
 constexpr double RADFIELDBINS_T_E_SUPERBIN_NU_MAX;
 
-// Store the Jb_lu estimators of the lines that radfield::init() selects. This needs RPKT_USE_BINNED_OPACITIES
-// false.
+// Estimate the mean intensity of selected lines directly from the packets. After the LTE timesteps, the radiative
+// excitation rates of these lines use the estimators instead of the radiation field model. The code selects the Fe lines
+// with a lower level index of 15 or less (see radfield::init()). This needs RPKT_USE_BINNED_OPACITIES false.
 constexpr bool DETAILED_LINE_ESTIMATORS_ON;
 
 // Store the detailed bound-free rate estimators, and use them from this timestep on, inclusive. No value turns off the
-// detailed estimators. A value needs USE_LUT_PHOTOION false.
+// detailed estimators. A value needs USE_LUT_PHOTOION false. With a value, the bound-free opacity also includes the
+// excited levels of each ion with a fraction of 1e-6 or less of all ions, from the start of the run.
 constexpr std::optional<int> DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP;
 
 // Select the continua that the detailed bound-free estimators track. This function has an effect only with a
@@ -414,7 +399,7 @@ constexpr bool DETAILED_BF_ESTIMATORS_LEVEL_SELECTED(int element_z, int ionstage
 // NT_AXELRODAPPROX: the work function approximation of Axelrod (1980, PhD thesis, University of California,
 // Santa Cruz). The ion balance gets the ionisation rates of that approximation, with no excitation rates. The
 // lepton packets deposit all of their energy as heat, and the thermal balance counts all of it as heat.
-// With NT_SPENCERFANO, the first Spencer-Fano solution of a cell comes one timestep after its first NLTE solution.
+// With NT_SPENCERFANO, the Spencer-Fano solutions start one timestep after the first NLTE timestep.
 // The line num_lte_timesteps of input.txt gives the number of LTE timesteps, and the timestep numbers start at 0:
 // - a timestep before num_lte_timesteps has LTE populations, and the ion balance has no non-thermal ionisation;
 // - the timestep num_lte_timesteps has NLTE populations with the ionisation rates of the work function approximation;
@@ -423,6 +408,9 @@ constexpr bool DETAILED_BF_ESTIMATORS_LEVEL_SELECTED(int element_z, int ionstage
 // Until the first Spencer-Fano solution, a cell has no non-thermal excitation and only single ionisations. Its
 // lepton packets give 97 percent of their energy to heat and 3 percent to ionisation. A cell with no lepton
 // deposition also has these values, and so does a cell after an LTE or thick timestep until its next solution.
+//
+// With a value other than NT_OFF, sn3d stops if an ion below the top ion of its element has no photoionisation table on
+// any level.
 constexpr NonThermalScheme NT_SCHEME;
 
 // The energy grid of the Spencer-Fano solution is not an option of artisoptions.h. SFPTS (the number of energy
@@ -462,7 +450,7 @@ constexpr bool NT_USE_VALENCE_IONPOTENTIAL;
 constexpr int NT_MAX_AUGER_ELECTRONS;
 
 // Add the source term of the Auger electrons to the Spencer-Fano equation. This option has an effect only with
-// NT_SPENCERFANO.
+// NT_SPENCERFANO and with NT_MAX_AUGER_ELECTRONS above zero.
 constexpr bool SF_AUGER_CONTRIBUTION_ON;
 
 // The thermalisation of the non-thermal particles (positrons, electrons, and alpha particles):
@@ -477,7 +465,7 @@ constexpr bool SF_AUGER_CONTRIBUTION_ON;
 //   non-relativistic particle, for example an alpha particle from a radioactive decay;
 // - TIMEDEPENDENTWITHGAMMAPRODUCTS is the same as TIMEDEPENDENT, and it also gives this gradual energy loss to the
 //   electrons and positrons from Compton scattering, photoelectric absorption, and pair production, instead of an
-//   instant deposition;
+//   instant deposition. The part for the gamma rays needs the FREQUENCYDEPENDENT GAMMA_THERMALISATION_SCHEME;
 // - BARNES and WOLLAEGER use analytic thermalisation efficiencies (Barnes, Kasen, Wu & Martínez-Pinedo 2016,
 //   ApJ, 829, 110, doi:10.3847/0004-637X/829/2/110; Wollaeger, Korobkin, Fontes, Rosswog, Even, Fryer, Sollerman,
 //   Hungerford, van Rossum & Wollaber 2018, MNRAS, 478, 3298-3334, doi:10.1093/mnras/sty1018).
@@ -617,49 +605,28 @@ constexpr std::optional<float> RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY;
 // cumulative of these sums. In the bin, it selects the continuum with the probability of the continuum term, and then
 // a uniform frequency within the bin. Otherwise it selects a line with a probability proportional to its term j_i, and
 // emits the packet at the frequency of that line. The emission type and the true emission type of the packet are then
-// the index of the line. THERMAL_EMISSION_LINES_PER_SEGMENT describes the two methods that select the line.
+// the index of the line.
 //
-// The packet starts after the line that emitted it in the line list, so it cannot interact with that line again. With
-// RPKT_USE_BINNED_OPACITIES, the packet passes the rest of the bin of that line one line at a time, with the Sobolev
-// optical depth of each line at its resonance. The packet keeps this line position over a cell boundary and over the
-// end of a timestep. When the packet is past the red edge of the bin, the bin walk uses the binned opacities again.
-// The Sobolev optical depths of the thermal emission are those at the middle of the timestep, as in the binned
-// opacities.
+// The packet cannot interact with the line that emitted it. With RPKT_USE_BINNED_OPACITIES, the packet passes the other
+// lines in the rest of the bin one line at a time, and then the binned opacities apply again. The Sobolev optical depths
+// of the thermal emission are those at the middle of the timestep, as in the binned opacities.
 //
 // With false, the frequency is uniform within the bin, and the Planck function of each bin has its value at the
 // middle of the bin.
 constexpr bool THERMAL_EMISSION_AT_LINE_FREQUENCIES;
 
-// The number of lines in each segment of the segment table of THERMAL_EMISSION_AT_LINE_FREQUENCIES. The lines of
-// each wavelength bin form segments of this many lines in the order of the line list. The last segment of a bin can
-// have fewer lines, so each bin with lines has at least one segment. For each non-empty cell, the grid update stores
-// one float for each segment. The float is the fraction of the thermal line emission of the bin that is in the lines
-// of the bin up to the end of the segment.
-//
-// The segment method selects a segment from these fractions with a binary search, and then reads only the lines of
-// that segment. A smaller value makes each selection faster and the segment table larger. The segment table occupies
-// 4 bytes for each segment of each non-empty cell, in the shared memory of each node. The number of segments of a
-// cell is at most the number of lines over this value plus the number of bins.
-//
-// The rejection method proposes a line of the bin with an equal probability for each line. It accepts the proposal
-// with the probability of the emission of the line over the largest line emission of the bin. The grid update also
-// stores this largest emission. The method needs on average
-// (number of lines in the bin) * (largest emission) / (summed emission) proposals. This number is small when many
-// lines of the bin have a Sobolev optical depth far above 1.
-//
-// For each selection, sn3d uses the rejection method if 6 times this number of proposals is at most half of this
-// value. If not, it uses the segment method. A proposal reads the line list at a random position, which takes about
-// as long as 6 lines in sequence. The segment method reads about half of the lines of a full segment on average.
-// Both methods select each line with the same probability, so the choice changes only the run time.
-//
-// Without THERMAL_EMISSION_AT_LINE_FREQUENCIES, this value has no effect.
+// The number of lines in each segment of the table that THERMAL_EMISSION_AT_LINE_FREQUENCIES uses to select a line. The
+// value changes only the run time and the memory, and not the probability of a line. A smaller value makes a selection
+// faster and the table larger. The table occupies 4 bytes for each segment of each non-empty cell, in the shared memory
+// of each node. The number of segments of a cell is at most the number of lines over this value plus the number of bins.
 constexpr int THERMAL_EMISSION_LINES_PER_SEGMENT;
 
 // The grey opacity of a thick cell:
 // - FEGROUP_APPROX: 0.1 cm^2/g times (0.9 X + 0.1) / (0.9 <X> + 0.1), where X is the initial Fe-group mass
 //   fraction of the cell and <X> is the mean of the model;
-// - TANAKA2020_ELECTRONFRAC: a fit to the electron fraction Y_e (Tanaka, Kato, Gaigalas & Kawaguchi 2020,
-//   MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576);
+// - TANAKA2020_ELECTRONFRAC: a step function of the initial electron fraction Y_e, from table 1 of Tanaka, Kato,
+//   Gaigalas & Kawaguchi (2020), MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576. sn3d stops if a cell with matter has
+//   no electron fraction above zero;
 // - JUST2022_TEMP_LANTHANIDEFRAC: a fit to the temperature and the lanthanide fraction (Just, Kullmann,
 //   Goriely, Bauswein, Janka & Collins 2022, MNRAS, 510, 2820-2840, doi:10.1093/mnras/stab3327). The code
 //   recomputes this opacity at each timestep. The fraction is the sum of the mass fractions of the lanthanides and
@@ -697,9 +664,10 @@ constexpr bool VPKT_WRITE_CONTRIBS;
 constexpr bool RPKT_USE_BINNED_OPACITIES;
 
 // Use binned opacities instead of line-by-line opacities for the virtual packets. Set BINNED_OPACITY_LINE_WEIGHT to
-// LINEBINNED with this option. With a different weight, sn3d writes a warning to the log. LINEBINNED needs an
-// RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY of zero or no value (see BINNED_OPACITY_LINE_WEIGHT). This needs
-// VPKT_ON.
+// LINEBINNED with this option. With a different weight, sn3d writes a warning to the log. With a nonzero
+// RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY, LINEBINNED also needs THERMAL_EMISSION_AT_LINE_FREQUENCIES (see
+// BINNED_OPACITY_LINE_WEIGHT). The binned opacities hold all elements, so sn3d stops if a spectrum of vpkt.txt excludes
+// an element. This option needs VPKT_ON.
 constexpr bool VPKT_USE_BINNED_OPACITIES;
 
 // The line weight in the binned opacity of each wavelength bin of RPKT_USE_BINNED_OPACITIES,
@@ -734,11 +702,8 @@ constexpr double LINE_BINNED_CAPPED_TAU_MAX;
 // - radfield_allranks.out;
 // - macroatom_allranks.out, only with the constant LOG_MACROATOM in macroatom.cc. Each rank then keeps the
 //   macroatom lines of a whole timestep in memory.
-// At each timestep, each rank writes its text into a buffer, and rank 0 then writes the buffers in the order of the
-// ranks. In a build with libzstd, each rank compresses its own buffer into one zstd frame. A combined file thus holds
-// the timesteps in their order, and in each timestep the text of the ranks in their order.
-// Without this option, each rank writes its own file, e.g. estimators_<rank>.out, and it writes its text directly
-// into that file.
+// A combined file holds the timesteps in their order, and in each timestep the text of the ranks in their order. Without
+// this option, each rank writes its own file, e.g. estimators_<rank>.out.
 //
 // The nlte, radfield, and macroatom files start with one header line. scripts/combine_allrank_out_files.py makes the
 // same combined files from the files of the ranks.

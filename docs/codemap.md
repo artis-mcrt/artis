@@ -73,8 +73,9 @@ Each other header declares the interface of the `.cc` file with the same name.
 7. `mpi_reduce_estimators()` sums the estimators of all ranks.
 8. `write_deposition_file()` and `write_light_curves_and_spectra()` write the results of the timestep.
 
-For a cell, `update_grid_cell()` normalises the estimators and calls `radfield::fit_parameters()`. In a timestep with
-{term}`NLTE` populations, it then repeats these solutions in `update_grid.cc`:
+For a cell, `update_grid_cell()` normalises the estimators. In an {term}`LTE` timestep and in a grey cell, it sets T_e
+and T_R to T_J. For each other cell, it calls `radfield::fit_parameters()` and then `solve_Te_nltepops()`. That function
+makes these solutions, and it repeats them only if the model has {term}`NLTE` levels:
 
 - `nonthermal::solve_spencerfano()` for the non-thermal electrons;
 - `call_T_e_finder()` for the electron temperature;

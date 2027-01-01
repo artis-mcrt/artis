@@ -8,8 +8,8 @@
 - libzstd (optional). A build with the library reads and writes zstd compressed files (see
   [Input files](inputfiles.md)).
 - The TBB library, but only for a build with `STDPAR=ON` and gcc. The package is `libtbb-dev` on Debian and Ubuntu.
-- The OpenMP runtime library, but only for a build with `OPENMP=ON` and clang. The package is `libomp` with homebrew
-  and `libomp-dev` on Debian and Ubuntu.
+- The OpenMP runtime library, but only for a build with `OPENMP=ON` and clang. The package is `libomp-dev` on Debian and
+  Ubuntu. The homebrew package `llvm` includes the library (see [macOS](#macos)).
 
 The [end-to-end tests](testing.md#the-end-to-end-tests) also need these programs and libraries.
 
@@ -33,7 +33,7 @@ export OMPI_CXX=g++
 Install the LLVM tools, Open MPI, and the other dependencies with homebrew:
 
 ```sh
-brew install llvm lld libomp open-mpi pkgconf zstd coreutils python prek
+brew install llvm lld open-mpi pkgconf zstd coreutils python prek
 ```
 
 Homebrew keeps the LLVM tools and the GNU tools of coreutils out of the standard path, so put their two folders
@@ -45,6 +45,12 @@ export PATH="$(brew --prefix llvm)/bin:$(brew --prefix coreutils)/libexec/gnubin
 
 The homebrew LLVM gives clang, clang-format, clang-tidy, and the clangd language server. coreutils gives `nproc` and
 `md5sum`.
+
+For a build with `OPENMP=ON`, also give the linker the folder of the OpenMP runtime library:
+
+```sh
+export LDFLAGS="-L$(brew --prefix llvm)/lib"
+```
 
 ## Linux
 

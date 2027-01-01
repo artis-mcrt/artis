@@ -98,9 +98,9 @@ wall time for three limits. Each row is a run of this model with four ranks, 20 
 
 | Column 5 | Line list | Transition lists | Cell cache | Wall time |
 | --- | --- | --- | --- | --- |
-| -1 | 81.1 MB | 106.5 MB | 257.4 MB | 33 s |
-| 500 | 15.8 MB | 20.8 MB | 52.0 MB | 28 s |
-| 150 | 3.0 MB | 4.0 MB | 10.4 MB | 8 s |
+| -1 | 81.1 MB | 106.5 MB | 257.4 MB | 27 s |
+| 500 | 15.8 MB | 20.8 MB | 52.0 MB | 10 s |
+| 150 | 3.0 MB | 4.0 MB | 10.4 MB | 7 s |
 
 Keep the value 500 for this example. To change the limit, write the new number in column 5 of each element.
 
@@ -237,7 +237,7 @@ The curve shows the stages of the run:
 - The timesteps 0 to 3 are the LTE timesteps. T_e is at `MINTEMP` in the timesteps 1 to 4. The Spencer-Fano solver
   starts at timestep 5, which is `num_lte_timesteps` + 1.
 - T_e changes at timestep 13, when the detailed bound-free estimators start.
-- T_e reaches about 8650 K at timestep 21. From timestep 27, it stays within 1% of 8450 K.
+- T_e reaches a maximum of about 8600 K near timestep 21. From timestep 27, it stays within 1% of 8450 K.
 
 The gas state of a timestep comes from the estimators of the timestep before it, so a change of the method needs some
 timesteps before the solution is stable. Use the results after that point only.
@@ -276,12 +276,12 @@ The row `arrival times` of `artistools check` gives the range from 177.04 to 239
 `plotspectra -t 220` selects timestep 33, from 219.28 to 220.97 days. The whole timestep lies inside this range.
 By then, T_e of cell 0 is stable.
 
-[Output files](outputfiles.md) lists more artistools commands.
+[Analyse the results](analysis.md) lists more artistools commands.
 
 ## 10. What a production run changes
 
-- **The model.** A production model has the full structure of the ejecta. [Atomic and model data](data.md) says how
-  artistools makes a model.
+- **The model.** A production model has the full structure of the ejecta. [Make your own model](ownmodel.md) gives the
+  procedure.
 - **The atomic data.** A production dataset holds each element that has a significant mass in a cell, so that each
   cell has its cooling lines. [Atomic and model data](data.md) names the dataset for the nebular phase of a Type Ia
   supernova.

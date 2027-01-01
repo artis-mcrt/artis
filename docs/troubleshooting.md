@@ -204,17 +204,16 @@ The run continues after these warnings. The code limits a radiation temperature 
 `get_T_J_from_J: ... Clamping to MINTEMP` or `Clamping to MAXTEMP`. For T_R it gives
 `temperature estimator T_R = ... Setting T_R = T_min!` or `Setting T_R = T_max!`.
 
-For the electron temperature, the solver tests heating minus cooling at both limits. When the values have the same
-sign or either value is zero, the solver selects a limit. A solution can still lie between the limits.
+For the electron temperature, the solver compares the heating with the cooling at the two limits only. If the same one
+is larger at both limits, the solver selects a limit:
 
-- `call_T_e_finder: cooling bigger than heating at lower T_e boundary ... T_e forced to be MINTEMP` means cooling
-  exceeds heating at the upper limit. The two differences have the same sign, so cooling also exceeds or equals
-  heating at the lower limit, which the message names. The solver selects `MINTEMP`.
-- `call_T_e_finder: heating bigger than cooling over the whole T_e range ... T_e forced to be MAXTEMP` means heating
-  equals or exceeds cooling at the upper limit. The solver selects `MAXTEMP`.
+- `call_T_e_finder: cooling bigger than heating at lower T_e boundary ... T_e forced to be MINTEMP`: the cooling is
+  larger at both limits.
+- `call_T_e_finder: heating bigger than cooling over the whole T_e range ... T_e forced to be MAXTEMP`: the heating is
+  larger at both limits.
 
-The solver then limits the change in T_e for this iteration. The stored temperature can lie between the limits.
-If the solver applies damping, the `T_e damping` message gives the temperature it stores.
+One call of the solver changes T_e by a factor of two at most. The stored temperature can thus lie between the limits,
+and a `T_e damping` line then gives it.
 
 `artistools check <model folder>` counts the cells at a limit at each timestep. It gives a warning when more than 10%
 of the cells of a timestep are at a limit.
@@ -244,19 +243,10 @@ data.
 ### A warning of the energy count of the Spencer-Fano solution
 
 - `frac_sum is ..., but should be 1.0`: the heating, ionisation, and excitation fractions of the Spencer-Fano
-  solution do not sum to 1 within a relative limit of 1e-5. The matrix and the analysis of the solution count each
-  energy loss with the same weights, so a correct solution gives a sum of 1 to rounding. This warning thus shows that
-  a term of the solver counts some energy two times or not at all. The run continues.
-
-  A deposited lepton packet becomes a k-packet with the probability 1 minus the ionisation fraction and minus the
-  excitation fraction of the [stored list](methods.md#the-thermal-balance). For a correct solution, that probability
-  is the heating fraction of the solution plus the excitation fraction of the transitions outside the stored list.
-  The log line after the warning calls this sum the calculated heating fraction.
-
-  Without this warning, the thermal balance uses the calculated heating fraction. With this warning, it uses the
-  k-packet probability. In both cases, the code limits the heating fraction of the thermal balance to the range
-  from 0 to 1. If the ionisation fraction and the excitation fraction of the stored list sum to more than 1, this
-  heating fraction is thus 0.
+  solution do not sum to 1 within a relative limit of 1e-5. A correct solution gives a sum of 1 to rounding. This
+  warning thus shows that a term of the solver counts some energy two times or not at all. The run continues. The
+  heating fraction of the thermal balance is then 1 minus the ionisation fraction and minus the excitation fraction of
+  the [stored list](methods.md#the-thermal-balance), with a minimum of 0.
 
 ### Messages that stop a run
 

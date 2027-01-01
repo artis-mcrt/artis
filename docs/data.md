@@ -44,12 +44,8 @@ not read them, and it does not read `collion-auger.txt` or `auger-km1993-table3.
 
 ## The atomic database
 
-A run reads the levels, the lines, and the photoionisation cross-sections of each ion from the model folder:
-
-- `adata.txt`: the energy levels of each ion;
-- `transitiondata.txt`: the lines of each ion;
-- `phixsdata_v2.txt` or `phixsdata.txt`: the photoionisation cross-sections;
-- `compositiondata.txt`: the filter on the elements, the ion stages, and the level counts.
+A run reads the levels, the lines, and the photoionisation cross-sections of each ion from the files `adata.txt`,
+`transitiondata.txt`, and `phixsdata_v2.txt` or `phixsdata.txt` of the model folder.
 
 `compositiondata.txt` selects what the code reads from a database, so one database serves models of different
 composition. A larger level count gives a slower run and a larger memory use.
@@ -87,19 +83,21 @@ quicker run. A build without libzstd reads no compressed input file, so decompre
 
 The repository has no production database for the other model types, e.g. for a kilonova. Make one with
 [artisatomic](https://github.com/artis-mcrt/artisatomic), which converts atomic data of several published sources into
-the ARTIS format. An archive that artisatomic made holds an `atomic_data_logs` folder with the log of that conversion
-for each ion.
+the ARTIS format.
 
-This example makes the files for neodymium from the Japan-Lithuania opacity database for kilonovae of Tanaka, Kato,
-Gaigalas & Kawaguchi (2020), MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576. That database holds the ion stages I to
-IV of most elements from iron (Z = 26) to radium (Z = 88). artisatomic needs Python 3.13 or later:
+This example makes the files for neodymium from the Japan-Lithuania opacity database for kilonovae. That database holds
+the ion stages I to IV of the elements from iron (Z = 26) to radium (Z = 88). The data of Nd I are from Tanaka, Kato,
+Gaigalas & Kawaguchi (2020), MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576. The data of Nd II to Nd IV are from
+Gaigalas, Kato, Rynkun, Radžiūtė & Tanaka (2019), ApJS, 240, 29, doi:10.3847/1538-4365/aaf9b8. For a different element,
+`readme_v2.1.txt` in the folder `atomic-data-tanaka-jplt` lists the papers of the database. artisatomic needs Python
+3.13 or later:
 
 ```sh
 git clone https://github.com/artis-mcrt/artisatomic.git
 cd artisatomic
 python3 -m pip install -e .
-(cd atomic-data-tanaka-jplt && . ./setup_jplt_data.sh)
-(cd atomic-data-hillier && . ./setup_cmfgen_data.sh)
+atomic-data-tanaka-jplt/setup_jplt_data.sh
+atomic-data-hillier/setup_cmfgen_data.sh
 printf '%s\n' '[[60, [[1, "tanakajplt"], [2, "tanakajplt"], [3, "tanakajplt"], [4, "tanakajplt"], [5, "gsnist"]]]]' > nd.json
 makeartisatomicfiles -ionhandlersfile nd.json --output-folder artis_files_nd
 ```
@@ -111,8 +109,9 @@ The commands do these tasks:
 - `nd.json` selects the ions and the reader of each ion. The entry of an element holds its atomic number and one pair
   for each ion stage. Nd I to Nd IV come from the database. Nd V is the top ion, and the `gsnist` reader gives only its
   ground level.
-- The database has no photoionisation cross-sections. artisatomic then writes hydrogenic cross-sections, and it reads
-  the hydrogen tables of the CMFGEN dataset for them. The second setup script gets that dataset.
+- The database has no photoionisation cross-sections. artisatomic then writes hydrogenic cross-sections for the 100
+  lowest levels of each ion, and the option `-nlevels_hydrogenic_for_unknown_phixs` changes this number. It reads the
+  hydrogen tables of the CMFGEN dataset for them, and the second setup script gets that dataset.
 
 The folder `artis_files_nd` then holds `adata.txt`, `transitiondata.txt`, `phixsdata_v2.txt`, and `compositiondata.txt`.
 Copy these four files into the model folder. `artisatomiclog.txt` in the same folder gives the source and the warnings
@@ -131,12 +130,8 @@ Always use [artistools](https://github.com/artis-mcrt/artistools) to write the m
 with your own code. `artistools inputmodel` has converters for the output of other codes, e.g. CMFGEN. The function
 `save_modeldata()` writes a model from your own profile. [Make your own model](ownmodel.md) gives the procedure.
 
-artistools writes one of two format versions:
-
-- Format version 1 requires `abundances.txt` for the element mass fractions. If the opacity needs the electron fraction,
-  supply a `Ye` column in `model.txt` or a `Ye.txt` file.
-- [Format version 2](inputfiles.md#format-version-2) gives the element mass fractions in `model.txt`. Supply the
-  `Ye` column there if the opacity needs the electron fraction. `sn3d` stops if it finds `abundances.txt` or `Ye.txt`.
+artistools writes one of two [format versions](inputfiles.md#modeltxt). If the opacity needs the electron fraction, the
+model must supply it (see [Ye.txt](inputfiles.md#yetxt)).
 
 Some runs also use `recombrates.txt` for the recombination rate coefficients, e.g. the nebular test.
 

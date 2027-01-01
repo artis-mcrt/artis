@@ -13,7 +13,8 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
 - `exspec-after.sh`: after the last {term}`timestep` of the model, the script does these steps:
     - It removes the {term}`restart files <restart file>`.
     - It merges the direction-resolved files with `mergeangleres.py`.
-    - It compresses the large text files with zstd.
+    - It compresses the large text files with zstd, also `model.txt` and `abundances.txt`. A later run in this folder
+      then needs a build with libzstd.
     - It archives the logs with `tar_rm_logs.sh`.
     - It makes the parquet caches of artistools with `artistools cache make`, e.g. of the {term}`estimators <estimator>`
       and the packets.
@@ -42,12 +43,7 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
 - `clean.sh` removes the previous output and restart files from the model folder. It restores `input.txt` if
   `input-newrun.txt` exists. Check the
   [names it removes](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one) before use.
-- `sumcorehoursslurm.py`: calculate the summed core hours of all jobs from the Slurm job output files.
-- `make_options_docs.py`: write the [Compile-time options](options.md) page from `artisoptions_doc.md` and the
-  {term}`presets <preset>`. The script also writes the comparison table of [Option presets](presets.md).
-- `check_docs.py`: compare the make options, the quoted log messages, and the `input.txt` table of `docs/` with the
-  source. With `--quickstart-testrun`, it makes a different check. It compares the values that the
-  [Quickstart](quickstart.md) and [Plan a simulation](planning.md) quote with a run of the `kilonova_1d` test.
-- `wrap_docs.py`: wrap the long lines of the pages of `docs/` at 120 characters.
-- `text_only_change.py`: tell CI if a branch changes only text files. CI then runs no simulation (see
-  [Testing](testing.md)).
+- `sumcorehoursslurm.py`: calculate the summed core hours of all jobs from the `slurm-*.out` files of the job scripts of
+  this folder. For a different job script, use `artistools corehours`.
+- `make_options_docs.py`, `check_docs.py`, `wrap_docs.py`, and `text_only_change.py`: tools for the developers of ARTIS
+  (see [Development setup](development.md) and [Testing](testing.md)).

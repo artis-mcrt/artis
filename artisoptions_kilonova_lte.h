@@ -2,7 +2,7 @@
 // doi:10.3847/2041-8213/acf29a describes the decay and the thermalisation. The ionisation has the Saha balance, except
 // for Sr, Y, and Zr, which have a balance of the ionisation and the recombination rates outside an LTE or grey update.
 // The preset has the time-dependent thermalisation of the decay
-// particles, a grey opacity from a fit to the electron fraction, the relativistic Doppler shift, and a low MINTEMP
+// particles, a grey opacity that depends on the electron fraction, the relativistic Doppler shift, and a low MINTEMP
 // for the late ejecta. The test kilonova_1d and each test with a name that starts with
 // kilonova_2d or kilonova_3dspherical use this preset.
 //

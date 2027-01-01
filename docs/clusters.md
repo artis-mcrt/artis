@@ -61,8 +61,8 @@ cd artis
 
 An HPC cluster gives the compiler and the MPI library through a module or a spack command. For the systems that we use,
 the top of the Slurm script in `scripts/artis-*.sh` names the module specifications that work. For Open MPI, select the
-compiler with `export OMPI_CXX=g++`. On Virgo, each job builds `sn3d` and `exspec`. If you only submit jobs, skip the
-`make` below. To build in a login shell on Virgo, first do the steps of
+compiler with `export OMPI_CXX=g++`. The job script of each cluster runs `make` in `artis` before it starts `sn3d`, so
+skip the `make` below if you only submit jobs. To build in a login shell on Virgo, first do the steps of
 [Build in a login shell on Virgo](#build-in-a-login-shell-on-virgo).
 
 Next, symlink an options {term}`preset` to `artisoptions.h`:
@@ -155,8 +155,7 @@ and other files.
 
 ## Port the job scripts to a new cluster
 
-The scripts of `scripts/` hold the partitions and the compiler setup of four clusters. Three of them load modules, and
-the scripts of Virgo use spack and pixi. For a different cluster, copy
+The scripts of `scripts/` hold the partitions and the compiler setup of four clusters. For a different cluster, copy
 `scripts/artis-cosma8.sh` to a new file, e.g. `scripts/artis-mycluster.sh`. Change these lines of the copy:
 
 - the `#SBATCH` lines of these values, unless the variables of [Submit the job](#submit-the-job) set them:

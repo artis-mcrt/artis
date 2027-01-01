@@ -26,9 +26,9 @@ mymodel/                              the model folder
 └── job_from_ts0008/                  the job folder of the second job
 ```
 
-During a run, the model folder also holds the restart files `gridsave_ts*.tmp` and `packets_*_ts*.tmp`. A run with
-`VPKT_ON` adds restart files of the virtual packets (see
-[The files of the whole simulation](#the-files-of-the-whole-simulation)).
+The model folder also holds the restart files `gridsave_ts*.tmp` and `packets_*_ts*.tmp`. A run with `VPKT_ON` adds
+restart files of the virtual packets (see [The files of the whole simulation](#the-files-of-the-whole-simulation)).
+`sn3d` keeps only the files of the last saved timestep, and they stay after the end of a run.
 
 A build with libzstd writes each `.out` file zstd compressed, e.g. `spec.out.zst`, so that no separate compression
 step is necessary. The logs, `input.txt`, and the restart files stay plain.
@@ -61,11 +61,11 @@ Each job writes these files into its job folder:
 
 - `light_curve.out` and `spec.out` give the angle-averaged light curve and spectra.
   The [build options](exspec.md) select additional files for gamma rays and polarisation.
-- `deposition.out` gives the radioactive energy deposition rate as a function of time.
-  The Monte Carlo estimators give the deposited luminosities. This also applies with
-  `PARTICLE_THERMALISATION_SCHEME` set to `INSTANTFULLDEPOSITION`. The heating of the cells then uses the analytic
-  emission rates. For a beta-plus decay, the `Qdot_ana_erg/s/g` column uses the energy Q_EC, which includes the
-  annihilation of the positron.
+- `deposition.out` gives the radioactive energy deposition rate as a function of time. The Monte Carlo estimators give
+  the deposited luminosities. This also applies with `PARTICLE_THERMALISATION_SCHEME` set to `INSTANTFULLDEPOSITION`.
+  The particles then heat the cells at their analytic emission rates, and the gamma rays heat the cells at the rate of
+  the Monte Carlo estimator. For a beta-plus decay, the `Qdot_ana_erg/s/g` column uses the energy Q_EC, which includes
+  the annihilation of the positron.
 
 At the last requested timestep, `sn3d` also writes these files.
 
@@ -96,13 +96,12 @@ The model folder also holds the following files.
   emission and absorption codes of the packets use. Only the first job of a simulation writes this file.
 - the [reference tables](#the-reference-tables) of the setup, which rank 0 writes;
 - `artis.pid`: the process id of rank 0 and the path of the model folder. `sn3d` and `exspec` stop when this file
-  names a process that still runs in the same folder, and each program removes the file at the end.
+  names a process that still runs on the same node and in the same folder. The test does not find a run on a different
+  node. Each program removes the file at the end.
 - `gridsave_ts*.tmp` and `packets_*_ts*.tmp`: restart files that hold the state at the start of a timestep, after its
   grid update. A later job continues from that timestep and propagates its packets. A run with `VPKT_ON` also
   writes `vspecpol_nnnn_ts*.tmp`. The velocity grid map adds `vpkt_grid_nnnn_ts*.tmp`, and `VPKT_WRITE_CONTRIBS`
   adds `vpackets_nnnn_ts*.tmp`. A resumed run reads all of them.
-
-`sn3d` also keeps an `output_0-0.txt` symlink in the model folder that points to the rank-0 log of the current job.
 
 :::{warning}
 A restart file must only be consistent with the binary that wrote it. A resumed run needs the same
@@ -141,6 +140,8 @@ spacing from `NU_MIN_R` to `NU_MAX_R`.
 - Each other row holds the middle frequency of a bin, and then the flux of each timestep.
 - The flux is F_nu [erg/s/cm^2/Hz] for an observer at a distance of 1 Mpc. A packet goes into the timestep of its
   arrival time at the observer.
+- The last timesteps of a run can lack the light of the packets that escape later (see
+  [The time range](planning.md#the-time-range)).
 
 The [light curve](#the-light-curves) includes escaped r-packets at all frequencies.
 The spectrum includes only packets with `NU_MIN_R < nu_rf < NU_MAX_R`.
@@ -166,13 +167,14 @@ The three files have no header, no frequency column, and no time column.
 - The files have one row for each frequency bin and each timestep of the model. The rows of all timesteps of the
   first frequency bin come first, then the rows of the second bin. `timesteps.out` gives the number of timesteps.
   After a partial run, `sn3d` writes zeros for later timesteps. The files of `exspec` can hold a small flux in later
-  timesteps, because some packets arrive after they escape (see [exspec](exspec.md)).
+  timesteps, because a packet near an edge of the grid can arrive after its escape time.
 - The unit of the values is the unit of `spec.out`.
 - A column belongs to an ion. Its number, from 0, is the element index times the maximum ion count plus the ion
   index. The element index is the row of the element in `compositiondata.txt`, from 0. The ion index counts from the
   lowest ion stage of the element, from 0. The maximum ion count is the largest number of ion stages of one element.
 - `emission.out` has a first group of ion columns for the bound-bound emission, a second group for the bound-free
-  emission, and then one column for the free-free emission. The process is the last emission of the packet.
+  emission, and then one column for the free-free emission. A bound-free column belongs to the ion after the
+  recombination. The process is the last emission of the packet.
   The free-free column also includes blackbody emission from k-packets.
 - `emissiontrue.out` has the same columns. A k-packet emission sets the process. After non-thermal or collisional
   activation of a {term}`macro atom`, its first radiative emission sets the process. Later scatterings preserve it.
@@ -261,7 +263,7 @@ timestep 0 modelgridindex 1 titeration 0 TR 17366.9 Te 17366.9 W 1 TJ 17366.9 gr
 | `Te` | The electron temperature [K]. |
 | `TJ` | The temperature [K] of a blackbody with the mean intensity of the cell. |
 | `grey_depth` | The grey optical depth from the cell to the outer boundary. With [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time) true, it has the comoving density and is a factor $\gamma$ lower. |
-| `thick` | 0 for a cell with the detailed opacities, 1 for a cell with the grey opacity treatment, and 2 for a cell that is thick only for the virtual packets. |
+| `thick` | 0 for a cell with the detailed opacities, 1 for a cell with the grey opacity treatment, and 2 for a cell that is thick only for the virtual packets. The value applies to the packets of this timestep. The temperatures and the populations of the block come from the treatment of the previous timestep. |
 | `nne` | The number density of the free electrons [cm^-3]. |
 | `Ye` | The electron fraction. |
 | `tdays` | The midpoint of the timestep [days]. |
@@ -282,7 +284,7 @@ above zero in the cell:
 | `gammaestimator` | The ionisation rate of each ion stage, divided by the population of its ground level [1/s]. Only a run with `USE_LUT_PHOTOION` has this line. This line and `corrphotoionrenorm` hold only the ion stages with a photoionisation from the ground level, and they have no value for the highest ion stage. |
 | `heating_bf`, `heating_coll`, `heating_ff`, `cooling_ff`, `cooling_fb`, `cooling_coll` | The heating and the cooling rate of each ion [erg/s/cm^3]. Only a run with `WRITE_ION_HEATING_COOLING_RATES` has these lines. A cell with no thermal balance in the grid update has none of them. This is a cell in an LTE timestep, a cell with the grey opacity, and each cell in the first timestep of a job. `heating_bf` and `cooling_fb` have no value for the highest ion stage. `heating_coll` also needs `COLLISIONAL_HEATING_FROM_LEVELPOPS`. |
 | `emission_ana:` | The emission rate of the gamma rays and of each particle type [erg/s/cm^3], from the decay data and the abundances. The line holds no electrons, alpha particles, or fission fragments if no nuclide of the model has that decay. |
-| `deposition:` | The deposition rate of the gamma rays and of each particle type [erg/s/cm^3], for the particle types of `emission_ana:`. |
+| `deposition:` | The deposition rate of the gamma rays and of each particle type [erg/s/cm^3], for the particle types of `emission_ana:`. The rate of the gamma rays comes from the packets of the previous timestep, and it is 0 in the first timestep of a new simulation. With `INSTANTFULLDEPOSITION`, the rate of each particle type is equal to that of `emission_ana:`. |
 | `heating:` | The free-free, the bound-free, and the collisional heating rate, and the heating rate of the deposition [erg/s/cm^3]. `heating_dep/total_dep` is the fraction of the deposition that heats the gas. |
 | `cooling:` | The free-free, the free-bound, the collisional, and the adiabatic cooling rate [erg/s/cm^3]. |
 
@@ -294,8 +296,10 @@ the volume in the rest frame.
 factor $\gamma$ of a cell. The rates in erg/s/cm^3 need no Lorentz factor. A rate coefficient in 1/s is then a rate for
 each second of proper time.
 
-The first timestep of a resumed job has no thermal balance in the grid update, so its blocks have no `heating:` line
-and no `cooling:` line. The job folder of the earlier job holds these rates for that timestep.
+A cell with no thermal balance in the grid update has the value 0 for each rate of `heating:` and `cooling:`. This is a
+cell in an LTE timestep, a cell with the grey opacity, and each cell in the first timestep of a new simulation. These
+zeros do not mean that the cell has no heating. The blocks of the first timestep of a resumed job have no `heating:`
+line and no `cooling:` line. The job folder of the earlier job holds these rates for that timestep.
 
 ### The nlte files
 
@@ -334,7 +338,7 @@ makes no fit.
 | `nuJ` | The integral of the frequency times the mean intensity over the bin [erg/s^2/cm^2/sr]. |
 | `J` | The integral of the mean intensity over the bin [erg/s/cm^2/sr]. |
 | `J_nu_avg` | `J` divided by the width of the bin [erg/s/cm^2/sr/Hz]. |
-| `T_R`, `W` | The temperature [K] and the dilution factor of the diluted blackbody of the bin. |
+| `T_R`, `W` | The temperature [K] and the dilution factor of the diluted blackbody of the bin. The last bin has the electron temperature as its `T_R`. A bin with no radiation has 0 in both columns. A bin with a failed fit has a `T_R` of -99 and a `W` of 0. |
 
 The row of the full spectrum (`bin_num` -1) holds 0 in `nu_lower`, in `nu_upper`, and in `J_nu_avg`. The row of a
 line with a detailed estimator holds the frequency of the line in `nu_lower` and in `nu_upper`, and the estimator of
@@ -403,7 +407,7 @@ The values of `type_id` and of `escape_type_id`:
 | 24 | energy of alpha particles or fission fragments after the deposition |
 | 32 | escaped packet |
 | 100 | pellet |
-| 120 | energy of a pellet that decayed before the start time of the model, or the initial energy of the cells with `INITIAL_PACKETS_ON` |
+| 120 | energy of a pellet that decayed before the start time of the simulation, or the initial energy of the cells. Only a run with `INITIAL_PACKETS_ON` has this type. |
 
 The values of `emissiontype` and of `trueemissiontype`:
 
@@ -424,7 +428,7 @@ The values of `absorption_type`:
 | -1 | free-free absorption |
 | -2 | bound-free absorption |
 | -3, -4, -5 | Compton scattering, photoelectric absorption, and pair production of a gamma ray |
-| -7 | a pellet that decayed before the start time of the model, or the initial energy of the cells |
+| -7 | a pellet that decayed before the start time of the simulation, or the initial energy of the cells |
 | -10 | a pellet decay to a particle |
 | -11 | a bound-bound absorption in a binned opacity, which has no line index |
 
@@ -550,18 +554,13 @@ A simulation is new when `simulation_continued_from_saved` or `timestep_start` i
 data. A run that stops because of an error in the model or the atomic data also removes them. The log of the
 [input check](running.md#check-the-input-before-a-job) shows if a job starts a new simulation.
 
-The patterns `*.out` and `*.out.*` also match a name that starts with a dot, e.g. `.notes.out`. For a symlink, `sn3d`
-removes the symlink and keeps the files of its target. If `sn3d` cannot remove a file or a folder, the run stops. A new
-simulation also writes `input-newrun.txt` again with the content of `input.txt`.
+For a symlink, `sn3d` removes the symlink and keeps the files of its target. If `sn3d` cannot remove a file or a folder,
+the run stops. A new simulation also writes `input-newrun.txt` again with the content of `input.txt`.
 
-`scripts/clean.sh` also removes the files that match `slurm-*.out`, `machine.file.*`, and `core.*`. It keeps each file
-and folder whose name starts with a dot.
+`scripts/clean.sh` also removes the files that match `slurm-*.out`, `machine.file.*`, and `core.*`.
 
 ## Plotting and analysis
 
-[artistools](https://github.com/artis-mcrt/artistools) reads these files. [Analyse the results](analysis.md) gives the
-commands for each task.
-
-`artistools filterpackets` removes each packet except the escaped {term}`r-packets <r-packet>` from the packet files,
-which makes the files smaller. `artistools corehours` sums the core hours of the jobs from the `output_0-0.txt` log of
-each job.
+[Analyse the results](analysis.md) gives the [artistools](https://github.com/artis-mcrt/artistools) commands that read
+these files. `artistools filterpackets` removes each packet except the escaped {term}`r-packets <r-packet>` from the
+packet files, which makes the files smaller.
