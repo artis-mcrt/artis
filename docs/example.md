@@ -237,7 +237,7 @@ The curve shows the stages of the run:
 - The timesteps 0 to 3 are the LTE timesteps. T_e is at `MINTEMP` in the timesteps 1 to 4. The Spencer-Fano solver
   starts at timestep 5, which is `num_lte_timesteps` + 1.
 - T_e changes at timestep 13, when the detailed bound-free estimators start.
-- T_e reaches a maximum of about 8600 K near timestep 21. From timestep 27, it stays within 1% of 8450 K.
+- T_e reaches a maximum of about 8650 K near timestep 21. From timestep 27, it stays within 1% of 8450 K.
 
 The gas state of a timestep comes from the estimators of the timestep before it, so a change of the method needs some
 timesteps before the solution is stable. Use the results after that point only.

@@ -13,8 +13,8 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
 - `exspec-after.sh`: after the last {term}`timestep` of the model, the script does these steps:
     - It removes the {term}`restart files <restart file>`.
     - It merges the direction-resolved files with `mergeangleres.py`.
-    - It compresses the large text files with zstd, also `model.txt` and `abundances.txt`. A later run in this folder
-      then needs a build with libzstd.
+    - It compresses the large text files with zstd, also `model.txt` and `abundances.txt`. A later run in the
+      {term}`model folder` then needs a build with libzstd.
     - It archives the logs with `tar_rm_logs.sh`.
     - It makes the parquet caches of artistools with `artistools cache make`, e.g. of the {term}`estimators <estimator>`
       and the packets.
@@ -44,6 +44,6 @@ The `scripts` folder holds the job scripts of the clusters that we use and some 
   `input-newrun.txt` exists. Check the
   [names it removes](outputfiles.md#a-new-simulation-removes-the-files-of-the-previous-one) before use.
 - `sumcorehoursslurm.py`: calculate the summed core hours of all jobs from the `slurm-*.out` files of the job scripts of
-  this folder. For a different job script, use `artistools corehours`.
+  the `scripts` folder. For a different job script, use `artistools corehours`.
 - `make_options_docs.py`, `check_docs.py`, `wrap_docs.py`, and `text_only_change.py`: tools for the developers of ARTIS
   (see [Development setup](development.md) and [Testing](testing.md)).

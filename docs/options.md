@@ -18,7 +18,7 @@ each description. Click the name of an option to read its full description.
 | Option | Description | Preset values |
 | --- | --- | --- |
 | [NUM_PACKETS](#num_packets) | The number of energy packets of all MPI ranks together. | classic `5e8`, kilonova_lte `2e8`, nltenebular `1e9`, nltephotospheric `9.6e6` |
-| [INITIAL_PACKETS_ON](#initial_packets_on) | Seed the cells at tmin with k-packets that carry the decay energy from t_model to tmin and the snapshot energy at t_model (the q column of model.txt [erg/g]). | classic `true`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `true` |
+| [INITIAL_PACKETS_ON](#initial_packets_on) | Give a share of the packets to the energy that the cells hold at tmin. | classic `true`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `true` |
 | [UNIFORM_PELLET_ENERGIES](#uniform_pellet_energies) | True: every pellet gets the same energy, and the decay time of each pellet is a sample of the decay curve. | every preset: `true` |
 | [TIMESTEP_SIZE_METHOD](#timestep_size_method) | The timestep scheme. | every preset: `TimeStepSizeMethod::LOGARITHMIC` |
 | [TIMESTEP_SIZE_CONSTANT_MAX_WIDTH_DAYS](#timestep_size_constant_max_width_days) | The maximum width of a constant timestep in days. | every preset: no value |
@@ -171,7 +171,7 @@ The number of energy packets of all MPI ranks together. Each rank gets an equal 
 
 `bool INITIAL_PACKETS_ON`
 
-Seed the cells at tmin with k-packets that carry the decay energy from t_model to tmin and the snapshot energy at t_model (the q column of model.txt [erg/g]). The q value already includes the adiabatic losses before t_model. The expansion from the decay time to tmin, and from t_model to tmin for q, reduces each energy.
+Give a share of the packets to the energy that the cells hold at tmin. This energy is the decay energy from t_model to tmin and the snapshot energy at t_model (the q column of model.txt [erg/g]). Each of these packets starts at tmin as an r-packet with a thermal frequency. The q value already includes the adiabatic losses before t_model. The expansion from the decay time to tmin, and from t_model to tmin for q, reduces each energy.
 
 **Preset values:** classic `true`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `true`
 
@@ -271,7 +271,7 @@ Convert a mass fraction to a number density with the mean atomic mass of the nuc
 
 `bool USE_MICROCLUMPING`
 
-Include the clumping of the gas in a cell in the rates of the collisions, the recombination, the charge transfer, and the free-free processes. The code multiplies these rates by the clumping factor of the cell. The collisional recombination gets the square of the factor, because its rate is proportional to nne^2:
+Include the clumping of the gas in a cell in the rates of the collisions, the recombination, the charge transfer, and the free-free processes. The code multiplies these rates by the clumping factor of the cell:
 
 - collisional excitation, de-excitation, ionisation, and recombination;
 
@@ -283,7 +283,7 @@ Include the clumping of the gas in a cell in the rates of the collisions, the re
 
 - the photoionisation equilibrium of the elements without NLTE levels. The Saha balance is unaffected.
 
-With [USE_LUT_PHOTOION](#use_lut_photoion), the stimulated recombination correction inside the tabulated photoionisation coefficients cannot include the clumping factor of the cell. The stimulated recombination then gets the factor only through the departure ratios of the packet opacity.
+The collisional recombination gets the square of the factor, because its rate is proportional to nne^2. With [USE_LUT_PHOTOION](#use_lut_photoion), the stimulated recombination correction inside the tabulated photoionisation coefficients cannot include the clumping factor of the cell. The stimulated recombination then gets the factor only through the departure ratios of the packet opacity.
 
 **Every preset:** `false`
 
@@ -369,7 +369,7 @@ The limits [K] of T_e, T_J, the initial temperature, and the T_R of the whole sp
 
 `double RECOMBCALIBRATION_T_ELEC`
 
-The temperature [K] at which the code calibrates the total recombination rate of each ion to recombrates.txt, if that file exists. The calibration multiplies the photoionisation cross sections of the ion, so it also changes the photoionisation rate and the bound-free cooling.
+The temperature [K] at which the code calibrates the total recombination rate of each ion to recombrates.txt, if that file exists. The calibration multiplies the photoionisation cross sections of the next lower ion stage, so it also changes the photoionisation rate of that stage and the bound-free cooling.
 
 **Every preset:** `6000.`
 
@@ -387,7 +387,7 @@ The lower bound of the level populations and the ion populations [cm^-3]. A leve
 
 `int ION_NLEVELS_EXCITED_NLTE(int element_z, int ionstage)`
 
-The number of excited levels of the ion in full NLTE. The ground state and the superlevel do not count. If one ion of an element has a value above zero, each ion of that element with more than one level needs a value above zero, or sn3d stops. If each ion of the model has the value zero, the code makes no NLTE solution. The options of the NLTE/Te/Spencer-Fano loop and of the NLTE solver then have no effect.
+The number of excited levels of the ion in full NLTE. The ground state and the superlevel do not count. If one ion of an element has a value above zero, each ion of that element with more than one level needs a value above zero, or sn3d stops. If each ion of the model has the value zero, the code makes no NLTE solution. The options of the NLTE/Te/Spencer-Fano loop and of the NLTE solver then have no effect, and [NLTE_TIME_DEPENDENT_FIRST_TIMESTEP](#nlte_time_dependent_first_timestep) changes only the thermal balance.
 
 **Preset values:**
 
@@ -507,7 +507,7 @@ nltephotospheric
 
 `int NLTE_TE_NNE_MAXITER`
 
-The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. The first pass is iteration 0, so a cell makes at most NLTE_TE_NNE_MAXITER + 1 passes. With NT_SPENCERFANO and [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops), a cell makes an extra pass when an element falls back to LTE or leaves the LTE fallback in the last pass.
+The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. The first pass is iteration 0, so a cell makes at most NLTE_TE_NNE_MAXITER + 1 passes. With NT_SPENCERFANO and [COLLISIONAL_HEATING_FROM_LEVELPOPS](#collisional_heating_from_levelpops), a cell makes an extra pass when an element falls back to LTE or leaves the LTE fallback in the last pass. The number of extra passes cannot exceed the number of elements.
 
 **Every preset:** `30`
 
@@ -515,7 +515,9 @@ The largest iteration number of the NLTE/Te/Spencer-Fano loop of a cell. The fir
 
 `bool NLTE_TE_NNE_USE_ANDERSON_ACCEL`
 
-Use the Anderson acceleration (Anderson 1965, Journal of the ACM, 12, 547-560, doi:10.1145/321296.321305) for the NLTE/Te/Spencer-Fano iteration. The next pass then starts from a combination of the last iterates of T_e, nne, and the populations of the significant ions. False keeps the plain successive substitution, where each pass starts from the result of the previous pass. A converged cell keeps the result of a plain pass, so the option changes the number of passes and not the equations.
+Use the Anderson acceleration (Anderson 1965, Journal of the ACM, 12, 547-560, doi:10.1145/321296.321305) for the NLTE/Te/Spencer-Fano iteration. The next pass then starts from a combination of the results of the last passes. The combination uses the logarithms of T_e, of nne, and of the populations of the significant ions. A significant ion holds more than 1e-4 of the population of its element.
+
+False keeps the plain successive substitution, where each pass starts from the result of the previous pass. The option does not change the equations, but it changes the convergence test (see [NLTE_TE_NNE_RELTOL](#nlte_te_nne_reltol)). The result of a cell can thus change.
 
 **Preset values:** classic `false`, kilonova_lte `true`, nltenebular `false`, nltephotospheric `false`
 
@@ -523,7 +525,7 @@ Use the Anderson acceleration (Anderson 1965, Journal of the ACM, 12, 547-560, d
 
 `double NLTE_TE_NNE_RELTOL`
 
-The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. Without the acceleration, the loop stops when the change of each value between two passes is at or below the tolerance. With the acceleration, the loop also needs an estimate of the remaining error at or below the tolerance.
+The relative tolerance of the NLTE/Te/Spencer-Fano iteration for T_e and nne. Without the acceleration, the loop stops when the change of each value between two passes is at or below the tolerance. With the acceleration, the loop also needs an estimate of the remaining error at or below the tolerance. A pass with a new non-thermal solution, or with a different set of significant ions, does not need this estimate.
 
 The estimate is change * rho / (1 - rho), where rho is the ratio of the last two changes of that value, limited to [0.5, 0.95]. T_e and nne each get an estimate, and the larger one counts. With the charge transfer reactions or the acceleration, the same value is the tolerance of the ion population test.
 
@@ -533,7 +535,7 @@ The estimate is change * rho / (1 - rho), where rho is the ratio of the last two
 
 `bool NLTE_USE_GTH_SOLVER`
 
-Solve the NLTE rate matrix with the Grassmann-Taksar-Heyman (GTH) state elimination (Grassmann, Taksar & Heyman 1985, Operations Research, 33, 1107-1116, doi:10.1287/opre.33.5.1107) instead of the LU decomposition. GTH makes no subtraction, so each population gets a relative accuracy, also when the populations span many orders of magnitude. An element with [FORCE_SAHA_ION_BALANCE](#force_saha_ion_balance) or a time-dependent timestep (see [NLTE_TIME_DEPENDENT_FIRST_TIMESTEP](#nlte_time_dependent_first_timestep)) uses the LU solver.
+Solve the NLTE rate matrix with the Grassmann-Taksar-Heyman (GTH) state elimination (Grassmann, Taksar & Heyman 1985, Operations Research, 33, 1107-1116, doi:10.1287/opre.33.5.1107) instead of the LU decomposition. GTH makes no subtraction, so each population gets a relative accuracy, also when the populations span many orders of magnitude. An element with [FORCE_SAHA_ION_BALANCE](#force_saha_ion_balance) uses the LU solver. A cell with the time term of [NLTE_TIME_DEPENDENT_FIRST_TIMESTEP](#nlte_time_dependent_first_timestep) also uses the LU solver for each element.
 
 **Preset values:** classic `false`, kilonova_lte `true`, nltenebular `true`, nltephotospheric `false`
 
@@ -545,7 +547,7 @@ Solve the ionisation balance and the thermal balance with a time term from this 
 
 The solver stores the ion populations as fractions of the element population and rebuilds the previous nne from these fractions and the current element densities. The expansion and the radioactive decay then add no terms, and a decay daughter atom takes the current ionisation distribution of its element. A cell without a previous solution uses the steady-state equations for one timestep. This applies to the first NLTE timestep of the cell and to the timestep after an LTE or thick timestep. It also applies if one element of the cell fell back to LTE. All elements and the thermal balance of the cell then have no time term in the next timestep.
 
-A time-dependent timestep always uses the LU solver, because the time term breaks the generator structure that [NLTE_USE_GTH_SOLVER](#nlte_use_gth_solver) needs. Elements with [FORCE_SAHA_ION_BALANCE](#force_saha_ion_balance) and elements without NLTE levels keep their equilibrium ionisation balance. The error of the backward Euler step is first order in width/mid. Keep width/mid at 0.1 or less.
+A cell with the time term always uses the LU solver, because GTH (see [NLTE_USE_GTH_SOLVER](#nlte_use_gth_solver)) solves only the equations of the statistical equilibrium. Elements with [FORCE_SAHA_ION_BALANCE](#force_saha_ion_balance) and elements without NLTE levels keep their equilibrium ionisation balance. The error of the backward Euler step is first order in width/mid. Keep width/mid at 0.1 or less.
 
 The k-packets carry the same energy budget. Each time a k-packet selects a cooling process, its energy gets the factor 1 - (c_adiabatic + c_heatcapacity) / heating of its cell, limited to [0, 100] (see kpkt.cc). A cell without heating uses the factor 1. The factor applies in every timestep with a thermal balance, also without this option. With this option, the stored thermal energy also stays out of the radiation field. A gas that cools releases its stored energy into the packets, and the factor is then above 1. The code removes no k-packet.
 
@@ -701,7 +703,9 @@ Take the photoionisation rate coefficient from a table for a Planck radiation fi
 
 `std::optional<int> MULTIBIN_RADFIELD_FIRST_TIMESTEP`
 
-Fit a dilute blackbody to each frequency bin of the radiation field, in addition to the fit of the whole spectrum (Shingles et al. 2020, MNRAS, 492, 2029-2043, section 2.2, doi:10.1093/mnras/stz3412). The value is the first timestep at which the code uses the fits of the bins, and it must be at or after the first NLTE timestep. A cell that was thick in the last timestep has no fits of the bins, and uses the fit of the whole spectrum. A bin that no packet entered has no radiation. No value turns off the fits of the bins. A value needs [USE_LUT_PHOTOION](#use_lut_photoion) false, because the tables assume a Planck function. A static_assert checks this.
+Fit a dilute blackbody to each frequency bin of the radiation field, in addition to the fit of the whole spectrum (Shingles et al. 2020, MNRAS, 492, 2029-2043, section 2.2, doi:10.1093/mnras/stz3412). The value is the first timestep at which the code uses the fits of the bins, and it must be at or after the first NLTE timestep. No value turns off the fits of the bins. A value needs [USE_LUT_PHOTOION](#use_lut_photoion) false, because the tables assume a Planck function. A static_assert checks this.
+
+A cell that was thick in the previous timestep has no fit. In the frequency range of the bins, it uses the Planck function at the temperature T_J of its mean intensity. A bin that no packet entered has no radiation.
 
 **Preset values:** classic no value, kilonova_lte no value, nltenebular `12`, nltephotospheric `12`
 
@@ -741,7 +745,7 @@ The upper frequency of the T_e superbin, the last bin above [RADFIELDBINS_NU_MAX
 
 `bool DETAILED_LINE_ESTIMATORS_ON`
 
-Estimate the mean intensity of selected lines directly from the packets. After the LTE timesteps, the radiative excitation rates of these lines use the estimators instead of the radiation field model. The code selects the Fe lines with a lower level index of 15 or less (see radfield::init()). This needs [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities) false.
+Estimate the mean intensity of selected lines directly from the packets. After the LTE timesteps, the radiative excitation rates of these lines use the estimators instead of the radiation field model. A cell that was thick in the previous timestep has no estimators, so it uses the radiation field model. The code selects the Fe lines with a lower level index of 15 or less (see radfield::init()). This needs [RPKT_USE_BINNED_OPACITIES](#rpkt_use_binned_opacities) false.
 
 **Every preset:** `false`
 
@@ -749,7 +753,7 @@ Estimate the mean intensity of selected lines directly from the packets. After t
 
 `std::optional<int> DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP`
 
-Store the detailed bound-free rate estimators, and use them from this timestep on, inclusive. No value turns off the detailed estimators. A value needs [USE_LUT_PHOTOION](#use_lut_photoion) false. With a value, the bound-free opacity also includes the excited levels of each ion with a fraction of 1e-6 or less of all ions, from the start of the run.
+Store the detailed bound-free rate estimators, and use them from this timestep on, inclusive. A cell that was thick in the previous timestep has no estimators, so it uses the integral over the radiation field model. No value turns off the detailed estimators. A value needs [USE_LUT_PHOTOION](#use_lut_photoion) false. With a value, the bound-free opacity also includes the excited levels of the rare ions, from the start of the run. A rare ion has a density of 1e-6 or less of the density of all free and bound electrons.
 
 **Preset values:** classic no value, kilonova_lte no value, nltenebular `13`, nltephotospheric `13`
 
@@ -1188,9 +1192,9 @@ Write one combined file of all MPI ranks for each file type, instead of one file
 
 - estimators_allranks.out;
 
-- nlte_allranks.out;
+- nlte_allranks.out, only if the model has NLTE levels;
 
-- radfield_allranks.out;
+- radfield_allranks.out, only with a value of [MULTIBIN_RADFIELD_FIRST_TIMESTEP](#multibin_radfield_first_timestep);
 
 - macroatom_allranks.out, only with the constant LOG_MACROATOM in macroatom.cc. Each rank then keeps the macroatom lines of a whole timestep in memory.
 

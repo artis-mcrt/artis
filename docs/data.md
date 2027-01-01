@@ -110,8 +110,8 @@ The commands do these tasks:
   for each ion stage. Nd I to Nd IV come from the database. Nd V is the top ion, and the `gsnist` reader gives only its
   ground level.
 - The database has no photoionisation cross-sections. artisatomic then writes hydrogenic cross-sections for the 100
-  lowest levels of each ion, and the option `-nlevels_hydrogenic_for_unknown_phixs` changes this number. It reads the
-  hydrogen tables of the CMFGEN dataset for them, and the second setup script gets that dataset.
+  lowest levels of each ion, and the option `-nlevels_hydrogenic_for_unknown_phixs` changes this number. artisatomic
+  reads the hydrogen tables of the CMFGEN dataset for them, and the second setup script gets that dataset.
 
 The folder `artis_files_nd` then holds `adata.txt`, `transitiondata.txt`, `phixsdata_v2.txt`, and `compositiondata.txt`.
 Copy these four files into the model folder. `artisatomiclog.txt` in the same folder gives the source and the warnings

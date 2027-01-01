@@ -250,8 +250,8 @@ The header:
 - The key `mirror_plane` is optional, and its only value is `z=0`. It gives mirror symmetry in the plane z = 0, for
   a `cylindrical2d`, a `spherical2d`, or a `spherical3d` model. See [Mirror symmetry](#mirror-symmetry).
 - The key `cell_line_count` is optional. It gives the number of the cell lines of the file, as one integer from 1 to
-  the number of cells of the grid. `sn3d` stops if the file has a different number of cell lines. Only this key finds a
-  file that lost lines at its end.
+  the number of cells of the grid. `sn3d` stops if the file has a different number of cell lines. Without this key,
+  `sn3d` takes each cell with no line as empty, also if the file lost complete lines at its end.
 - `sn3d` gives a warning in the log for a key that it does not know, and it does not use that key.
 - Each list of edges has one value more than the number of cells on that axis, and it must have two or more values.
   Each value must be larger than the value before. A list of velocities must also increase after the conversion to
@@ -564,10 +564,10 @@ The opacity value of a spectrum removes one part of the opacity along the path o
 
 The ranges have limits, and `sn3d` stops if a range is outside its limits. The time range of the spectra must be inside
 the range from `VSPEC_TIMEMIN` to `VSPEC_TIMEMAX` of `vpkt.h`, which is 3 to 8 days, and inside the time range of the
-model. For a model at other times, e.g. a kilonova or a nebular spectrum, change these two constants and compile again.
-The wavelength ranges of the spectra must be inside the range that the frequencies `VSPEC_NUMAX` and `VSPEC_NUMIN` of
-`vpkt.h` give, which is 3500 to 10000 Angstroms. The ranges of the velocity grid map must be inside the ranges of the
-spectra.
+model. For a model at other times, e.g. a kilonova or a nebular spectrum, change these two constants. Then compile
+again. The wavelength ranges of the spectra must be inside the range that the frequencies `VSPEC_NUMAX` and
+`VSPEC_NUMIN` of `vpkt.h` give, which is 3500 to 10000 Angstroms. The ranges of the velocity grid map must be inside the
+ranges of the spectra.
 
 ## Ye.txt
 
@@ -590,16 +590,16 @@ cells. The number of rows can be 0, and it must not be negative.
 
 ## recombrates.txt
 
-An optional file with recombination rate coefficients. With this file, `sn3d` scales the photoionisation
-cross-sections of each ion, so that its recombination rate coefficient at the temperature
-`RECOMBCALIBRATION_T_ELEC` agrees with the file. The file can have comment lines.
+An optional file with recombination rate coefficients. With this file, `sn3d` calibrates the recombination rate
+coefficient of each ion at the temperature `RECOMBCALIBRATION_T_ELEC` to the file. To do this, it scales the
+photoionisation cross-sections of the next lower ion stage. The file can have comment lines.
 
 The calibration has two limits, and the log gives the result for each ion:
 
 - `sn3d` makes no calibration of an ion whose recombination rate coefficient from the atomic data is not positive.
-- The calibration to `rrc_low_n` scales the cross-sections of all levels of the ion. `sn3d` skips this calibration if
-  the necessary factor is below 0.05, or if it is 2.0 or more. It then still makes the calibration to the total rate
-  coefficient.
+- The calibration to `rrc_low_n` scales the cross-sections of all levels of the next lower ion stage. `sn3d` skips this
+  calibration if the necessary factor is below 0.05, or if it is 2.0 or more. It then still makes the calibration to the
+  total rate coefficient.
 
 The file has one block for each ion that it calibrates. An ion with no block gets no calibration:
 

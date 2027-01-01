@@ -61,9 +61,10 @@ cd artis
 
 An HPC cluster gives the compiler and the MPI library through a module or a spack command. For the systems that we use,
 the top of the Slurm script in `scripts/artis-*.sh` names the module specifications that work. For Open MPI, select the
-compiler with `export OMPI_CXX=g++`. The job script of each cluster runs `make` in `artis` before it starts `sn3d`, so
-skip the `make` below if you only submit jobs. To build in a login shell on Virgo, first do the steps of
-[Build in a login shell on Virgo](#build-in-a-login-shell-on-virgo).
+compiler with `export OMPI_CXX=g++`. The job script of each cluster runs `make` in `artis` before it starts `sn3d`. The
+`make` below is thus necessary only for a program that you start yourself, e.g. for the
+[input check](running.md#check-the-input-before-a-job) before a job. To build in a login shell on Virgo, first do the
+steps of [Build in a login shell on Virgo](#build-in-a-login-shell-on-virgo).
 
 Next, symlink an options {term}`preset` to `artisoptions.h`:
 

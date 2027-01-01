@@ -204,8 +204,9 @@ The run continues after these warnings. The code limits a radiation temperature 
 `get_T_J_from_J: ... Clamping to MINTEMP` or `Clamping to MAXTEMP`. For T_R it gives
 `temperature estimator T_R = ... Setting T_R = T_min!` or `Setting T_R = T_max!`.
 
-For the electron temperature, the solver compares the heating with the cooling at the two limits only. If the same one
-is larger at both limits, the solver selects a limit:
+For the electron temperature, the solver first compares the heating with the cooling at the two limits. If the same one
+is larger at both limits, the solver selects a limit. It then does not search between the limits, so it can miss a
+solution there. The message gives the selected limit:
 
 - `call_T_e_finder: cooling bigger than heating at lower T_e boundary ... T_e forced to be MINTEMP`: the cooling is
   larger at both limits.

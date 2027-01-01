@@ -79,7 +79,9 @@ This table holds each option whose value differs between the presets, and `scrip
 <!-- end the table that scripts/make_options_docs.py writes -->
 
 The `classic` and the `kilonova_lte` presets have no NLTE levels. The options with a name that starts with `NLTE_` or
-with `STRICT_POPULATION_CHECKING` therefore have no effect with them.
+with `STRICT_POPULATION_CHECKING` therefore have no effect with them, with one exception. A value of
+[NLTE_TIME_DEPENDENT_FIRST_TIMESTEP](options.md#nlte_time_dependent_first_timestep) adds the time term to the thermal
+balance, also without NLTE levels.
 
 ## classic
 

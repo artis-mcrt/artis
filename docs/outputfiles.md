@@ -282,9 +282,9 @@ above zero in the cell:
 | `gamma_NT` | The non-thermal ionisation rate coefficient [1/s]. Only a run with an `NT_SCHEME` other than `NT_OFF` has this line. |
 | `corrphotoionrenorm` | The renormalisation factor of the tabulated photoionisation coefficient of each ion stage. Only a run with `USE_LUT_PHOTOION` has this line. |
 | `gammaestimator` | The ionisation rate of each ion stage, divided by the population of its ground level [1/s]. Only a run with `USE_LUT_PHOTOION` has this line. This line and `corrphotoionrenorm` hold only the ion stages with a photoionisation from the ground level, and they have no value for the highest ion stage. |
-| `heating_bf`, `heating_coll`, `heating_ff`, `cooling_ff`, `cooling_fb`, `cooling_coll` | The heating and the cooling rate of each ion [erg/s/cm^3]. Only a run with `WRITE_ION_HEATING_COOLING_RATES` has these lines. A cell with no thermal balance in the grid update has none of them. This is a cell in an LTE timestep, a cell with the grey opacity, and each cell in the first timestep of a job. `heating_bf` and `cooling_fb` have no value for the highest ion stage. `heating_coll` also needs `COLLISIONAL_HEATING_FROM_LEVELPOPS`. |
+| `heating_bf`, `heating_coll`, `heating_ff`, `cooling_ff`, `cooling_fb`, `cooling_coll` | The heating and the cooling rate of each ion [erg/s/cm^3]. Only a run with `WRITE_ION_HEATING_COOLING_RATES` has these lines. A cell with no thermal balance in the grid update has none of them. This is a cell in an LTE timestep, a cell that used the grey opacity in the previous timestep, and each cell in the first timestep of a job. `heating_bf` and `cooling_fb` have no value for the highest ion stage. `heating_coll` also needs `COLLISIONAL_HEATING_FROM_LEVELPOPS`. |
 | `emission_ana:` | The emission rate of the gamma rays and of each particle type [erg/s/cm^3], from the decay data and the abundances. The line holds no electrons, alpha particles, or fission fragments if no nuclide of the model has that decay. |
-| `deposition:` | The deposition rate of the gamma rays and of each particle type [erg/s/cm^3], for the particle types of `emission_ana:`. The rate of the gamma rays comes from the packets of the previous timestep, and it is 0 in the first timestep of a new simulation. With `INSTANTFULLDEPOSITION`, the rate of each particle type is equal to that of `emission_ana:`. |
+| `deposition:` | The deposition rate of the gamma rays and of each particle type [erg/s/cm^3], for the particle types of `emission_ana:`. The rate of the gamma rays comes from the packets of the previous timestep, and it is 0 in the first timestep of a new simulation. The same applies to the positrons, the electrons, and the alpha particles, but with `INSTANTFULLDEPOSITION` their rates are equal to those of `emission_ana:`. The rate of the fission fragments is always equal to that of `emission_ana:`. |
 | `heating:` | The free-free, the bound-free, and the collisional heating rate, and the heating rate of the deposition [erg/s/cm^3]. `heating_dep/total_dep` is the fraction of the deposition that heats the gas. |
 | `cooling:` | The free-free, the free-bound, the collisional, and the adiabatic cooling rate [erg/s/cm^3]. |
 
@@ -297,9 +297,10 @@ factor $\gamma$ of a cell. The rates in erg/s/cm^3 need no Lorentz factor. A rat
 each second of proper time.
 
 A cell with no thermal balance in the grid update has the value 0 for each rate of `heating:` and `cooling:`. This is a
-cell in an LTE timestep, a cell with the grey opacity, and each cell in the first timestep of a new simulation. These
-zeros do not mean that the cell has no heating. The blocks of the first timestep of a resumed job have no `heating:`
-line and no `cooling:` line. The job folder of the earlier job holds these rates for that timestep.
+cell in an LTE timestep, a cell that used the grey opacity in the previous timestep, and each cell in the first timestep
+of a new simulation. These zeros are placeholders, and the cell can have heating and cooling. The blocks of the first
+timestep of a resumed job have no `heating:` line and no `cooling:` line. The job folder of the earlier job holds these
+rates for that timestep.
 
 ### The nlte files
 
@@ -321,14 +322,14 @@ rows for that cell:
 - an element with no NLTE levels;
 - an element with no mass in the cell;
 - an element that fell back to LTE;
-- each element of a cell with the {term}`grey opacity`.
+- each element of a cell that used the {term}`grey opacity` in the previous timestep.
 
 ### The radfield files
 
-Only a run with `MULTIBIN_RADFIELD_FIRST_TIMESTEP` writes a radfield file. It has a header row and then one row for
-each bin of the radiation field model. A cell in an LTE timestep, and a cell with the grey opacity, have no rows,
-because they get no fit. The first timestep of each job also has no rows, because the grid update of that timestep
-makes no fit.
+Only a run with `MULTIBIN_RADFIELD_FIRST_TIMESTEP` writes a radfield file. It has a header row and then one row for each
+bin of the radiation field model. A cell in an LTE timestep, and a cell that used the grey opacity in the previous
+timestep, have no rows, because they get no fit. The first timestep of each job also has no rows, because the grid
+update of that timestep makes no fit.
 
 | Column | Meaning |
 | --- | --- |
@@ -338,7 +339,7 @@ makes no fit.
 | `nuJ` | The integral of the frequency times the mean intensity over the bin [erg/s^2/cm^2/sr]. |
 | `J` | The integral of the mean intensity over the bin [erg/s/cm^2/sr]. |
 | `J_nu_avg` | `J` divided by the width of the bin [erg/s/cm^2/sr/Hz]. |
-| `T_R`, `W` | The temperature [K] and the dilution factor of the diluted blackbody of the bin. The last bin has the electron temperature as its `T_R`. A bin with no radiation has 0 in both columns. A bin with a failed fit has a `T_R` of -99 and a `W` of 0. |
+| `T_R`, `W` | The temperature [K] and the dilution factor of the diluted blackbody of the bin. The last bin has the electron temperature of the previous timestep as its `T_R`. If the `W` of a bin is above 10000, the code sets its `T_R` to 250000 K and calculates `W` again. If that `W` is also above 10000, the row has a `T_R` of -99 and a `W` of 0. A bin with no radiation has 0 in both columns. |
 
 The row of the full spectrum (`bin_num` -1) holds 0 in `nu_lower`, in `nu_upper`, and in `J_nu_avg`. The row of a
 line with a detailed estimator holds the frequency of the line in `nu_lower` and in `nu_upper`, and the estimator of
@@ -356,7 +357,7 @@ the rank. A run without `KEEP_ESCAPED_GAMMAS` writes no rows for the escaped gam
 | `type_id` | The type of the packet (see the table below). |
 | `posx`, `posy`, `posz` | The position. |
 | `dirx`, `diry`, `dirz` | The direction, as a unit vector. |
-| `tdecay` | The decay time of the pellet. A packet of the initial energy of the cells holds the start time of the model, and no nuclide decays then. |
+| `tdecay` | The decay time of the pellet. A packet of the initial energy of the cells holds the start time of the simulation, and no nuclide decays then. |
 | `e_cmf`, `e_rf` | The energy in the comoving frame and in the rest frame. |
 | `nu_cmf`, `nu_rf` | The frequency in the comoving frame and in the rest frame. For a pellet and for a packet of particles, `nu_cmf` holds the energy divided by the Planck constant, and `nu_rf` has no meaning. |
 | `escape_type_id` | The type of the packet when it escaped, or 0. |
@@ -407,7 +408,7 @@ The values of `type_id` and of `escape_type_id`:
 | 24 | energy of alpha particles or fission fragments after the deposition |
 | 32 | escaped packet |
 | 100 | pellet |
-| 120 | energy of a pellet that decayed before the start time of the simulation, or the initial energy of the cells. Only a run with `INITIAL_PACKETS_ON` has this type. |
+| 120 | energy of a pellet that decayed before the start time of the simulation, or the initial energy of the cells. This type exists only inside the first timestep of a run with `INITIAL_PACKETS_ON`, so no packet file holds it. |
 
 The values of `emissiontype` and of `trueemissiontype`:
 
@@ -536,7 +537,7 @@ patterns:
 
 - the restart files `gridsave*.tmp`, `packets*.tmp`, `vspecpol*.tmp`, `vpackets*.tmp`, and `vpkt_grid*.tmp`;
 - `input.txt.tmp` and `input-newrun.txt.tmp`;
-- `*.out` and `*.out.*`, except the default Slurm output files `slurm-*.out`;
+- `*.out` and `*.out.*`, also if the name starts with a dot, except the default Slurm output files `slurm-*.out`;
 - `out.txt` and `out.txt.zst`;
 - `output_n-t.txt` for each rank n and thread t, with the optional suffix `.zst`, `.gz`, or `.xz`;
 - `exspec*.txt*`;

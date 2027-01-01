@@ -10,14 +10,15 @@ make unittests && ./unittests
 ```
 
 The harness is hand-written, so there is no gtest and no catch. Continuous integration (CI) runs the unit tests for the
-classic and the {term}`NLTE` nebular {term}`presets <preset>`. It also runs them for the NLTE nebular preset with these
-changes:
+classic and the {term}`NLTE` nebular {term}`presets <preset>`. It also runs them in separate builds of the NLTE nebular
+preset, each with one of these changes:
 
 - the three relativistic options are true: [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift),
   [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time), and
   [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length);
-- [THERMAL_EMISSION_AT_LINE_FREQUENCIES](options.md#thermal_emission_at_line_frequencies) is true, with the binned
-  opacities and with the line-by-line opacity.
+- [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](options.md#rpkt_boundbound_thermalisation_probability) is 1 and
+  [THERMAL_EMISSION_AT_LINE_FREQUENCIES](options.md#thermal_emission_at_line_frequencies) is true, once with the binned
+  opacities and once with the line-by-line opacity.
 
 The last tests write a small model atom and a model with one cell into a temporary folder, and run the initialisation
 of `sn3d`. The cell has a Planck radiation field with T_R = T_e and a dilution factor W = 1. In this thermodynamic
