@@ -849,8 +849,8 @@ void read_vpktparameterfile() {
       printlnlog("[warning]   Use LINEBINNED for vpkts.");
     } else {
       printlnlog(
-          "[warning]   LINEBINNED needs an RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY of zero or no value, because the "
-          "thermal emission uses the same bin weights.");
+          "[warning]   With a nonzero RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY, LINEBINNED needs "
+          "THERMAL_EMISSION_AT_LINE_FREQUENCIES, because the uniform thermal emission uses the same bin weights.");
     }
   }
 

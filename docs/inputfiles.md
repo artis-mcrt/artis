@@ -144,10 +144,11 @@ The lines before the cells:
 - `vmax` is the velocity of the outer boundary of the grid. Put this line directly after the line of `t_model`. A 1D
   model has no such line, and its `vmax` is the outer velocity of the last cell. `vmax` must be above 0 and
   less than the speed of light. Give the value in cm/s and without a unit.
-- The corners of a 2D or a 3D grid move faster than `vmax`. The corner velocity is `vmax` times the square root of 2
-  for a cylindrical grid, and `vmax` times the square root of 3 for a Cartesian grid. `sn3d` stops if that velocity
-  is not less than the speed of light, unless the run has `FORCE_SPHERICAL_ESCAPE_SURFACE`. With that option, `sn3d`
-  stops if a propagation cell that keeps its matter has a corner at the speed of light or faster.
+- The corners of a 2D cylindrical or a 3D Cartesian propagation grid move faster than `vmax`. A 1D model on a Cartesian
+  grid (see [GRID_TYPE_OVERRIDE](options.md#grid_type_override)) has such corners too. The corner velocity is `vmax`
+  times the square root of 2 for a cylindrical grid, and `vmax` times the square root of 3 for a Cartesian grid. `sn3d`
+  stops if that velocity is not less than the speed of light, unless the run has `FORCE_SPHERICAL_ESCAPE_SURFACE`. With
+  that option, `sn3d` stops if a propagation cell that keeps its matter has a corner at the speed of light or faster.
 - The number of cells of a 3D model must be a cube number, because the grid has the same number of cells on each axis.
 - The header line names the columns. It is optional. The columns of the cell id, the 1D velocity, and the density
   must have the names and the column positions of the layouts above. The column `velocity_outer` is a second name for
@@ -188,7 +189,8 @@ More rules for the cells:
 - The value of the column `q` must already include the adiabatic losses before `t_model`. `INITIAL_PACKETS_ON` uses
   the column for the initial temperature and for the initial packets.
 - `sn3d` does not use a column with a different name, and it writes a warning to the log. The column `tracercount` is
-  an exception, because `sn3d` ignores it without a warning.
+  an exception, because `sn3d` ignores it without a warning. Except `X_Fegroup`, a name that starts
+  with `X_` must give a nuclide, e.g. `X_Ni56`. `sn3d` stops for a name such as `X_Fe`.
 
 ### Format version 2
 
@@ -248,15 +250,12 @@ The header:
 - The key `mirror_plane` is optional, and its only value is `z=0`. It gives mirror symmetry in the plane z = 0, for
   a `cylindrical2d`, a `spherical2d`, or a `spherical3d` model. See [Mirror symmetry](#mirror-symmetry).
 - The key `cell_line_count` is optional. It gives the number of the cell lines of the file, as one integer from 1 to
-  the number of cells of the grid. `sn3d` stops if the file has a different number of cell lines. A file that lost
-  lines at its end has more empty cells and no other sign of the loss. Only this key finds such a file. Thus write
-  the key in each file.
-- `sn3d` gives a warning in the log for a key that it does not know, and it does not use that key. Thus a later
-  version of ARTIS can add a key, and an older `sn3d` still reads the file.
+  the number of cells of the grid. `sn3d` stops if the file has a different number of cell lines. Without this key,
+  `sn3d` takes each cell with no line as empty, also if the file lost complete lines at its end.
+- `sn3d` gives a warning in the log for a key that it does not know, and it does not use that key.
 - Each list of edges has one value more than the number of cells on that axis, and it must have two or more values.
   Each value must be larger than the value before. A list of velocities must also increase after the conversion to
-  cm/s. At the start time, each radial shell must be wider than 10 cm and wider than 1e-12 of its outer radius,
-  which is the position tolerance of a cell boundary.
+  cm/s. At the start time, each radial shell must be wider than 10 cm and wider than 1e-12 of its outer radius.
 - A list of r, rcyl, or phi starts at 0. The last value of the list of the first axis is `vmax`. For the
   spherical coordinates, `vmax` must be less than the speed of light.
 - A cylindrical or a Cartesian grid has equal steps on each axis. The Cartesian axes span -`vmax` to `vmax`.
@@ -271,18 +270,13 @@ The header:
   to the values after this change. `sn3d` stops if a changed value follows a value of 0.
 - The last value of `phi_edges_radians` must be 2 pi. `sn3d` accepts a difference of 1e-8 and then uses the exact
   value.
-- Each cell in cos(theta) must be wider than 1e-8, and each cell in phi must be wider than 1e-8 rad. A polar edge
-  is a cone with the cosine of the edge. A cell at the z axis with this minimum width has its cone 1.4e-4 rad from
-  the axis. Nearer to the axis, a cosine does not give the position of the cone to the position tolerance of a cell
-  boundary.
+- Each cell in cos(theta) must be wider than 1e-8, and each cell in phi must be wider than 1e-8 rad.
 - If a 3D spherical model has two or more cells in phi, each of them must be narrower than 3 pi / 2 by more than
   1e-8 rad. `sn3d` stops for a wider cell, because a packet near the z axis can change cell without end. Divide
   such a cell into two or more cells in phi. This limit does not apply to a model with one cell in phi. It also does not
   apply if [GRID_TYPE_OVERRIDE](options.md#grid_type_override) is `GridType::CARTESIAN3D`.
-- Write each edge with sufficient digits to give the same number again, i.e. a maximum of 17 significant digits.
 - theta is the angle from the +z axis. phi is the angle atan2(y, x) in the range from 0 to 2 pi. Thus
-  x = r sin(theta) cos(phi), y = r sin(theta) sin(phi), and z = r cos(theta). A cell holds its lower edge of
-  cos(theta), and the last polar cell also holds the +z axis. The centre is in the first polar cell.
+  x = r sin(theta) cos(phi), y = r sin(theta) sin(phi), and z = r cos(theta).
 - The key `columns` gives the column names. The first two names must be `inputcellid` and `rho`. A file of format
   version 2 has no position column, thus a column `vel_r_max_kmps`, `logrho`, or `pos_...` stops the run.
 
@@ -306,7 +300,8 @@ The cells:
   `X_Ni56`, `X_Co56`, `X_Fe52`, and `X_Cr48`.
 - A file with no column `X_Fegroup` gives each cell the value 0, and the log has a line for this. `sn3d` uses this
   mass fraction for the photoelectric opacity and the pair production opacity of the gamma rays, and for the grey
-  opacity of `RPKT_GREY_TYPE = FEGROUP_APPROX`.
+  opacity of `RPKT_GREY_TYPE = FEGROUP_APPROX`. With `GAMMA_USE_XCOM_PHOTOION`, the photoelectric opacity uses the
+  elements of the cell instead. With `GAMMA_USE_KAPPA_GREY`, the gamma rays do not use this mass fraction.
 
 A 1D spherical, a 2D cylindrical, or a 3D Cartesian model gives the same grid in format version 1 and in format
 version 2. The density of a 1D cell can differ in the last digits, because version 1 holds its logarithm.
@@ -314,9 +309,8 @@ version 2. The density of a 1D cell can differ in the last digits, because versi
 For a 2D spherical or a 3D spherical model without [GRID_TYPE_OVERRIDE](options.md#grid_type_override), the propagation
 grid has the cells of the model. A boundary of cos(theta) is a cone around the z axis, and a boundary of phi is a half
 of a plane through the z axis. These boundaries have constant velocity coordinates, thus they do not move in the
-homologous expansion. A ray through the centre enters the cell of its outgoing direction. A ray that misses the centre
-crosses each angular boundary that it meets. `sn3d` stops if the outer radius of the first radial shell is not above 1e5
-cm at the start time.
+homologous expansion. `sn3d` stops if the outer radius of the first radial shell is not above 1e5 cm
+at the start time.
 
 ### Mirror symmetry
 
@@ -457,9 +451,10 @@ Then one row for each transition:
 
 - The lower level index must be less than the upper level index.
 - A collision strength of zero or above is the effective collision strength of the transition. The value zero gives
-  a collisional rate of zero. If the collision strength is not available, the value is -1.0 for a permitted transition
-  and -2.0 for a forbidden transition.
-- The forbidden flag is 1 for a forbidden transition and 0 for a permitted transition.
+  a collisional rate of zero. A negative value means that the collision strength is not available. By convention, this
+  value is -1.0 for a permitted transition and -2.0 for a forbidden transition.
+- The forbidden flag is 1 for a forbidden transition and 0 for a permitted transition. For a transition with a negative
+  collision strength, this flag alone selects the [approximate collisional rate](methods.md#the-atomic-data).
 - An A value must not be negative.
 - The rows of a block can have no comment lines between them.
 
@@ -469,7 +464,8 @@ The code also accepts an older format of four columns, without the collision str
 <transition index> <lower level index> <upper level index> <A value in 1/s>
 ```
 
-The code finds the format of each block from the number of columns in its first row.
+The code finds the format of each block from the number of columns in its first row. Each transition of the older format
+is a permitted transition without a collision strength.
 
 ## phixsdata_v2.txt and phixsdata.txt
 
@@ -566,10 +562,12 @@ The opacity value of a spectrum removes one part of the opacity along the path o
 | -4 | no electron scattering opacity |
 | a positive number Z | no line opacity of the element with the atomic number Z. A run with `VPKT_USE_BINNED_OPACITIES` cannot use this value. |
 
-The ranges have limits. The time range of the spectra must be inside the range from `VSPEC_TIMEMIN` to `VSPEC_TIMEMAX`
-and inside the time range of the model. The wavelength ranges of the spectra must be inside the range that the
-frequencies `VSPEC_NUMAX` and `VSPEC_NUMIN` of `vpkt.h` give, which is 3500 to 10000 Angstroms. The ranges of the
-velocity grid map must be inside the ranges of the spectra.
+The ranges have limits, and `sn3d` stops if a range is outside its limits. The time range of the spectra must be inside
+the range from `VSPEC_TIMEMIN` to `VSPEC_TIMEMAX` of `vpkt.h`, which is 3 to 8 days, and inside the time range of the
+model. For a model at other times, e.g. a kilonova or a nebular spectrum, change these two constants. Then compile
+again. The wavelength ranges of the spectra must be inside the range that the frequencies `VSPEC_NUMAX` and
+`VSPEC_NUMIN` of `vpkt.h` give, which is 3500 to 10000 Angstroms. The ranges of the velocity grid map must be inside the
+ranges of the spectra.
 
 ## Ye.txt
 
@@ -592,16 +590,16 @@ cells. The number of rows can be 0, and it must not be negative.
 
 ## recombrates.txt
 
-An optional file with recombination rate coefficients. With this file, `sn3d` scales the photoionisation
-cross-sections of each ion, so that its recombination rate coefficient at the temperature
-`RECOMBCALIBRATION_T_ELEC` agrees with the file. The file can have comment lines.
+An optional file with recombination rate coefficients. With this file, `sn3d` calibrates the recombination rate
+coefficient of each ion at the temperature `RECOMBCALIBRATION_T_ELEC` to the file. To do this, it scales the
+photoionisation cross-sections of the next lower ion stage. The file can have comment lines.
 
 The calibration has two limits, and the log gives the result for each ion:
 
 - `sn3d` makes no calibration of an ion whose recombination rate coefficient from the atomic data is not positive.
-- The calibration to `rrc_low_n` scales the cross-sections of all levels of the ion. `sn3d` skips this calibration if
-  the necessary factor is below 0.05, or if it is 2.0 or more. It then still makes the calibration to the total rate
-  coefficient.
+- The calibration to `rrc_low_n` scales the cross-sections of all levels of the next lower ion stage. `sn3d` skips this
+  calibration if the necessary factor is below 0.05, or if it is 2.0 or more. It then still makes the calibration to the
+  total rate coefficient.
 
 The file has one block for each ion that it calibrates. An ion with no block gets no calibration:
 
@@ -615,10 +613,8 @@ The file has one block for each ion that it calibrates. An ion with no block get
 - The second line occurs once for each row. `rrc_low_n` is the rate coefficient to the low-n levels, and `rrc_total`
   is the total rate coefficient, both in cm^3/s.
 - `sn3d` uses the row at `RECOMBCALIBRATION_T_ELEC` when that temperature occurs in the table.
-  Small differences from floating-point rounding count as the same temperature.
   Otherwise, it interpolates each rate coefficient between the nearest rows on each side of that temperature.
-  A negative result disables that calibration. For an unavailable rate coefficient, give a negative value in each row
-  that supplies the calibration. A negative value in only one of two rows can give a positive interpolated result.
+  A negative result disables that calibration. For an unavailable rate coefficient, give a negative value in each row.
 - The rows of an ion that the run uses must include `RECOMBCALIBRATION_T_ELEC`, or temperatures on both sides of it.
 
 ## autoion.txt
@@ -644,7 +640,8 @@ transition:
 
 The `data` folder of the repository holds the gamma-ray lines of many nuclides, but not of each nuclide. The file of a
 nuclide has the name `gamma_<nuclide>.txt` with lower-case letters, e.g. `gamma_ni56.txt`. The file can have comment
-lines.
+lines. An old model folder can hold a file with an older name, e.g. `ni56_lines.txt` or `ni_lines.txt`. `sn3d` then
+reads that file instead of the file of the repository.
 
 ```text
 <number of lines>
@@ -671,8 +668,7 @@ the model folder first, so a copy in the model folder replaces the file of the r
 
 ### The decay data files
 
-`sn3d` reads these four files in each run. The comment lines at the top of each file name its columns. In the first
-three files, they also say how the values come from the source.
+`sn3d` reads these four files in each run. The comment lines at the top of each file name its columns.
 
 | File | Columns of a row |
 | --- | --- |

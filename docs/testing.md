@@ -9,29 +9,16 @@ triangular solve of the Spencer-Fano matrix. Build and run them:
 make unittests && ./unittests
 ```
 
-Continuous integration (CI) runs them for the classic and the {term}`NLTE` nebular {term}`presets <preset>`. The
-harness is hand-written, so there is no gtest and no catch.
+The harness is hand-written, so there is no gtest and no catch. Continuous integration (CI) runs the unit tests for the
+classic and the {term}`NLTE` nebular {term}`presets <preset>`. It also runs them in separate builds of the NLTE nebular
+preset, each with one of these changes:
 
-CI also runs them for the NLTE nebular preset with these three relativistic options true:
-
-- [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift)
-- [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time)
-- [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length)
-
-CI also runs them for the NLTE nebular preset with a
-[RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](options.md#rpkt_boundbound_thermalisation_probability) of 1 and
-[THERMAL_EMISSION_AT_LINE_FREQUENCIES](options.md#thermal_emission_at_line_frequencies) true, once with
-[RPKT_USE_BINNED_OPACITIES](options.md#rpkt_use_binned_opacities) true and once with false. With these options, the
-tests of the one-cell model also compare the sampled frequencies of the thermal emission with the Sobolev emission of
-each line and with the continuum emission of each wavelength bin. With the binned opacities, the tests also check the
-bin walk of a packet that a line emitted. The optical depth to the red edge of the bin is the sum of the Sobolev
-optical depths of the lines ahead of the packet, and the sum is the same when two steps divide the path. The packet
-keeps its line position until it passes the red edge of the bin.
-
-The one-cell model has four lines in one wavelength bin and one line in each of three other bins. The run with the
-binned opacities therefore selects each line with the rejection method. The run with the line-by-line r-packets sets
-[THERMAL_EMISSION_LINES_PER_SEGMENT](options.md#thermal_emission_lines_per_segment) to 2. It selects each line with
-the segment method, and the bin with four lines has two segments of two lines.
+- the three relativistic options are true: [USE_RELATIVISTIC_DOPPLER_SHIFT](options.md#use_relativistic_doppler_shift),
+  [USE_COMOVING_DENSITY_AND_PROPER_TIME](options.md#use_comoving_density_and_proper_time), and
+  [RPKT_ESTIMATORS_USE_COMOVING_PATH_LENGTH](options.md#rpkt_estimators_use_comoving_path_length);
+- [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](options.md#rpkt_boundbound_thermalisation_probability) is 1 and
+  [THERMAL_EMISSION_AT_LINE_FREQUENCIES](options.md#thermal_emission_at_line_frequencies) is true, once with the binned
+  opacities and once with the line-by-line opacity.
 
 The last tests write a small model atom and a model with one cell into a temporary folder, and run the initialisation
 of `sn3d`. The cell has a Planck radiation field with T_R = T_e and a dilution factor W = 1. In this thermodynamic
@@ -44,7 +31,8 @@ equilibrium, the tests compare these results with the known solution:
 - the populations of the NLTE solver, which must be the Saha-Boltzmann populations.
 
 The classic preset has no NLTE levels and uses the bound-free heating estimators. For that preset, the tests skip the
-check of the bound-free heating and the check of the NLTE solver.
+check of the bound-free heating and the check of the NLTE solver. With the thermal emission at the line frequencies, the
+tests also compare the sampled frequencies with the emission of each line and of the continuum.
 
 ## The end-to-end tests
 
@@ -141,8 +129,7 @@ tests then pass in seconds. The merge queue and `main` always run the simulation
 CI builds with `REPRODUCIBLE=ON ZSTD=ON FASTMATH=OFF MAX_NODE_SIZE=2` and compares md5 checksums of the
 output files with the reference checksums in the `tests/*_inputfiles` folders. It also compiles every
 `artisoptions_*.h` preset with gcc and clang, and the classic and the NLTE nebular presets additionally with Apple
-Clang, nvc++, and hipcc, including the GPU code paths. The GPU builds of the NLTE nebular preset have the three
-relativistic options of [the unit tests](#the-unit-tests) true.
+Clang, nvc++, and hipcc, including the GPU code paths.
 
 CI installs artistools. It reads the estimator files and `deposition.out` of each test, and the NLTE and radiation
 field files of the tests that write them. It also plots the light curves, and the spectra of most tests. A change of

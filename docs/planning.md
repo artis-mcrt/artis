@@ -46,7 +46,7 @@ escaped packet, also the {term}`gamma packets <gamma packet>`, and the spectrum 
 {term}`r-packets <r-packet>`. The light travel time also moves a packet to the timestep of its arrival:
 
 ```text
-During timestep 33 on MPI process 0, 47523 pellets decayed and 48972 packets escaped. (t=220.124 [d])
+During timestep 33 on MPI process 0, 47523 pellets decayed and 49311 packets escaped. (t=220.124 [d])
 ```
 
 `artistools check --frompackets <model folder>` adds a check of the packet noise.

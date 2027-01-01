@@ -28,16 +28,20 @@ $$
   true.
 - $N_\mathrm{rank}$ is the number of packets of the rank. Each rank samples the energy of the whole model.
 - $V$ and $\rho$ are the volume and the density of a {term}`propagation cell`.
-- $e_\mathrm{decay}$ is the decay energy per unit mass up to the end of the simulation. The interval starts
+- $e_\mathrm{decay}$ is the decay energy per unit mass up to the end of the simulation, without the energy of the
+  neutrinos. The interval starts
   at the model snapshot with [INITIAL_PACKETS_ON](options.md#initial_packets_on), or at the first timestep otherwise.
 - $q$ is the `q` column of `model.txt`, multiplied by $t_\mathrm{model} / t_\mathrm{min}$ for the adiabatic loss. It is
   zero without [INITIAL_PACKETS_ON](options.md#initial_packets_on).
 
 The code selects a cell in proportion to its energy. Within the cell it selects a decay chain or the initial energy
 $q$ in proportion to each contribution. For a decay chain with uniform pellet energies, it samples the decay time
-from the distribution of the chain within the interval. It normally samples successive exponential lifetimes from
-the snapshot time until it obtains a decay in the interval. If the expected number of trials exceeds one million,
-it inverts the cumulative probability of the chain instead.
+from the distribution of the chain within the interval.
+
+With [INITIAL_PACKETS_ON](options.md#initial_packets_on), a pellet can decay at a time $t_\mathrm{decay}$ before the
+first timestep. Such a pellet makes no gamma packet and no particle packet. The code multiplies its energy by
+$t_\mathrm{decay} / t_\mathrm{min}$ for the work on the ejecta (Lucy 2005, A&A, 429, 19-30, section 4.1.1,
+doi:10.1051/0004-6361:20041656). At the first timestep, the pellet becomes an r-packet with a thermal frequency.
 
 - Options:
     - [NUM_PACKETS](options.md#num_packets) sets the number of packets of all ranks together.
@@ -116,10 +120,15 @@ it emits an r-packet or becomes a k-packet. Each type of absorption has its own 
   $\nu_\mathrm{edge}$ is the threshold frequency of the continuum. It makes a k-packet otherwise.
 - A free-free absorption makes a k-packet.
 
-A k-packet holds thermal energy. The code adds the
-cooling rate of each process of the cell, and it samples one of them. That process converts the k-packet into
-radiation or into a macro atom. The cooling processes are the free-free emission, the free-bound emission, the
-collisional excitation, and the collisional ionisation.
+A k-packet holds thermal energy. It first moves with the gas for 0.001 of the width of the timestep, and its energy
+decreases in proportion to $1/t$. The code then adds the cooling rate of each process of the cell, and it samples one of
+them. That process converts the k-packet into radiation or into a macro atom. The cooling processes are the free-free
+emission, the free-bound emission, the collisional excitation, and the collisional ionisation.
+
+The gas also uses a part of its heating for the expansion. At each selection of a cooling process, the code therefore
+multiplies the energy of the k-packet by $1 - (C_\mathrm{ad} + C_\mathrm{time}) / H$, limited to the range from 0 to 100.
+$C_\mathrm{ad}$, $C_\mathrm{time}$, and the total heating rate $H$ come from [the thermal balance](#the-thermal-balance)
+of the cell. A cell without a thermal balance has the factor 1.
 
 A free-bound emission makes an r-packet. Its frequency follows the energy-weighted emissivity of the continuum:
 
@@ -136,28 +145,10 @@ integral over the range. The two methods differ in how they calculate this integ
   and it takes a uniform frequency inside the bin. The exponential has the frequency scale $k T_e / h$. Where a bin
   is wider than this scale, most of the emission is at the lower end of the bin, and a uniform frequency gives a
   mean photon energy that is too high.
-- With the option, the code uses the form of $j$ in one interval of the table. The cross section is linear between
-  two table points, or constant with [PHIXS_CLASSIC_NO_INTERPOLATION](options.md#phixs_classic_no_interpolation).
-  For an interval with the lower end $\nu_\mathrm{low}$, let $t = h (\nu - \nu_\mathrm{low}) / k T_e$ and
-  $a = h \nu_\mathrm{low} / k T_e$. Then:
-
-  $$
-  j \propto \exp\left( -\frac{h (\nu_\mathrm{low} - \nu_\mathrm{edge})}{k T_e} \right) q(t) \, e^{-t},
-  \qquad q(t) = \left( \sigma_\mathrm{low} + \sigma' t \right) (a + t)^3
-  $$
-
-  $\sigma_\mathrm{low}$ is the cross section at $\nu_\mathrm{low}$, and $\sigma'$ is its slope in $t$. $q$ is a
-  polynomial of degree 4, and each integral $\int_0^t t'^n e^{-t'} \, dt'$ is an elementary function, so the code
-  needs no numerical integral. It adds the integrals of the table intervals in order of frequency to find the
-  interval that holds $\xi$. Inside that interval, it solves
-
-  $$
-  \int_0^t q(t') \, e^{-t'} \, dt' = f \int_0^{t_\mathrm{step}} q(t') \, e^{-t'} \, dt'
-  $$
-
-  for $t$, where $f$ is the fraction of the integral of the interval that is below $\xi$, and $t_\mathrm{step}$ is
-  the table step. The solver is Halley's method, which is Newton's method with a correction from the second
-  derivative. The samples then follow $j$ at each $T_e$.
+- With the option, the code uses the analytic integral of $j$ in each interval of the table. The integral is analytic
+  because the cross section is linear between two table points, or constant with
+  [PHIXS_CLASSIC_NO_INTERPOLATION](options.md#phixs_classic_no_interpolation). The samples then follow $j$ at each
+  $T_e$.
 
 - Options:
     - [RPKT_BOUNDBOUND_THERMALISATION_PROBABILITY](options.md#rpkt_boundbound_thermalisation_probability) replaces
@@ -221,13 +212,16 @@ $\sum_i n_i = n_\mathrm{element}$ replaces the first equation of the set. The GT
 ([NLTE_USE_GTH_SOLVER](options.md#nlte_use_gth_solver)) solves the full set and then scales the populations to this sum.
 
 Each ion has a ground level and a number of excited levels in full NLTE. An ion with more levels above them also has one
-{term}`superlevel` for those levels. An autoionising level is not in the superlevel, and it keeps its own row in the
-matrix. The cell repeats the solutions of the populations, of T_e, and of the non-thermal electrons until the changes of
-T_e and of the electron density are at or below a tolerance. With
+{term}`superlevel` for those levels. The levels inside the superlevel have Boltzmann ratios at T_e, or at T_J with
+[LTEPOP_EXCITATION_USE_TJ](options.md#ltepop_excitation_use_tj). An autoionising level is not in the superlevel, and it
+keeps its own row in the matrix.
+
+The cell repeats the solutions of the populations, of T_e, and of the non-thermal electrons until the changes of T_e and
+of the electron density are at or below a tolerance. With
 [NLTE_TE_NNE_USE_ANDERSON_ACCEL](options.md#nlte_te_nne_use_anderson_accel) or
 [ENABLE_CHARGE_TRANSFER_REACTIONS](options.md#enable_charge_transfer_reactions), the iteration also tests the change of
-the populations of the significant ions. With the acceleration, it also needs an estimate of the remaining error at or
-below the tolerance.
+the population of each ion that holds more than 1e-4 of its element. With the acceleration, it also tests an estimate of
+the remaining error (see [NLTE_TE_NNE_RELTOL](options.md#nlte_te_nne_reltol)).
 
 The usual limit is [NLTE_TE_NNE_MAXITER](options.md#nlte_te_nne_maxiter) + 1 passes. The option describes the extra
 passes after a change of the {term}`LTE` fallback. If the solution fails to converge by the final pass, the cell
@@ -363,9 +357,9 @@ C_\mathrm{time} = \frac{3}{2} k_\mathrm{B} \,
 \frac{n_\mathrm{tot} \left( T_e - T_e^\mathrm{old} \right) + T_e^\mathrm{old} \left( n_e - n_e^\mathrm{old} \right)}{\Delta t}
 $$
 
-$n_\mathrm{tot}$ is $n_\mathrm{ion} + n_e$. The code calculates $n_e^\mathrm{old}$ from the previous ion fractions
-and the current number density of each element. This term needs a complete NLTE solution of the cell from the
-previous timestep.
+$n_\mathrm{tot}$ is $n_\mathrm{ion} + n_e$. The code calculates $n_e^\mathrm{old}$ from the previous ion fractions and
+the current number density of each element. This term is zero after an LTE update or a grey update of the cell. It is
+also zero if an element with NLTE levels fell back to LTE in the previous update.
 
 The solver tests the difference between heating and cooling at [MINTEMP](options.md#mintemp) and
 [MAXTEMP](options.md#maxtemp). If the difference has the same sign at both temperatures, the solver selects a limit
@@ -404,23 +398,39 @@ $c \, t \, \varepsilon_\mathrm{cmf} / \nu_\mathrm{cmf}$, with the same time $t$ 
 excitation rate then agrees with the number of absorptions of the packets.
 
 Outside an LTE update, a cell that used detailed transport in the previous timestep gets a dilute blackbody fit.
-The full spectrum gives the dilution factor W and the radiation temperature T_R. With the multibin model,
-the code also fits a dilute blackbody to each frequency bin. In the last bin, the code sets the temperature to the
-electron temperature of the cell and fits only the dilution factor. The slope of the spectrum in that bin can thus be
-wrong, and the bound-free heating by its photons can be wrong by a factor of 100 or more. This heating is usually a
-small part of the heating in a nebular model. In a photospheric model, it can change T_e by some percent.
+The full spectrum gives the radiation temperature $T_R = h \bar\nu / (3.832 \, k_\mathrm{B})$ and the dilution factor
+$W = \pi J / (\sigma T_R^4)$. The mean frequency $\bar\nu$ is the estimator of $\nu J$ divided by the estimator of $J$,
+and $\sigma$ is the Stefan-Boltzmann constant.
 
-The rates of the photoionisation and of the bound-free heating use these fits. The photoionisation rate of a
-continuum with a detailed bound-free estimator is an exception (see the next section). The bound-free heating of
-that continuum still uses the fits.
+With the multibin model, the code also fits a dilute blackbody to the mean frequency and to the mean intensity of each
+frequency bin. The radiation field is then zero at the frequencies outside the bins. If the dilution factor of a bin is
+above $10^4$, the code sets the temperature of that bin to 250000 K and calculates the factor again.
 
-[USE_ION_BFHEATING_ESTIMATORS](options.md#use_ion_bfheating_estimators) is a second exception, and the classic preset
-sets it. The packets then add to a Monte Carlo estimator of the bound-free heating of each ground continuum. The
-code divides that estimator by the bound-free heating of the same continuum from the fits. It multiplies the
-bound-free heating of each level from the fits by this ratio of the ground continuum with the nearest threshold. If
-the heating from the fits is zero, the ratio becomes 1 and the log has a warning. The fits of the ratio are the new
-fits of the grid update. With [USE_LUT_PHOTOION](options.md#use_lut_photoion), they are the fits before the grid
-update. The ratio of a poor fit can be much too large for an excited level (see
+In the last bin, the code sets the temperature to the electron temperature of the cell before the grid update, and fits
+only the dilution factor. The slope of the spectrum in that bin can thus be wrong, and the bound-free heating by its
+photons can be wrong by a factor of 100 or more. This heating is usually a small part of the heating in a nebular model.
+In a photospheric model, it can change T_e by some percent.
+
+The rates of the photoionisation, of the bound-free heating, and of the radiative excitation of the lines use these
+fits. The photoionisation rate of a continuum with a detailed bound-free estimator is an exception (see the next
+section). The bound-free heating of that continuum still uses the fits. The excitation rate of a line with a detailed
+line estimator is also an exception.
+
+Without [USE_LUT_PHOTOION](options.md#use_lut_photoion), the bound-free heating and the photoionisation rate have
+different factors for the stimulated recombination. The heating has the LTE factor $1 - \exp(-h \nu / k T_R)$. The
+factor of the photoionisation rate depends on T_e and on the populations of the cell. With
+[BFHEATING_USE_DEPARTURE_RATIO_AND_TE_NOT_LTE_TR](options.md#bfheating_use_departure_ratio_and_te_not_lte_tr), the
+heating has that factor too. The tables of USE_LUT_PHOTOION have the LTE factor at T_R, and they do not permit this
+option.
+
+[USE_ION_BFHEATING_ESTIMATORS](options.md#use_ion_bfheating_estimators) changes the bound-free heating from the fits,
+and the classic preset sets it. The packets then add to a Monte Carlo estimator of the bound-free heating of each ground
+continuum. The code divides that estimator by the bound-free heating of the same continuum from the fits. It multiplies
+the bound-free heating of each level from the fits by this ratio of the ground continuum with the nearest threshold. If
+the heating from the fits is zero, the ratio becomes 1 and the log has a warning.
+
+The fits of the ratio are the new fits of the grid update. With [USE_LUT_PHOTOION](options.md#use_lut_photoion), they
+are the fits before the grid update. The ratio of a poor fit can be much too large for an excited level (see
 [USE_ION_BFHEATING_ESTIMATORS](options.md#use_ion_bfheating_estimators)).
 
 A cell in an LTE timestep, or a cell that used grey opacity in the previous timestep, gets no fit. The code then
@@ -444,12 +454,15 @@ Code: `ratecoeff.cc` and `radfield.cc`.
 
 The photoionisation rate coefficient of a level comes from one of three sources:
 
-- a table for a Planck radiation field, which the code multiplies by the dilution factor W and by the ratio of a Monte
-  Carlo estimator to the blackbody rate ([USE_LUT_PHOTOION](options.md#use_lut_photoion));
+- a table for a Planck radiation field, which the code multiplies by the dilution factor W and by a correction factor
+  ([USE_LUT_PHOTOION](options.md#use_lut_photoion));
 - an integral of the cross section over the radiation field model of the cell;
 - a detailed bound-free estimator, which the packets build for each selected continuum
   ([DETAILED_BF_ESTIMATORS_FIRST_TIMESTEP](options.md#detailed_bf_estimators_first_timestep) and
   [DETAILED_BF_ESTIMATORS_LEVEL_SELECTED](options.md#detailed_bf_estimators_level_selected)).
+
+The correction factor is the ratio of a Monte Carlo estimator to the rate of the dilute blackbody, both for the ground
+continuum with the nearest threshold.
 
 The detailed estimator of a continuum is:
 
@@ -498,11 +511,8 @@ $$
 - $S(E)$ is the source of electrons. It is constant over a narrow range at the top of the energy grid.
 
 The first ionisation integral holds the primary electrons that fall below $E$. The second integral holds the secondary
-electrons that start above $E$. An inner integral with a lower limit at or above its upper limit is zero. The code
-writes the equation as an upper triangular matrix and solves it by back-substitution. Each row is the equation at one
-grid energy, and each column holds the electrons of the grid interval above one grid energy. The code takes $L$,
-$\sigma_\mathrm{exc}$, and the total cross section of each shell at the middle of the grid interval, and $y$ of a column
-is at that energy. The spectrum gives the three fractions of the deposited energy, and the non-thermal ionisation and
+electrons that start above $E$. An inner integral with a lower limit at or above its upper limit is zero. The
+spectrum gives the three fractions of the deposited energy, and the non-thermal ionisation and
 excitation rates for the NLTE solver. With [SF_AUGER_CONTRIBUTION_ON](options.md#sf_auger_contribution_on), the equation
 also has the source term of the Auger electrons. The work function approximation is the alternative. It gives ionisation
 rates and no excitation rates, and the thermal balance then counts all of the deposited lepton energy as heat.
@@ -628,7 +638,8 @@ Code: `grid.cc` and `rpkt.cc`.
 
 `input.txt` holds an optical depth limit and a number of grey timesteps (see [Plan a simulation](planning.md)). In
 these first timesteps, a cell with a grey optical depth to the outer boundary at or above the limit is thick. An
-r-packet in a thick cell gets a grey opacity, and a k-packet there emits an r-packet from a Planck function.
+r-packet in a thick cell gets a grey opacity. Each grey event is an isotropic scattering that keeps the comoving
+frequency. A k-packet in a thick cell emits an r-packet from a Planck function at T_e.
 
 The grey optical depth of a cell is
 
@@ -646,13 +657,14 @@ $\kappa_\mathrm{grey}$:
   Tanaka, Kato, Gaigalas & Kawaguchi (2020), MNRAS, 496, 1369-1392, doi:10.1093/mnras/staa1576. A Ye of 0.10 or less
   gets 19.5 cm$^2$/g. The other values go from 32.2 cm$^2$/g for a Ye of 0.10 to 0.15 down to 0.96 cm$^2$/g for a Ye
   above 0.35.
-- `JUST2022_TEMP_LANTHANIDEFRAC`: a function of the lanthanide mass fraction and of the radiation temperature of the
-  cell, from Just, Kullmann, Goriely, Bauswein, Janka & Collins (2022), MNRAS, 510, 2820-2840,
-  doi:10.1093/mnras/stab3327. The code calculates this opacity again at each timestep.
+- `JUST2022_TEMP_LANTHANIDEFRAC`: a function of the mass fraction of the lanthanides and the actinides of the cell.
+  Below 2000 K, it also has the factor $(T_R / 2000 \, \mathrm{K})^5$. The formula is from Just, Kullmann, Goriely,
+  Bauswein, Janka & Collins (2022), MNRAS, 510, 2820-2840, doi:10.1093/mnras/stab3327. The code calculates this opacity
+  again at each timestep.
 
 - Options: [RPKT_GREY_TYPE](options.md#rpkt_grey_type) selects the grey opacity.
 - References: Tanaka, Kato, Gaigalas & Kawaguchi (2020) and Just, Kullmann, Goriely, Bauswein, Janka & Collins (2022)
-  give the fits of two of the three types.
+  give the opacities of two of the three types.
 
 ## The polarisation and the virtual packets
 
@@ -663,7 +675,8 @@ With [POL_ON](options.md#pol_on), the code follows the Stokes parameters of the 
 `vpkt.txt` at an emission or a scattering event of a real packet. An event in a cell with the grey opacity sends none,
 and `vpkt.txt` gives the range of the arrival times and the wavelength ranges of the events that send them. `vpkt.txt`
 can also give a limit of the grey optical depth. A cell above that limit sends no virtual packet, also after the
-timesteps of the grey opacity.
+timesteps of the grey opacity. The code also removes a virtual packet that enters such a cell. It also removes a
+virtual packet whose optical depth is above the maximum of `vpkt.txt` in every spectrum.
 
 Each virtual packet adds its rest-frame energy to the spectrum of its direction with the weight `pn * exp(-tau)`.
 `tau` is the optical depth from the event to the observer. `pn` is the probability for each unit of solid angle that
@@ -698,19 +711,18 @@ thermalisation probability for each bound-bound absorption can replace the macro
 packet is emitted again at once as an r-packet with a new frequency from the thermal emission of the cell. It does
 not become a k-packet. With the remaining probability, the packet scatters and keeps its comoving frequency.
 
-With binned opacities and a macro atom, the code uses the binned opacity to search complete bins for an event.
-It traces the lines in the selected bin and in each bin that the packet crosses only in part.
-The trace stops at the bin edge, the cell boundary or the end of the timestep, whichever comes first.
-If the packet crosses the bin edge without an event, the search continues with the same optical depth target.
-Only the continuum and the lines that the packet passed contribute to the optical depth of this trace.
+With binned opacities and a macro atom, the code uses the binned opacity to search complete bins for an event. It
+searches line by line in the selected bin and in each bin that the packet crosses only in part.
 
 The two searches give different probabilities for the same line. In a bin that the packet crosses in part, a line with
 the Sobolev optical depth `tau` gives an event with the probability `1 - exp(-tau)`. In a complete bin, the line adds
-its weight `w` to the optical depth of the bin, so a single line gives an event with the probability `1 - exp(-w)`.
-With the `EXPANSION` weight and `tau = 10`, the probability is almost 1 in a partial bin and 0.63 in a complete bin.
-With the `LINEBINNED` weight, `w` is equal to `tau`, so the two probabilities agree.
-With the other weights, the results depend on the ratio of the path length in a cell to the width of a bin. If each
-path in a cell is shorter than one bin, the code traces all lines. The binned opacities then save no time.
+its weight `w` to the optical depth of the bin, so a single line gives an event with the probability `1 - exp(-w)`. With
+the `EXPANSION` weight and `tau = 10`, the probability is almost 1 in a partial bin and 0.63 in a complete bin. With the
+`LINEBINNED` weight, `w` is equal to `tau`, so the two probabilities agree.
+
+With the weights `EXPANSION` and `LINEBINNEDCAPPED`, the results depend on the ratio of the path length in a cell to the
+width of a bin. If each path in a cell is shorter than one bin, the code traces all lines. The binned opacities then
+save no time.
 
 - Options:
     - [RPKT_USE_BINNED_OPACITIES](options.md#rpkt_use_binned_opacities) and
@@ -793,7 +805,9 @@ approximate collisional rate:
   $x < 0.334$.
 - The thermal collisions of a forbidden line use the effective collision strength
   $\Omega = 0.01 \, g_l \, g_u$ of Axelrod (1980). $g_l$ and $g_u$ are the statistical weights of the two levels.
-- The non-thermal excitation of a permitted line also uses the formula of van Regemorter (1962). A forbidden line
+- The non-thermal excitation of a permitted line also uses the formula of van Regemorter (1962), but with the mean
+  Gaunt factor $0.15 + 0.28 \ln(E / \Delta E)$. $E$ is the energy of the fast electron, and the factor is from Mewe
+  (1972), A&A, 20, 215-221, bibcode 1972A&A....20..215M. A forbidden line
   without a collision strength has no non-thermal excitation.
 
 The thermal collisional ionisation uses the formula of Mihalas (1978), eq. 5-79, with the photoionisation cross

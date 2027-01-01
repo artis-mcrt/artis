@@ -106,10 +106,7 @@ A packet adds to the estimators of each cell that it enters, e.g. to the mean in
 the photoionisation rates. The packets of all ranks enter the same cells, so the sums of one rank are incomplete
 until step 5 above. The grid update of the next timestep then reads them.
 
-Outside an {term}`LTE` update, a cell that used detailed transport in the previous timestep gets a dilute blackbody
-fit to its radiation field. The code can also fit each frequency bin. The radiation field gives photoionisation rates
-and bound-free heating. For a continuum with an active detailed estimator, the packet paths give the photoionisation
-rate directly. The heating of that continuum still uses the radiation field. See
-[the radiation field model](methods.md#the-radiation-field-model).
+[The radiation field model](methods.md#the-radiation-field-model) describes how the rates of the cell use the
+estimators.
 
 [Plan a simulation](planning.md#the-ranks) describes the work and the memory of each rank.
